@@ -65,3 +65,13 @@ export function assertSafeTestDatabase(env: Env): string {
   }
   return testUrl;
 }
+
+/**
+ * Migrations need a direct connection. Neon provides one in DATABASE_URL_UNPOOLED; it is used
+ * only when it reaches the same database as DATABASE_URL.
+ */
+export function migrationUrl(env: Env): string {
+  const url = env.DATABASE_URL ?? '';
+  const direct = env.DATABASE_URL_UNPOOLED;
+  return url && direct && databaseIdentity(direct) === databaseIdentity(url) ? direct : url;
+}

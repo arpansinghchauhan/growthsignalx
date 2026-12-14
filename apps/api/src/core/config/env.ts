@@ -1,5 +1,6 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { parseEnv } from 'node:util';
 
 export function findRepoRoot(from: string = __dirname): string {
   let dir = from;
@@ -11,9 +12,9 @@ export function findRepoRoot(from: string = __dirname): string {
   return dir;
 }
 
-/** The only reader of process.env. Loads the root .env; real environment variables win. */
+/** The only reader of process.env. Merges the root .env; real environment variables win. */
 export function readEnv(): Record<string, string | undefined> {
   const file = join(findRepoRoot(), '.env');
-  if (existsSync(file)) process.loadEnvFile(file);
-  return process.env;
+  const fromFile = existsSync(file) ? parseEnv(readFileSync(file, 'utf8')) : {};
+  return { ...fromFile, ...process.env };
 }

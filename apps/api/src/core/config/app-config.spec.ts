@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { assertSafeTestDatabase, loadConfig } from './app-config';
+import { assertSafeTestDatabase, loadConfig, migrationUrl } from './app-config';
 
 const base = { DATABASE_URL: 'postgresql://u:p@db.example/dev' };
 
@@ -66,5 +66,23 @@ describe('assertSafeTestDatabase', () => {
     expect(() =>
       assertSafeTestDatabase({ DATABASE_URL: dev, TEST_DATABASE_URL: pooled }),
     ).toThrow('same database');
+  });
+});
+
+describe('migrationUrl', () => {
+  const pooled = 'postgresql://u:p@ep-dev-pooler.example.neon.tech/app';
+  const direct = 'postgresql://u:p@ep-dev.example.neon.tech/app';
+
+  it('prefers the direct URL of the same database', () => {
+    expect(migrationUrl({ DATABASE_URL: pooled, DATABASE_URL_UNPOOLED: direct })).toBe(direct);
+  });
+
+  it('ignores a direct URL that points somewhere else', () => {
+    const local = 'postgresql://u:p@localhost:5432/app';
+    expect(migrationUrl({ DATABASE_URL: local, DATABASE_URL_UNPOOLED: direct })).toBe(local);
+  });
+
+  it('uses DATABASE_URL when there is no direct URL', () => {
+    expect(migrationUrl({ DATABASE_URL: pooled })).toBe(pooled);
   });
 });

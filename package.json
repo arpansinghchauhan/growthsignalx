@@ -24,6 +24,8 @@
     "eslint-config-prettier": "10.2.0",
     "prettier": "3.10.2",
     "typescript": "5.9.3",
-    "typescript-eslint": "8.75.0"
+    "typescript-eslint": "8.75.0",
+    "@neon/config": "1.14.20",
+    "@neon/env": "2.1.23"
   }
 }
