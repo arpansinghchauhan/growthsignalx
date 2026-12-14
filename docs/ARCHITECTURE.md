@@ -11,7 +11,7 @@ Product: GrowthSignalX, one verified-data system publishing two editions, जा
 | **scheduler** (NestJS standalone) | Reads source schedules from config and enqueues fetch jobs; nightly maintenance jobs | `apps/api` → `scheduler.ts` |
 | **web** (Next.js) | Public site (server-rendered, Hindi-first) and `/admin` internal app | `apps/web` |
 | **PostgreSQL** | All data, and the job queue (pg-boss) | managed or container |
-| **Object storage** (S3-compatible) | Archived originals, rendered page images, screenshots, uploads | S3 / MinIO in dev |
+| **Object storage** (S3-compatible) | Archived originals, rendered page images, screenshots, uploads | S3 in prod; a local folder in dev (ADR-0011) |
 | **Claude API** | Triage and extraction (vision) | external |
 
 All three NestJS processes share one codebase and one Prisma schema. Jobs never run in the HTTP process (ADR-0006).
@@ -59,7 +59,7 @@ Details: Feature003 (collection), Feature004 (processing), Feature005 (review), 
 - **Later, if needed:** deploy the same build twice with `EDITION_LOCK=<slug>`; a locked deployment serves only that edition and rejects other hosts. No code changes.
 
 ## 6a. Environments
-- **dev:** docker-compose with postgres and minio; the Claude API is mocked unless a key is set.
+- **dev:** no Docker. Postgres from `DATABASE_URL` (Neon free tier: `dev` and `test` databases), files in a local folder (`STORAGE_DRIVER=local`); the Claude API is mocked unless a key is set (ADR-0011).
 - **prod:** a server in India (ADR-0008), docker-compose prod file, managed backups.
 
 ## 6. Living conventions

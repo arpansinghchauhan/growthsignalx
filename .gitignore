@@ -9,3 +9,6 @@ coverage/
 .DS_Store
 /apps/web/test-results/
 /apps/web/playwright-report/
+
+# local dev storage (ADR-0011)
+.data/

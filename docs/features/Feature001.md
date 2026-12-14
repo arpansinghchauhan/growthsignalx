@@ -76,7 +76,7 @@
 | Scraping | undici/fetch + node-html-parser (or cheerio); Playwright only for JavaScript-rendered sources |
 | PDF rendering | mupdf (WASM) → PNG |
 | AI | Anthropic TypeScript SDK; model names from config (`MODEL_TRIAGE`, `MODEL_EXTRACT`) |
-| Object storage | S3-compatible (AWS SDK v3); MinIO in dev |
+| Object storage | `StorageService` with two drivers: `local` (a folder, dev and tests) and `s3` (S3-compatible, AWS SDK v3, prod); chosen by `STORAGE_DRIVER` |
 | Frontend | Next.js (App Router), React, Tailwind CSS, server components for public pages |
 | Auth hashing | argon2 |
 | Tests | Jest + Supertest (api), Vitest + Testing Library (web), Playwright (e2e) |
@@ -103,7 +103,7 @@
 | Name | Command |
 |---|---|
 | install | `pnpm install` |
-| dev | `pnpm dev` (starts postgres + minio via docker compose, then api, worker, scheduler, web) |
+| dev | `pnpm dev` (api, worker, scheduler and web; database from `DATABASE_URL`, no Docker needed, ADR-0011) |
 | build | `pnpm build` |
 | lint | `pnpm lint` |
 | lint-fix | `pnpm lint:fix` |
@@ -128,8 +128,7 @@ GrowthSignalX/
 ├── ENGINEERING_STANDARDS.md
 ├── README.md
 ├── .env.example
-├── docker-compose.yml            # postgres, minio (dev)
-├── docker-compose.prod.yml       # api, worker, scheduler, web; real S3
+├── deploy/                       # production deployment files (added when we deploy, ADR-0008)
 ├── package.json                  # root scripts (section 4)
 ├── pnpm-workspace.yaml
 ├── tsconfig.base.json
@@ -220,7 +219,7 @@ GrowthSignalX/
 Feature001 is the platform skeleton, with no business modules.
 
 1. **Workspace:** root `package.json` with every script in section 4, `pnpm-workspace.yaml`, `tsconfig.base.json`, ESLint and Prettier configs, `.editorconfig`, `.gitignore`.
-2. **docker-compose:** postgres (with a healthcheck) and minio (with the bucket created on start).
+2. **Local development without Docker (ADR-0011):** `DATABASE_URL` and `TEST_DATABASE_URL` point to a Postgres database (Neon free tier in dev); `STORAGE_DRIVER=local` with `STORAGE_LOCAL_DIR=.data/storage` (git-ignored). `pnpm db:migrate` applies migrations; tests reset only the test database. CI uses a Postgres service in GitHub Actions.
 3. **apps/api core:**
    - **config:** typed, validated at boot; fail fast on a missing variable.
    - **logging:** JSON lines with timestamp, level, message, requestId, traceId, userId and jobName.
@@ -281,7 +280,8 @@ Feature001 is the platform skeleton, with no business modules.
 None.
 
 ## 9. Acceptance criteria
-- [ ] `pnpm install && pnpm dev` starts postgres, minio, api, worker, scheduler and web locally with no errors.
+- [ ] With only Node, pnpm and a `DATABASE_URL`, `pnpm install && pnpm db:migrate && pnpm dev` starts api, worker, scheduler and web locally with no errors; no Docker is required.
+- [ ] `StorageService` passes the same tests with the `local` driver and a mocked `s3` driver.
 - [ ] `GET /api/v1/health` returns the success envelope with `db: "ok"` and `queue: "ok"`.
 - [ ] An unknown route returns the error envelope with code `NOT_FOUND`; a thrown `AppException` returns its code and status.
 - [ ] Every log line is JSON and includes the `requestId` of the request that produced it.
