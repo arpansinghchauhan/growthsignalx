@@ -31,4 +31,4 @@ Last updated: 2026-12-15
 - Added: Edition model and config (`config/editions/`), `editionize` pipeline step, per-edition copy, review and publish gate, host-based edition resolution, Feature008 (GrowthSignal X edition).
 - Domains to register: jaankarbano.com + growthsignalx.com on Cloudflare; the .in names at GoDaddy (or Cloudflare if it sells .in).
 
-- Site separation documented (ARCHITECTURE §5.1–5.2): per-edition API filter, cache keys, SEO, analytics; admin on the neutral host `ops.xfoundry.in`; one deployment to start, `EDITION_LOCK` for a later split.
+- Site separation documented (ARCHITECTURE §5.1–5.2): per-edition API filter, cache keys, SEO, analytics; admin on the neutral host `ops.xfoundry.co.in`; one deployment to start, `EDITION_LOCK` for a later split.

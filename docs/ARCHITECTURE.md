@@ -52,7 +52,7 @@ Details: Feature003 (collection), Feature004 (processing), Feature005 (review), 
 | SEO | Per-domain sitemap, robots.txt and canonical URLs. No links between the two sites. |
 | Cookies | Per-domain by browser rules; saved cities and language are separate per site. |
 | Analytics | One analytics property per site. |
-| Admin | Not on either brand's domain. It is served on a neutral host, `ops.xfoundry.in` (config `ADMIN_HOST`). On the public domains `/admin` returns 404. |
+| Admin | Not on either brand's domain. It is served on a neutral host, `ops.xfoundry.co.in` (config `ADMIN_HOST`). On the public domains `/admin` returns 404. |
 
 ### 5.2 Deployment
 - **Start:** one deployment of `apps/web` serving `jaankarbano.*`, `growthsignalx.*` and `ADMIN_HOST`; one `apps/api`; one worker; one scheduler.
