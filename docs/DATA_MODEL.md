@@ -15,17 +15,20 @@ _(none yet)_
 
 | Model | Feature | Purpose | Mutability |
 |---|---|---|---|
+| City | 001 | Cities served (slug, names, state, centre lat/lng, status live/coming_soon) | mutable, soft delete |
+| UserCityRole | 002 | Which cities an editor/viewer may work on | mutable |
 | User | 002 | Admin/editor/viewer accounts, password hash, optional TOTP | mutable, soft delete |
 | Session | 002 | Server-side sessions / refresh tokens | mutable |
 | AuditLog | 002 | Who did what, before/after | append-only |
-| Source | 003 | Registry of official sources and adapters (tier, method, schedule, status) | mutable |
+| Source | 003 | Registry of official sources and adapters (tier, method, schedule, status); `cityId` null for state/national sources | mutable |
 | FetchRun | 003 | One row per adapter run, with error kind | append-only |
 | Document | 003 | Archived original file/page, sha256, page images, PII flag | immutable |
 | IntakeItem | 004 | Every item entering the pipeline (scraper, manual link, upload, press note, tip, feed) | mutable |
 | Record | 004 | One actionable update: content, opportunity fields, lifecycle, availability, score | mutable, soft delete |
 | RecordFieldEvidence | 004 | Value + document + page + quote for each extracted field; verification state | mutable |
 | RecordSource | 004 | Record ↔ Source/Document links with tier and role | mutable |
-| Area | 004 | Wards, zones, tehsils, localities (Hindi/English names, aliases) | mutable, soft delete |
+| Area | 004 | Wards, zones, tehsils, localities of a city (Hindi/English names, aliases) | mutable, soft delete |
+| RecordCity | 004 | Record ↔ City links (primary city flag) | mutable |
 | Audience | 004 | Audience tags (students, farmers, …) | mutable |
 | RecordVersion | 005 | Snapshot on every publish | append-only |
 | Correction | 005 | Public correction entries | append-only |

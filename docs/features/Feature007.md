@@ -47,7 +47,7 @@ Unique open alert per (kind, sourceId): repeats increment `occurrences`; they do
 | `queue_backlog` | pending jobs > threshold for 30 min | warning |
 | `ai_failures` | >20% of extractions `failed` in the last 6 h | warning |
 | `review_backlog` | `fast`-lane records waiting >2 h, or any record waiting >3 days | warning |
-| `checklist_missed` | morning checklist not completed by 11:00 IST | warning |
+| `checklist_missed` | a city's morning checklist not completed by 11:00 IST | warning |
 | `deadline_soon_unpublished` | a draft record with `lastDate` within 3 days still unpublished | warning |
 
 An alert auto-resolves when its condition clears.
@@ -74,6 +74,7 @@ An alert auto-resolves when its condition clears.
 
 ## 8. Frontend
 `/admin/health` has:
+- a city filter (limited to the user's cities)
 - summary tiles (open critical, open warning, queue depth, fast-lane wait)
 - a source health table (status, last success, last new item, failures)
 - an alert list with acknowledge

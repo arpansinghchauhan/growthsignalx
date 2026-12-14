@@ -5,7 +5,7 @@
 - **Depends on:** Feature001
 
 ## 1. Summary
-Admin login with roles (`admin`, `editor`, `viewer`), optional TOTP, server-side sessions, and an append-only audit log of every state-changing admin action. The public site stays unauthenticated.
+Admin login with roles (`admin`, `editor`, `viewer`), **city-scoped access for editors and viewers** (ADR-0009), optional TOTP, server-side sessions, and an append-only audit log of every state-changing admin action. The public site stays unauthenticated.
 
 ## 2. Scope
 **In:**
@@ -34,6 +34,15 @@ Admin login with roles (`admin`, `editor`, `viewer`), optional TOTP, server-side
 | isActive | boolean | |
 | lastLoginAt | datetime? | |
 | audit fields | | createdAt, updatedAt, createdBy, updatedBy, deletedAt |
+
+**UserCityRole** (mutable)
+| Field | Type | Notes |
+|---|---|---|
+| userId | uuid → User | |
+| cityId | uuid → City | |
+| audit fields | | |
+
+Unique (userId, cityId). Admins are global and need no rows. Editors and viewers can act only on records, sources, checklists and alerts of their assigned cities; state/national items are visible to every editor.
 
 **Session** (mutable)
 | Field | Type | Notes |
@@ -88,12 +97,13 @@ Admin login with roles (`admin`, `editor`, `viewer`), optional TOTP, server-side
 | GET | /api/v1/admin/users | Required | admin | List users |
 | POST | /api/v1/admin/users | Required | admin | Create user |
 | PATCH | /api/v1/admin/users/:id | Required | admin | Change name, role, active |
+| PUT | /api/v1/admin/users/:id/cities | Required | admin | Set the cities an editor/viewer may work on |
 | DELETE | /api/v1/admin/users/:id | Required | admin | Soft delete (cannot delete self or last admin) |
 | GET | /api/v1/admin/audit | Required | admin | Filter by entity, actor, date |
 
 **DTOs:** LoginDto, LoginResponseDto, UserDto (never includes the hash or secret), CreateUserDto, UpdateUserDto, AuditQueryDto, AuditEntryDto.
 
-**Error codes:** `AUTH_INVALID_CREDENTIALS`, `AUTH_LOCKED`, `AUTH_TOTP_REQUIRED`, `AUTH_TOTP_INVALID`, `USER_LAST_ADMIN`, `USER_EMAIL_TAKEN`.
+**Error codes:** `CITY_FORBIDDEN`, `AUTH_INVALID_CREDENTIALS`, `AUTH_LOCKED`, `AUTH_TOTP_REQUIRED`, `AUTH_TOTP_INVALID`, `USER_LAST_ADMIN`, `USER_EMAIL_TAKEN`.
 
 ## 6. Audit
 - An interceptor records every POST/PATCH/PUT/DELETE under `/admin/*`: actor, action (from route metadata), entity, before and after (from the service through a helper), and requestId.
@@ -117,6 +127,7 @@ Admin login with roles (`admin`, `editor`, `viewer`), optional TOTP, server-side
 - [ ] No response ever contains `passwordHash` or `totpSecret` (test serialises every user DTO).
 - [ ] Every admin mutation writes exactly one AuditLog row with actor, action, entity and requestId.
 - [ ] The last admin cannot be deleted or demoted (`USER_LAST_ADMIN`).
+- [ ] An editor assigned only to Kanpur gets 403 `CITY_FORBIDDEN` on another city's records (guard + service test).
 - [ ] The bootstrap admin is created only when no admin exists and must change password on first login.
 - [ ] `/admin/login` works end to end (Playwright).
 

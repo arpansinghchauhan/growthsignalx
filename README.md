@@ -1,6 +1,6 @@
-# kanpur-updates
+# सीधी सूचना (Seedhi Suchna)
 
-A Hindi-first city information service for Kanpur: schemes, opportunities, deadlines and civic updates, each one from an official source and checked by an editor. The brand name is not final (`BRAND_NAME` in config).
+A Hindi-first city information service for Uttar Pradesh cities, launching in **Kanpur**: schemes, opportunities, deadlines and civic updates, each one from an official source and checked by an editor. Multi-city by design (ADR-0009).
 
 ## How this repo is built
 Features are implemented one at a time with Claude Code:

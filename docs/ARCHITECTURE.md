@@ -1,6 +1,6 @@
 # Architecture
 
-Product: a Hindi-first city information service for Kanpur (working name, see Feature001). Vision and rules: `docs/features/Feature001.md`.
+Product: सीधी सूचना (Seedhi Suchna), a Hindi-first, multi-city information service, launching in Kanpur (ADR-0009). Vision and rules: `docs/features/Feature001.md`.
 
 ## 1. Components
 
@@ -33,11 +33,16 @@ nightly: availability (open / closing soon / closed), health checks
 ```
 Details: Feature003 (collection), Feature004 (processing), Feature005 (review), Feature006 (public site), Feature007 (health).
 
-## 4. Environments
+## 4. Multi-city (ADR-0009)
+- **City** is a first-class entity. Sources, areas, editors' permissions and records are scoped to cities; state and national sources are shared.
+- **Public URLs** are `/<city>/…`. The city is resolved from a saved cookie, then from an IP-based suggestion, then from the city picker.
+- **Config** lives in `config/cities/<slug>/` (per city) and `config/shared/` (state/national, global).
+
+## 5. Environments
 - **dev:** docker-compose with postgres and minio; the Claude API is mocked unless a key is set.
 - **prod:** a server in India (ADR-0008), docker-compose prod file, managed backups.
 
-## 5. Living conventions
+## 6. Living conventions
 Implement.md Step 7 updates this section after every feature. It is the project's memory: reference files to copy, patterns, gotchas.
 
 ### Reference implementations

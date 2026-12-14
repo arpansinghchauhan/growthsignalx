@@ -1,0 +1,9 @@
+# City definition (Feature001, ADR-0009). Synced into the City table on boot.
+slug: kanpur
+nameHi: कानपुर
+nameEn: Kanpur
+stateCode: UP
+centre: { lat: 26.4499, lng: 80.3319 }
+status: live          # live | coming_soon
+promiseLineHi: कानपुर में आपका फायदा, बिना दलाल
+sortOrder: 1

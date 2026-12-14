@@ -23,7 +23,7 @@ The editor's workspace:
 - **RecordVersion** (append-only): `recordId`, `version`, `snapshot` json, `publishedBy`, `publishedAt`.
 - **Correction** (append-only, public): `recordId`, `fromVersion`, `toVersion`, `whatChangedHi`, `reason`, `createdBy`, `createdAt`.
 - **PhoneConfirmation** (append-only): `recordId?`, `office`, `deskOrPerson`, `confirmedText`, `calledAt`, `createdBy`. Counts as Tier D; only allowed as evidence for alert time windows.
-- **ChecklistItem** (from `config/checklist.yaml`; mutable): `key`, `labelHi`, `labelEn`, `url?`, `sourceKey?`, `frequency` (`daily` | `weekly`), `sortOrder`.
+- **ChecklistItem** (from `config/cities/<slug>/checklist.yaml`; mutable): `cityId`, `key`, `labelHi`, `labelEn`, `url?`, `sourceKey?`, `frequency` (`daily` | `weekly`), `sortOrder`.
 - **ChecklistTick** (append-only): `itemId`, `date` (IST), `tickedBy`, `note?`. Unique (itemId, date).
 
 ## 4. Intake routes
@@ -42,7 +42,7 @@ Each creates an IntakeItem and enqueues the Feature004 pipeline.
 - **Queue:**
   - shows records in `draft`/`in_review`
   - sort: `urgencyLane` (fast → normal → deep), then `attentionScore` desc, then `createdAt`
-  - filters: contentType, source, area, hasPersonalDataRisk, assigned-to-me
+  - filters: city (limited to the editor's cities; state/national records visible to all editors), contentType, source, area, hasPersonalDataRisk, assigned-to-me
 - **Opening a record:**
   - sets `in_review` and assigns it to the editor (soft lock for 30 min, shown to other editors)
 - **Two-pane review screen:**
@@ -53,7 +53,7 @@ Each creates an IntakeItem and enqueues the Feature004 pipeline.
 
 ## 6. Publish gate (single service: `PublishGateService.check(recordId)`)
 Approval is allowed only if **all** pass. The result lists each failing rule.
-1. Every required field (`config/required-fields.yaml`) for the content type has evidence with `verified=true`.
+1. Every required field (`config/shared/required-fields.yaml`) for the content type has evidence with `verified=true`.
 2. At least one RecordSource with tier A or B.
 3. `hasPersonalDataRisk = false`, or explicitly cleared by an editor with a note (audited).
 4. Not tagged `election` while `ELECTION_SILENCE=true`.
@@ -141,6 +141,7 @@ All admin text is Hindi-first with English labels.
 - [ ] With `ELECTION_SILENCE=true`, records tagged `election` cannot be published and are excluded from public queries.
 - [ ] Two editors cannot both edit the same record; the second gets `RECORD_LOCKED` until the lock expires or is released.
 - [ ] Every action writes an AuditLog entry.
+- [ ] An editor sees and can act only on their cities' records (plus state/national records); other cities return `CITY_FORBIDDEN`.
 - [ ] End-to-end (Playwright): upload a fixture PDF → pipeline (mocked AI) → queue → verify fields → publish → record visible through `/api/v1/public/records/:slug` (once Feature006 exists; until then, assert `published` state).
 
 ## 12. Tests required

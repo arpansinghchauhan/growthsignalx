@@ -5,7 +5,7 @@
 - **Depends on:** Feature001, Feature002
 
 ## 1. Summary
-A source registry (loaded from `config/sources.yaml`), an adapter framework that collects new items from official sites politely (ADR-0004), archiving of every fetched document (immutable, sha256), scheduled runs through pg-boss, a reachability script, and the first 14 adapter keys (11 parser modules), all built against the live behaviour recorded on 14 Dec 2026.
+A source registry (loaded from `config/shared/sources.yaml` and `config/cities/*/sources.yaml`), an adapter framework that collects new items from official sites politely (ADR-0004), archiving of every fetched document (immutable, sha256), scheduled runs through pg-boss, a reachability script, and the first 14 adapter keys (11 parser modules), all built against the live behaviour recorded on 14 Dec 2026.
 
 ## 2. Scope
 **In:**
@@ -31,6 +31,8 @@ A source registry (loaded from `config/sources.yaml`), an adapter framework that
 |---|---|---|
 | key | string, unique | e.g. `district_office_notices` |
 | name | string | |
+| cityId | uuid? → City | null for state/national sources in `config/shared/` |
+| stateCode | string? | e.g. `UP` for state sources |
 | category | string | from YAML |
 | tier | enum A, B, C, D | |
 | priority | enum `daily_core`, `daily`, `weekly`, `event_driven`, `later`, `internal_only` | |
@@ -84,7 +86,7 @@ Feature004 sets `pageCount`, `pageImageKeys` and `containsPersonalData` once, th
 - Document: (sourceId, fetchedAt), sha256
 
 ## 4. Registry
-- `config/sources.yaml` is the source of truth. On boot, the api and scheduler upsert rows by `key`.
+- `config/shared/sources.yaml` and each `config/cities/<slug>/sources.yaml` are the source of truth; city files set `cityId`. On boot, the api and scheduler upsert rows by `key`.
 - A YAML field change updates the row; a key removed from YAML sets status to `paused`, it is never deleted.
 - Admin can pause and resume a source in the database; YAML sync never overrides a manual pause.
 
@@ -162,7 +164,7 @@ These are listed in YAML so they appear in the checklist (Feature005) and health
 ## 8. Endpoints
 | Method | Path | Auth | Min role | Description |
 |---|---|---|---|---|
-| GET | /api/v1/admin/sources | Required | viewer | List with status, last success, last new item, failures |
+| GET | /api/v1/admin/sources | Required | viewer | List with status, last success, last new item, failures; filter `city` (limited to the user's cities) |
 | GET | /api/v1/admin/sources/:key | Required | viewer | Detail |
 | PATCH | /api/v1/admin/sources/:key | Required | admin | Pause or resume, edit notes |
 | POST | /api/v1/admin/sources/:key/run | Required | editor | Enqueue a manual fetch now |
@@ -183,7 +185,7 @@ These are listed in YAML so they appear in the checklist (Feature005) and health
 `/admin/sources`: a table with key, name, tier, priority, status badge, last success, last new item, failures, and buttons for "Run now" and "Pause/Resume".
 
 ## 11. Acceptance criteria
-- [ ] `config/sources.yaml` syncs into Source rows on boot; a manual pause survives a re-sync.
+- [ ] Shared and per-city source files sync into Source rows on boot with the right `cityId`/`stateCode`; a manual pause survives a re-sync.
 - [ ] Each of the 11 parser modules has a fixture test (saved HTML/RSS under `tests/fixtures/<key>/`) that produces the expected items, including the empty-table cases.
 - [ ] Running a fetch twice creates no duplicate Documents.
 - [ ] A TLS error records `errorKind=tls`, sets the source `unavailable`, and never retries with verification off (test with a mocked TLS failure).

@@ -1,0 +1,9 @@
+# Example second city: shown as "coming soon" until its sources, areas and editor are ready.
+slug: lucknow
+nameHi: लखनऊ
+nameEn: Lucknow
+stateCode: UP
+centre: { lat: 26.8467, lng: 80.9462 }
+status: coming_soon
+promiseLineHi: लखनऊ में आपका फायदा, बिना दलाल
+sortOrder: 2

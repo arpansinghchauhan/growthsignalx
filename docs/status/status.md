@@ -20,3 +20,8 @@ Last updated: 2026-12-15
 
 ## Open blockers
 - None for Feature001.
+
+## 2026-12-15 — Rename and multi-city
+- Product renamed to **सीधी सूचना (Seedhi Suchna)**; repo `seedhi-suchna`.
+- ADR-0009 (multi-city) accepted. City model, per-city config (`config/cities/<slug>/`), shared state/national config (`config/shared/`), city-scoped editors, `/[city]/…` routes, city resolution (cookie → IP suggestion → picker), settings page and "मेरे शहर" dashboard.
+- Kanpur is live at launch. Lucknow is included as a `coming_soon` example city.

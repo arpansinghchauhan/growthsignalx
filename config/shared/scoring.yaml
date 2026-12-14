@@ -1,5 +1,5 @@
 # Attention score (Feature004 §5)
-weights: { money: 0.35, urgency: 0.25, reach: 0.20, kanpur: 0.10, visual: 0.10 }
+weights: { money: 0.35, urgency: 0.25, reach: 0.20, local: 0.10, visual: 0.10 }
 money:
   civic_notice: 0.2
   land: 0.3
@@ -23,5 +23,5 @@ reach:   # rough share of households affected, by content type; tune after launc
   project_progress: 0.4
   land: 0.3
   court_order: 0.3
-kanpur: { kanpur_area: 1.0, kanpur: 0.9, up_state: 0.5, national: 0.3 }
+local: { city_area: 1.0, city: 0.9, up_state: 0.5, national: 0.3 }
 closing_soon_days: 7

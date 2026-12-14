@@ -39,7 +39,7 @@ It ships with a 20-document eval that must meet its targets.
 | status | enum `new`, `in_processing`, `triaged_out`, `linked`, `failed` | |
 | triageLabel | string? | |
 | triageReason | string? | |
-| kanpurRelevance | enum `kanpur`, `kanpur_area`, `up_state`, `national`, `none` (nullable) | |
+| localRelevance | enum `city`, `city_area`, `up_state`, `national`, `none` (nullable) | relative to the source's city, or to any live city for shared sources |
 | recordId | uuid? | |
 | promptVersion | string? | |
 | model | string? | |
@@ -51,11 +51,12 @@ It ships with a 20-document eval that must meet its targets.
 
 | Group | Fields |
 |---|---|
-| Identity | `slug` (unique), `contentType` enum (`benefit`, `opportunity`, `deadline`, `price_change`, `alert`, `land`, `project_progress`, `court_order`, `civic_notice`), `pillar` enum (`money_benefit`, `opportunity`, `civic`), `scope` enum (`kanpur`, `kanpur_area`, `up_state`, `national`), `issuingBody`, `tags` string[] (incl. `election`) |
+| Identity | `slug` (unique), `contentType` enum (`benefit`, `opportunity`, `deadline`, `price_change`, `alert`, `land`, `project_progress`, `court_order`, `civic_notice`), `pillar` enum (`money_benefit`, `opportunity`, `civic`), `scope` enum (`city`, `city_area`, `up_state`, `national`), `issuingBody`, `tags` string[] (incl. `election`) |
 | Public text | `titleHi` (≤90 chars), `summaryHi`, `whatToDoHi`, `titleEn?`, `summaryEn?` |
 | Opportunity | `benefitWhat?`, `benefitAmount?` (decimal), `benefitCurrency` default INR, `eligibility` json (ageMin, ageMax, incomeMax, categories[], gender, occupations[], residence, otherText), `documentsRequired` string[], `applyOnlineUrl?`, `applyOfflineWhere?`, `fee?` (text), `opensOn?`, `lastDate?`, `eventDate?`, `officialLink?`, `newValue?` and `effectiveDate?` (price_change), `timeWindow?` (alert) |
 | State | `lifecycle` enum (`draft`, `in_review`, `approved`, `published`, `unpublished`, `rejected`), `availability` enum (`open`, `closing_soon`, `closed`, `evergreen`, `unknown`), `attentionScore` int 0–100, `urgencyLane` enum (`fast`, `normal`, `deep`), `visualPotential` boolean |
 | Trust | `hasPersonalDataRisk` boolean, `verifiedBy?`, `verifiedAt?`, `publishedAt?`, `version` int |
+| Cities | via **RecordCity** (recordId, cityId, isPrimary). City scope comes from the source's city or the extracted area. `up_state`/`national` records need no RecordCity rows: they show in every live city of the state, or everywhere |
 | Links | areas (many-to-many Area), audiences (many-to-many Audience) |
 | Audit | audit fields |
 
@@ -87,9 +88,9 @@ Unique (recordId, fieldName).
 | tier | A–D | copied from Source at link time |
 | role | enum `primary`, `supporting`, `lead` | |
 
-**Area:** `type` (ward, zone, tehsil, locality), `nameHi`, `nameEn`, `aliases` string[], `parentId?`. Admin CRUD; seeded later from `config/areas.seed.csv`.
+**Area:** `cityId`, `type` (ward, zone, tehsil, locality), `nameHi`, `nameEn`, `aliases` string[], `parentId?`. Admin CRUD; seeded later from `config/cities/<slug>/areas.seed.csv`.
 
-**Audience:** `key`, `labelHi`, `labelEn`, seeded from `config/audiences.yaml`:
+**Audience:** `key`, `labelHi`, `labelEn`, global for all cities, seeded from `config/shared/audiences.yaml`:
 `students`, `jobs`, `farmers`, `women`, `seniors`, `workers`, `business`, `housing`.
 
 ## 4. Pipeline (jobs)
@@ -104,9 +105,9 @@ Triggered by `collection.document.archived`, or by intake creation in Feature005
    - output, validated by zod:
      ```json
      { "label": "benefit|opportunity|deadline|price_change|alert|land|project_progress|court_order|civic_notice|internal_admin|irrelevant",
-       "kanpurRelevance": "kanpur|kanpur_area|up_state|national|none", "reason": "…" }
+       "localRelevance": "city|city_area|up_state|national|none", "reason": "…" }
      ```
-   - `internal_admin`, `irrelevant` or relevance `none` → `triaged_out` (kept and listed for rescue)
+   - `internal_admin`, `irrelevant` or localRelevance `none` → `triaged_out` (kept and listed for rescue)
 3. **extract** (`processing.extract`, `MODEL_EXTRACT`, vision):
    - one JSON schema per content type
    - every field returns `{ value, pageNumber, quote }`; a field without a quote is dropped
@@ -134,7 +135,7 @@ Triggered by `collection.document.archived`, or by intake creation in Feature005
 
 The final state is a Record in `draft` with evidence and links, and the IntakeItem in `linked`. Emit `processing.record.drafted`.
 
-## 5. Scoring (`config/scoring.yaml`)
+## 5. Scoring (`config/shared/scoring.yaml`)
 `attentionScore = round(100 × (0.35·M + 0.25·U + 0.20·R + 0.10·K + 0.10·V))`
 
 | Term | Meaning | Values |
@@ -142,7 +143,7 @@ The final state is a Record in `draft` with evidence and links, and the IntakeIt
 | **M** money/opportunity | content type | civic 0.2, opportunity 0.8, benefit with amount 1.0, price_change 0.9 |
 | **U** urgency | days to `lastDate`/`eventDate` | ≤3 days 1.0, ≤7 0.8, ≤30 0.5, >30 0.2, none 0.1 |
 | **R** reach | per-content-type weights | in config |
-| **K** Kanpur specificity | scope | kanpur_area 1.0, kanpur 0.9, up_state 0.5, national 0.3 |
+| **K** local specificity | scope | city_area 1.0, city 0.9, up_state 0.5, national 0.3 |
 | **V** visual | `visualPotential` | 1 or 0 |
 
 **Urgency lane:**
@@ -150,7 +151,7 @@ The final state is a Record in `draft` with evidence and links, and the IntakeIt
 - `normal`: deadline, or opportunity with ≤7 days left
 - `deep`: everything else
 
-## 6. Required fields per content type (`config/required-fields.yaml`, used by Feature005's publish gate)
+## 6. Required fields per content type (`config/shared/required-fields.yaml`, used by Feature005's publish gate)
 
 | Content type | Required |
 |---|---|
@@ -185,7 +186,7 @@ The final state is a Record in `draft` with evidence and links, and the IntakeIt
 ## 9. Endpoints
 | Method | Path | Auth | Min role | Description |
 |---|---|---|---|---|
-| GET | /api/v1/admin/records | Required | viewer | Filter by lifecycle, contentType, source, area, availability, hasPersonalDataRisk; sort by lane + score |
+| GET | /api/v1/admin/records | Required | viewer | Filter by city (limited to the user's cities), lifecycle, contentType, source, area, availability, hasPersonalDataRisk; sort by lane + score |
 | GET | /api/v1/admin/records/:id | Required | viewer | Record + evidence + sources + page image signed URLs |
 | GET | /api/v1/admin/intake/excluded | Required | editor | Triaged-out items, newest first |
 | POST | /api/v1/admin/intake/:id/rescue | Required | editor | Override triage label and re-run extraction |
@@ -215,11 +216,12 @@ Feature005 builds the review UI. This feature adds a simple read-only `/admin/re
 - [ ] Model output that fails schema validation is retried twice, then the IntakeItem is marked `failed` with `AI_OUTPUT_INVALID`.
 - [ ] PII: documents with allottee lists set both flags, and no extracted field or public text contains a name/phone from them (test).
 - [ ] Dedupe: the same scheme arriving from two sources yields one Record with two RecordSources.
+- [ ] A Kanpur source creates a record linked to Kanpur; a UP-state source creates an `up_state` record with no city rows.
 - [ ] Scoring and availability match the tables above (table-driven unit tests).
 - [ ] The rescue action re-runs extraction with the editor's label.
 - [ ] `pnpm eval` produces `EVAL_REPORT.md`, and the targets in section 8 are met (or the gap is reported in the status doc with a plan).
 - [ ] Every IntakeItem stores `promptVersion`, `model` and token counts.
 
 ## 13. Open questions
-- The area seed list (official Kanpur Nagar Nigam wards/zones with Hindi names) is not yet available. Ship the Area CRUD; seed later.
+- The area seed list for each city (for Kanpur: official Nagar Nigam wards/zones with Hindi names) is not yet available. Ship the Area CRUD; seed later.
 - myScheme terms of use: do not store its text in records until cleared.

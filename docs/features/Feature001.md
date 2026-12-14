@@ -9,7 +9,7 @@
 
 ## 1. Product vision
 
-A **Hindi-first city information service for Kanpur**: latest updates, developments and schemes people can use. It is **not a news outlet**.
+**सीधी सूचना (Seedhi Suchna)**: a **Hindi-first, multi-city information service** for Uttar Pradesh cities, **launching in Kanpur** (ADR-0009). It gives the latest updates, developments and schemes people can use. It is **not a news outlet**.
 
 **What it covers:**
 - **First, money, opportunities and benefits:** schemes to apply for, jobs and admissions, deadlines, fee and price changes, RBI and bank rules.
@@ -22,8 +22,15 @@ A **Hindi-first city information service for Kanpur**: latest updates, developme
 - The public page for each update is the canonical reference that later channels (reels, WhatsApp, carousels; out of scope for v1) will link to.
 
 **Brand:**
-- The name is not final. Use the config value `BRAND_NAME`; the working name is "सीधा कानपुर".
-- Promise line: "कानपुर में आपका फायदा, बिना दलाल" (configurable).
+- Name: **सीधी सूचना** (Seedhi Suchna). Domains `seedhisuchna.in` and `.com` were available on 15 Dec 2026; register them before launch.
+- The brand never contains a city. The selected city appears beside it: "सीधी सूचना · कानपुर".
+- Code reads the name from config `BRAND_NAME`.
+- Promise line: "आपके शहर में आपका फायदा, बिना दलाल" (per-city variant: "कानपुर में आपका फायदा, बिना दलाल"; configurable).
+
+**Cities (ADR-0009):**
+- City is a first-class entity.
+- Adding a city means adding `config/cities/<slug>/` and assigning an editor. No code changes.
+- Visitors get their city from a saved preference or an IP-based suggestion, or choose it in the picker. They can follow several cities.
 
 ## 2. Non-negotiable rules (binding on every feature)
 
@@ -108,7 +115,7 @@ A **Hindi-first city information service for Kanpur**: latest updates, developme
 ## 5. Repository structure
 
 ```
-kanpur-updates/
+seedhi-suchna/
 ├── ENGINEERING_STANDARDS.md
 ├── README.md
 ├── .env.example
@@ -118,13 +125,18 @@ kanpur-updates/
 ├── pnpm-workspace.yaml
 ├── tsconfig.base.json
 ├── .github/workflows/ci.yml
-├── config/                       # city/product configuration (ADR-0002)
-│   ├── sources.yaml              # source registry (Feature003)
-│   ├── scoring.yaml              # attention score weights (Feature004)
-│   ├── required-fields.yaml      # publish gate field map (Feature004/005)
-│   ├── audiences.yaml            # audience chips (Feature004/006)
-│   ├── checklist.yaml            # editor morning checklist (Feature005)
-│   └── areas.seed.csv            # wards/zones/tehsils (seeded later)
+├── config/                       # product configuration (ADR-0002, ADR-0009)
+│   ├── shared/
+│   │   ├── sources.yaml          # state and national sources (UP Information Dept, UPSSSC, UPPSC, RBI, PIB…)
+│   │   ├── scoring.yaml          # attention score weights (Feature004)
+│   │   ├── required-fields.yaml  # publish gate field map (Feature004/005)
+│   │   └── audiences.yaml        # audience chips (Feature004/006)
+│   └── cities/
+│       └── kanpur/
+│           ├── city.yaml         # slug, names, state, centre lat/lng, status, promise line
+│           ├── sources.yaml      # city sources (district, Nagar Nigam, KDA…)
+│           ├── checklist.yaml    # editor morning checklist for this city
+│           └── areas.seed.csv    # wards/zones/tehsils (seeded later)
 ├── apps/
 │   ├── api/
 │   │   ├── prisma/schema.prisma
@@ -160,11 +172,13 @@ kanpur-updates/
 │   │           ├── processing/   # Feature004 (intake, render, triage, extract, pii, dedupe, score)
 │   │           ├── records/      # Feature004 (records, evidence, areas, audiences)
 │   │           ├── review/       # Feature005 (review, publish gate, versions, corrections, checklist)
-│   │           ├── public/       # Feature006 (public read API, tips)
+│   │           ├── cities/       # Feature001 (City model, config sync)
+│           ├── public/       # Feature006 (public read API, tips)
 │   │           └── monitoring/   # Feature007
 │   │       test/                 # e2e (Supertest)
 │   └── web/
-│       ├── app/(public)/         # Feature006
+│       ├── app/(public)/[city]/  # Feature006 (city-scoped pages)
+│       ├── app/(public)/settings/ # Feature006 (cities, language, audiences)
 │       ├── app/admin/            # Feature002 (login), Feature005 (review), Feature007 (health)
 │       ├── components/{public,admin,ui}/
 │       ├── lib/                  # api client, formatters
@@ -210,6 +224,10 @@ Feature001 is the platform skeleton, with no business modules.
    - **shared utils:** NFC normalisation, Hindi→Latin slug transliteration, IST helpers.
    - **auth placeholders:** `@Public()` decorator, and a global guard that allows only `@Public()` routes until Feature002.
    - **health module:** `GET /api/v1/health`, public; returns DB and queue status.
+   - **cities module:** the `City` model, synced on boot from `config/cities/*/city.yaml`.
+     - Fields: slug (unique), nameHi, nameEn, stateCode, centreLat, centreLng, status (`live`/`coming_soon`), promiseLineHi, sortOrder, plus audit fields and soft delete.
+     - `GET /api/v1/public/cities` (public).
+     - A missing or invalid city.yaml fails boot with the file name.
    - OpenAPI at `/api/docs` (non-production).
 4. **apps/web skeleton:**
    - Next.js app with `styles/tokens.css` (tokens listed in Feature006 §5.2)
@@ -227,7 +245,7 @@ Feature001 is the platform skeleton, with no business modules.
    ANTHROPIC_API_KEY, MODEL_TRIAGE, MODEL_EXTRACT,
    SESSION_SECRET, ADMIN_BOOTSTRAP_EMAIL, ADMIN_BOOTSTRAP_PASSWORD,
    ALERT_EMAIL_TO, SMTP_URL, ALERT_TELEGRAM_TOKEN, ALERT_TELEGRAM_CHAT_ID,
-   ELECTION_SILENCE=false, TZ_DISPLAY=Asia/Kolkata
+   ELECTION_SILENCE=false, TZ_DISPLAY=Asia/Kolkata, DEFAULT_CITY=kanpur
    ```
 
 ## 7. Endpoints
@@ -235,6 +253,7 @@ Feature001 is the platform skeleton, with no business modules.
 | Method | Path | Auth | Min role | Description |
 |---|---|---|---|---|
 | GET | /api/v1/health | Public | — | Liveness plus DB and queue status |
+| GET | /api/v1/public/cities | Public | — | Cities with status (live / coming soon) and centre points |
 
 ## 8. Events
 None.
@@ -250,6 +269,7 @@ None.
 - [ ] The slug transliteration produces stable ASCII slugs for Hindi titles (unit tests with 5 examples).
 - [ ] The web home page renders with `lang="hi"`, the token colours and the self-hosted fonts; there are no raw hex colours outside `tokens.css` (enforced by a lint rule or test).
 - [ ] CI is green on the first push: lint, typecheck, format-check, tests and build.
+- [ ] `config/cities/kanpur/city.yaml` syncs into one live City row; adding a second folder adds a second city with no code change (test with a fixture city).
 - [ ] The pinned versions table (section 3) is filled.
 
 ## 10. Tests required

@@ -42,5 +42,5 @@ _(none yet)_
 | Sources, fetch runs | 003 | `/admin/sources` |
 | Records (internal), processing | 004 | `/admin/records` |
 | Intake, review, corrections, checklist | 005 | `/admin/intake`, `/admin/review`, `/admin/corrections`, `/admin/checklist` |
-| Public read API, tips | 006 | `/public/*` |
+| Public read API, tips, cities | 006 | `/public/cities`, `/public/:city/*` |
 | Health monitoring | 007 | `/admin/health` |

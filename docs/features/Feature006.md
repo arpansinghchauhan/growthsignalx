@@ -3,15 +3,16 @@
 - **Status:** Planned
 - **Last Updated:** 2026-12-15
 - **Depends on:** Feature001, Feature004 (records), Feature005 (publishing). Pages can be built against seeded published records before Feature005 is complete.
-- **Visual reference:** design canvas "Kanpur updates website design" (boards: Home mobile, Record page mobile, Home desktop, Style). Build to it and to section 5.
+- **Visual reference:** design canvas "Seedhi Suchna website design" (boards: Home mobile, Record page mobile, Home desktop, Settings and cities mobile, My cities dashboard mobile, Style). Build to it and to section 5.
 
 ## 1. Summary
-The Hindi-first, mobile-first public site. It shows published records (benefits and opportunities first), lets people filter by audience and area, see deadlines, check the proof behind every fact, share on WhatsApp, read corrections and send tips. It must be fast on a low-end Android phone.
+The Hindi-first, mobile-first, **multi-city** public site (ADR-0009). It resolves the visitor's city, lets them follow several cities, and shows published records (benefits and opportunities first), lets people filter by audience and area, see deadlines, check the proof behind every fact, share on WhatsApp, read corrections and send tips. It must be fast on a low-end Android phone.
 
 ## 2. Scope
 **In:**
 - public read API, tips endpoint and Tip model
 - all public pages, components, design tokens, SEO, offline cache
+- city resolution, the city picker, the settings page and the "मेरे शहर" (my cities) dashboard
 - revalidation on publish events
 
 **Out:**
@@ -24,6 +25,7 @@ The Hindi-first, mobile-first public site. It shows published records (benefits 
 
 | Field | Type | Notes |
 |---|---|---|
+| cityId | uuid → City | |
 | text | text, ≤2,000 chars | |
 | photoKey | string? | |
 | areaId | uuid? | |
@@ -38,18 +40,23 @@ The Hindi-first, mobile-first public site. It shows published records (benefits 
 **Shared rules:**
 - Never include: tip contact, editor notes, raw text, personal-data-flagged document links, unverified fields, or records with lifecycle ≠ `published`.
 - Records tagged `election` are excluded while `ELECTION_SILENCE=true`.
+- **City scope:** every list endpoint takes a `:city` slug. It returns records linked to that city, plus `up_state` records for the city's state and `national` records. A `coming_soon` city returns an empty feed with `meta.cityStatus = "coming_soon"`.
 
 | Method | Path | Description |
 |---|---|---|
-| GET | /api/v1/public/home | Sections: openClosingSoon (3), newOpportunities (3), moneyUpdates, cityChanges, active alerts |
-| GET | /api/v1/public/records | Filters: type, audience[], area, body, availability, q (search Hindi/English, transliteration-tolerant); sort `closing` or `newest`; paginated |
-| GET | /api/v1/public/records/:slug | Full record: public fields, eligibility, documents, how to apply, dates, source box (body, document title/date, official link, archived-copy link unless PII-flagged, verifiedAt), corrections, related (3) |
-| GET | /api/v1/public/deadlines | Grouped into today / this week / this month; closed records never included |
-| GET | /api/v1/public/areas | Areas for the picker (name, aliases) |
+| GET | /api/v1/public/cities | All cities with status, names and centre point (from Feature001) |
+| GET | /api/v1/public/locate | Suggests the nearest live city from the request IP (approximate; uses a local GeoIP database, no third-party call). Returns `{ citySlug, confidence }` or null. Never stores the IP or location |
+| GET | /api/v1/public/locate/nearest?lat=&lng= | Nearest live city to coordinates the browser supplied after the visitor tapped "मेरी लोकेशन"; coordinates are not stored or logged |
+| GET | /api/v1/public/:city/home | Sections: openClosingSoon (3), newOpportunities (3), moneyUpdates, cityChanges, active alerts |
+| GET | /api/v1/public/my-cities/home?cities=a,b | Combined dashboard for several followed cities: merged "closing soon", per-city highlights, shared state/national items once |
+| GET | /api/v1/public/:city/records | Filters: type, audience[], area, body, availability, q (search Hindi/English, transliteration-tolerant); sort `closing` or `newest`; paginated |
+| GET | /api/v1/public/records/:slug | Full record (city-independent): public fields, eligibility, documents, how to apply, dates, cities, source box (body, document title/date, official link, archived-copy link unless PII-flagged, verifiedAt), corrections, related (3) |
+| GET | /api/v1/public/:city/deadlines | Grouped into today / this week / this month; closed records never included |
+| GET | /api/v1/public/:city/areas | The city's areas for the picker (name, aliases) |
 | GET | /api/v1/public/audiences | Audience chips |
-| GET | /api/v1/public/corrections | Correction log, newest first, paginated |
+| GET | /api/v1/public/corrections?city= | Correction log, newest first, paginated, optional city filter |
 | GET | /api/v1/public/documents/:id/copy | Archived copy (redirect to a short-lived signed URL); 404 if PII-flagged or not linked to a published record |
-| POST | /api/v1/public/tips | Text, optional photo, optional area, optional contact; honeypot field; rate limit 5/hour/IP |
+| POST | /api/v1/public/tips | City, text, optional photo, optional area, optional contact; honeypot field; rate limit 5/hour/IP |
 
 **Caching:**
 - HTTP cache headers of 60 s plus Next.js ISR.
@@ -126,8 +133,8 @@ Minimum body size 16 px. Never set Hindi in all-bold blocks.
 
 ### 5.6 Navigation
 **Mobile (primary):**
-- **Top bar:** brand mark, search icon, language toggle (हिं / EN).
-- **Bottom nav (5 items, fixed):** होम (home) · योजनाएं (schemes) · अवसर (opportunities) · अंतिम तिथि (last dates) · मेरा इलाका (my area).
+- **Top bar:** brand mark + city switcher ("सीधी सूचना · कानपुर ▾", see 5.13), search icon, settings icon.
+- **Bottom nav (5 items, fixed):** होम (home) · योजनाएं (schemes) · अवसर (opportunities) · अंतिम तिथि (last dates) · मेरा इलाका (my area; areas of the current city). "होम" opens "मेरे शहर" when the visitor follows ≥2 cities.
 - Each item has an icon + label. The current item uses `--primary` and a 3 px top indicator.
 
 **Desktop:**
@@ -174,7 +181,7 @@ Minimum body size 16 px. Never set Hindi in all-bold blocks.
 | `SourceBox` | See flow 4 |
 | `EligibilityList` | Ticked list starting "आप पात्र हो सकते हैं यदि…" |
 | `DocumentsList` | Checklist of required documents (printable) |
-| `HowToApply` | Numbered steps; online and offline (Kanpur office/camp with address) as two tabs |
+| `HowToApply` | Numbered steps; online and offline (local office/camp in the city, with address) as two tabs |
 | `ShareBar` | WhatsApp + copy link |
 | `FilterChips`, `AreaPicker`, `SearchBox` | Search covers titles, departments and areas, Hindi and English, transliteration-tolerant |
 | `EmptyState` | Friendly line plus a link to "सभी योजनाएं" (all schemes) |
@@ -183,7 +190,7 @@ Minimum body size 16 px. Never set Hindi in all-bold blocks.
 ### 5.10 Page layouts
 - **Home (mobile):**
   1. Top bar.
-  2. Greeting strip with today's date and "कानपुर" plus the promise line.
+  2. Greeting strip with today's date, the current city name (e.g. "कानपुर") and that city's promise line.
   3. `AlertBanner` (if any).
   4. Section "आवेदन जारी — जल्द बंद" (applications open, closing soon): 3 cards + "सभी देखें" (see all).
   5. Audience chips.
@@ -228,19 +235,52 @@ Minimum body size 16 px. Never set Hindi in all-bold blocks.
 ```
 
 
+### 5.13 Cities, location and settings (ADR-0009)
+
+**Resolving the city** (first match wins):
+1. A saved preference: cookie `ss_cities` (ordered slugs, first = default), set from Settings or the picker. The cookie, rather than localStorage, lets the server render the right city.
+2. **An IP suggestion:** `GET /public/locate` gives the nearest live city. It is shown as a dismissible strip: "आप कानपुर के पास लगते हैं — यही दिखाएं?" (you seem to be near Kanpur — show this?) with **हां** (yes) / **बदलें** (change). It never auto-saves.
+3. **Neither:** open the city picker.
+
+**Precise location:** browser geolocation is requested **only** when the visitor taps "मेरी लोकेशन से चुनें" (choose from my location). If they deny, nothing breaks. Coordinates are sent once to `/public/locate/nearest` and never stored.
+
+**City switcher:** the top bar shows "सीधी सूचना · कानपुर ▾". Tapping opens a bottom sheet with the visitor's followed cities, "+ शहर जोड़ें" (add a city), "सभी शहर देखें" (see all cities) and "मेरी लोकेशन से चुनें".
+
+**Settings (`/settings`):**
+- **मेरे शहर (my cities):** multi-select from live cities, with drag to reorder. The first is the default; up to 5.
+- **भाषा (language):** हिंदी / English.
+- **मेरी रुचि (my interests):** audience chips that pre-filter home sections. Optional; can be cleared.
+- **लोकेशन (location):** "मेरी लोकेशन से शहर सुझाएं" (suggest a city from my location) on/off (off by default; only controls whether the IP suggestion strip appears).
+- A **"सेटिंग्स इसी डिवाइस पर सेव होती हैं"** (settings are saved on this device only) note. No account in v1.
+
+**"मेरे शहर" (my cities) dashboard (`/mere-shahar`), when following ≥2 cities:**
+1. City tabs at the top ("सभी" (all) + one per city).
+2. "सभी" (all) shows a merged "जल्द बंद" (closing soon) list with a city tag on each card.
+3. State/national items ("पूरे उत्तर प्रदेश के लिए", for all of UP) appear once, not once per city.
+4. Then one compact block per city (top 3 updates plus "पूरा देखें →", see all).
+5. Alerts show only for the cities they affect.
+
+**Coming-soon cities:**
+- They can be followed.
+- Their dashboard shows state/national items plus a "इस शहर की सूचनाएं जल्द" (this city's updates coming soon) card.
+
 ## 6. Pages and routes (Next.js `app/(public)`)
 | Route | Page |
 |---|---|
-| `/` | Home (5.10) |
-| `/u/[slug]` | Record page |
-| `/yojana` | Benefits listing |
-| `/avsar` | Opportunities (jobs, admissions, trainings) |
-| `/deadlines` | Last dates, grouped |
-| `/kshetra/[area]` | By area; `/kshetra` opens the area picker |
-| `/vibhag/[body]` | By department |
-| `/sudhar` | Corrections log |
+| `/` | Resolves the city (5.13), then shows that city's home, or "मेरे शहर" if the visitor follows more than one city |
+| `/[city]` | City home (5.10), e.g. `/kanpur` |
+| `/mere-shahar` | "मेरे शहर" (my cities) combined dashboard |
+| `/[city]/u/[slug]` | Record page; canonical URL uses the record's primary city (state/national records use the visitor's current city) |
+| `/[city]/yojana` | Benefits listing |
+| `/[city]/avsar` | Opportunities (jobs, admissions, trainings) |
+| `/[city]/deadlines` | Last dates, grouped |
+| `/[city]/kshetra/[area]` | By area; `/[city]/kshetra` opens the area picker |
+| `/[city]/vibhag/[body]` | By department |
+| `/shahar-chune` | City picker (live cities first, coming-soon cities greyed with "जल्द आ रहा है" (coming soon)) |
+| `/settings` | Settings (5.13): my cities, default city, language, audiences, location permission |
+| `/sudhar` | Corrections log (filter by city) |
 | `/hamare-bare-mein` | About and disclosure (who runs it, funding, paid-content rules, verification process, contact) |
-| `/suchna-bheje` | Tip form |
+| `/suchna-bheje` | Tip form (city preselected) |
 | `/shikayat` | Grievance contact placeholder (pending the legal review of the IT Rules) |
 
 Plus: SEO (server-rendered, structured data `GovernmentService`/`Event` where appropriate, sitemap.xml, Hindi meta, Open Graph image per record with title and deadline).
@@ -250,6 +290,11 @@ Plus: SEO (server-rendered, structured data `GovernmentService`/`Event` where ap
 - Listens for the review events, to revalidate pages.
 
 ## 8. Acceptance criteria
+- [ ] City resolution follows 5.13 exactly: cookie → IP suggestion (shown, never auto-saved) → picker. Tested with each case.
+- [ ] Geolocation is requested only after the visitor taps "मेरी लोकेशन से चुनें"; denying it leaves the site usable. Coordinates and IPs never appear in logs or the database (test).
+- [ ] A visitor can follow up to 5 cities, reorder them, and see the combined "मेरे शहर" dashboard. State/national items appear once; each card in "सभी" shows its city.
+- [ ] Every list endpoint returns only the requested city's records plus that state's `up_state` and `national` records; another city's records never leak (test with two fixture cities).
+- [ ] A coming-soon city can be followed and shows state/national items plus the "जल्द" card.
 - [ ] All seven flows in 5.7 pass end to end in Playwright on a mobile viewport (390 px) and on desktop.
 - [ ] No public response or rendered page contains a tip contact, a personal-data value, or a link to a PII-flagged document. An automated test scans rendered HTML for name/phone patterns from flagged fixtures.
 - [ ] Closed records never appear under "आवेदन जारी" (applications open) or on `/deadlines`; an expired record's badge shows "बंद" (closed) automatically.
