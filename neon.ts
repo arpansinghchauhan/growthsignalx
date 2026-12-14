@@ -1,4 +1,4 @@
-import { defineConfig } from "@neon/config/v1";
+import { defineConfig } from '@neon/config/v1';
 
 export default defineConfig({
   // Declare your Neon services here
@@ -10,13 +10,13 @@ export default defineConfig({
       return {};
     }
     // The "test" branch backs TEST_DATABASE_URL (ADR-0011), so it must not expire.
-    if (branch.name === "test") {
+    if (branch.name === 'test') {
       return {};
     }
     if (!branch.exists) {
       // New non-default branches: auto-expire
       // Run `neon checkout <name>` to create a new branch with these settings
-      return { ttl: "7d" };
+      return { ttl: '7d' };
     }
     // Existing branch: no changes
     return {};

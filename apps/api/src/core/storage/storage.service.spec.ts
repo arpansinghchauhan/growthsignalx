@@ -131,11 +131,9 @@ describe('driver specifics', () => {
 
   it('s3: errors other than not-found are not swallowed', async () => {
     const client = fakeS3Client();
-    jest
-      .spyOn(client, 'send')
-      .mockImplementation((async () => {
-        throw Object.assign(new Error('denied'), { name: 'AccessDenied' });
-      }) as never);
+    jest.spyOn(client, 'send').mockImplementation((async () => {
+      throw Object.assign(new Error('denied'), { name: 'AccessDenied' });
+    }) as never);
     const storage = new StorageService(new S3StorageDriver(client, 'test-bucket'));
     await expect(storage.exists('a.txt')).rejects.toThrow('denied');
     await expect(storage.get('a.txt')).rejects.toThrow('denied');
