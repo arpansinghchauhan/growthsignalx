@@ -65,6 +65,11 @@ Details: Feature003 (collection), Feature004 (processing), Feature005 (review), 
 ## 6. Living conventions
 Implement.md Step 7 updates this section after every feature. It is the project's memory: reference files to copy, patterns, gotchas.
 
+### Issue tracker
+- Jira, site `arpansinghchauhan.atlassian.net`, space **GrowthSignalX**, key **GSX** (Kanban: To Do → In Progress → In Review → Done).
+- Epics GSX-1 … GSX-8 = Feature001 … Feature008; GSX-9 = Launch operations (non-code). Stories carry a `v1` or `v1.5` label.
+- Branches `GSX-<n>-<slug>`; commits start with `GSX-<n>:`. Claude Code moves issues to In Review, never to Done.
+
 ### Reference implementations
 _(empty until Feature001 ships)_
 

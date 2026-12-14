@@ -32,3 +32,5 @@ Last updated: 2026-12-15
 - Domains to register: jaankarbano.com + growthsignalx.com on Cloudflare; the .in names at GoDaddy (or Cloudflare if it sells .in).
 
 - Site separation documented (ARCHITECTURE §5.1–5.2): per-edition API filter, cache keys, SEO, analytics; admin on the neutral host `ops.xfoundry.co.in`; one deployment to start, `EDITION_LOCK` for a later split.
+
+- Jira space GSX created (Kanban): 8 feature epics + Launch operations epic, 34 stories, 12 tasks; labels v1/v1.5; releases "v1 Jaankar Bano" (15 Jan 2027) and "v1.5 GrowthSignal X" (28 Feb 2027). Implement.md now has optional issue-tracker rules.

@@ -2,6 +2,7 @@
 
 **How to invoke:**
 > "Execute docs/Implement.md for docs/features/Feature###.md"
+> or, when the project uses an issue tracker: "Execute docs/Implement.md for GSX-14" (the issue names its feature spec)
 
 This workflow is the same for every product. **Nothing in it is product- or stack-specific.**
 - **The stack, the commands and the folder layout** come from `docs/features/Feature001.md` (sections "Tech stack", "Commands" and "Repository structure").
@@ -14,6 +15,12 @@ Execute every step in order. Never skip Step 6 (code quality) or Step 7 (documen
 - Mark each step `in_progress` when you start it and `completed` only when it is fully done.
 - Do not skip or batch-complete steps.
 - Step 7 must be completed before Step 8.
+
+**Issue tracker (optional, generic).** If `docs/ARCHITECTURE.md` → "Living conventions" names an issue tracker (for example Jira with a project key), apply these rules in addition to the steps below:
+- **Before Step 1:** read the issue. Its description gives the scope and links the spec section; the spec stays the source of truth. Move the issue to In Progress. Work on a branch named `<KEY>-<n>-<short-slug>`; start every commit message with `<KEY>-<n>:`.
+- **Scope:** implement only what the issue covers. If the spec requires more, report it and suggest a new issue; do not silently widen scope.
+- **After Step 8:** add a comment to the issue with the Implementation Report summary, test results and known gaps, then move it to In Review. **Never move an issue to Done**; the owner does that after review.
+- If the tracker cannot be reached, continue the work and say so in the final report.
 
 ---
 
