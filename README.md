@@ -23,3 +23,5 @@ Features are implemented one at a time with Claude Code:
 | [docs/ROADMAP.md](docs/ROADMAP.md) / [docs/status/status.md](docs/status/status.md) | Plan and progress |
 
 Setup and run instructions will be added by Feature001.
+
+Part of the XFoundry ecosystem: decision DL-009 and the project card are in [arpansinghchauhan/ecosystem](https://github.com/arpansinghchauhan/ecosystem) (`projects/local-updates-channel/`).
