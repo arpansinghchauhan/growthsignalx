@@ -7,7 +7,7 @@
 The service launches in Kanpur but will expand to other cities, starting in Uttar Pradesh. The brand, data model, routing and design must take a new city without code changes.
 
 ## Decision
-1. **Brand is city-agnostic:** "सीधी सूचना" (Seedhi Suchna). The city is shown next to the brand ("सीधी सूचना · कानपुर"), never baked into the name.
+1. **Brands are city-agnostic** (see ADR-0010 for the two brands). The city is shown next to the brand ("जानकार बनो · कानपुर", "GrowthSignal X · Kanpur"), never baked into the name.
 2. **City is a first-class entity** (`City`: slug, names, state, centre point, status `live`/`coming_soon`).
 3. **Scope of content:**
    - Sources and Areas belong to a city, or to no city (state-level or national sources such as UP Information Department, UPSSSC, RBI, PIB).

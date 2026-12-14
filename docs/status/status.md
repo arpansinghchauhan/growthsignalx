@@ -22,6 +22,11 @@ Last updated: 2026-12-15
 - None for Feature001.
 
 ## 2026-12-15 — Rename and multi-city
-- Product renamed to **सीधी सूचना (Seedhi Suchna)**; repo `seedhi-suchna`.
+- Interim name सीधी सूचना (superseded the same day, see below).
 - ADR-0009 (multi-city) accepted. City model, per-city config (`config/cities/<slug>/`), shared state/national config (`config/shared/`), city-scoped editors, `/[city]/…` routes, city resolution (cookie → IP suggestion → picker), settings page and "मेरे शहर" dashboard.
 - Kanpur is live at launch. Lucknow is included as a `coming_soon` example city.
+
+## 2026-12-15 — Two editions
+- System and repo: **GrowthSignalX**. Two editions on one data system (ADR-0010): **जानकार बनो (Jaankar Bano)** (v1, mid-January) and **GrowthSignal X** (v1.5, about 6 weeks later).
+- Added: Edition model and config (`config/editions/`), `editionize` pipeline step, per-edition copy, review and publish gate, host-based edition resolution, Feature008 (GrowthSignal X edition).
+- Domains to register: jaankarbano.com + growthsignalx.com on Cloudflare; the .in names at GoDaddy (or Cloudflare if it sells .in).

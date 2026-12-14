@@ -56,6 +56,7 @@ It ships with a 20-document eval that must meet its targets.
 | Opportunity | `benefitWhat?`, `benefitAmount?` (decimal), `benefitCurrency` default INR, `eligibility` json (ageMin, ageMax, incomeMax, categories[], gender, occupations[], residence, otherText), `documentsRequired` string[], `applyOnlineUrl?`, `applyOfflineWhere?`, `fee?` (text), `opensOn?`, `lastDate?`, `eventDate?`, `officialLink?`, `newValue?` and `effectiveDate?` (price_change), `timeWindow?` (alert) |
 | State | `lifecycle` enum (`draft`, `in_review`, `approved`, `published`, `unpublished`, `rejected`), `availability` enum (`open`, `closing_soon`, `closed`, `evergreen`, `unknown`), `attentionScore` int 0–100, `urgencyLane` enum (`fast`, `normal`, `deep`), `visualPotential` boolean |
 | Trust | `hasPersonalDataRisk` boolean, `verifiedBy?`, `verifiedAt?`, `publishedAt?`, `version` int |
+| Edition copies | **RecordEditionCopy** (recordId, editionId, fits, fitReason, title, summary, whyItMatters, whatToDo, language, status `draft`/`approved`/`published`/`withdrawn`, publishedAt, version, audit fields). Unique (recordId, editionId). Versioned like Record |
 | Cities | via **RecordCity** (recordId, cityId, isPrimary). City scope comes from the source's city or the extracted area. `up_state`/`national` records need no RecordCity rows: they show in every live city of the state, or everywhere |
 | Links | areas (many-to-many Area), audiences (many-to-many Audience) |
 | Audit | audit fields |
@@ -126,6 +127,12 @@ Triggered by `collection.document.archived`, or by intake creation in Feature005
    - on a match, attach as a supporting RecordSource and do not create a new record
    - a corrigendum or extension (e.g. "अंतिम तिथि बढ़ाई गई", last date extended) updates the existing record's evidence; if the record is published, Feature005 turns this into a correction on approval
 6. **score** (`processing.score`): attention score and urgency lane (section 5).
+6a. **editionize** (`processing.editionize`, `MODEL_EXTRACT`, ADR-0010):
+   - for each live (or drafting-enabled) edition, suggests `fits` true/false with a one-line reason, using the edition's `contentTypeWeights`, the record type and audiences
+   - for each edition that fits, drafts a **RecordEditionCopy** in that edition's voice (from `config/editions/<slug>.yaml`): `title`, `summary`, `whyItMatters`, `whatToDo`, `language`
+   - every sentence must be supported by the record's evidence; the model returns, per sentence, the evidence field(s) it relies on; a sentence without support is dropped
+   - the GrowthSignal X copy is checked against `bannedWords`; a hit is rewritten once, then flagged for the editor
+   - copies start in `draft`; the editor decides which editions the record goes to
 7. **availability** (nightly `records.availability`, plus on every change):
    - `closed` if `lastDate` < today (IST)
    - `closing_soon` if ≤7 days left
@@ -216,6 +223,7 @@ Feature005 builds the review UI. This feature adds a simple read-only `/admin/re
 - [ ] Model output that fails schema validation is retried twice, then the IntakeItem is marked `failed` with `AI_OUTPUT_INVALID`.
 - [ ] PII: documents with allottee lists set both flags, and no extracted field or public text contains a name/phone from them (test).
 - [ ] Dedupe: the same scheme arriving from two sources yields one Record with two RecordSources.
+- [ ] editionize: a labour-board camp suggests Jaankar Bano only; a master-plan change suggests both, with two different copies; no copy sentence lacks an evidence reference; a banned word in GrowthSignal X copy is rewritten or flagged (fixtures).
 - [ ] A Kanpur source creates a record linked to Kanpur; a UP-state source creates an `up_state` record with no city rows.
 - [ ] Scoring and availability match the tables above (table-driven unit tests).
 - [ ] The rescue action re-runs extraction with the editor's label.

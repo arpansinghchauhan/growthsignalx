@@ -50,14 +50,22 @@ Each creates an IntakeItem and enqueues the Feature004 pipeline.
   - **right:** fields, each with value, page and quote, a **Verify** checkbox and **Edit**
   - **Edit** requires choosing evidence (document, page, quote) and sets `extractedBy=editor`
   - a live preview of the public page (uses Feature006 components when available; plain preview before that)
+- **Edition copies tab (ADR-0010):**
+  - one column per edition, side by side: a "goes to this edition" toggle (prefilled from the AI suggestion and reason), then editable title, summary, why it matters, what to do
+  - each sentence shows the evidence it relies on; adding a fact not in the evidence is blocked
+  - a preview in each edition's theme
+  - facts are verified once; each copy is approved separately
 
-## 6. Publish gate (single service: `PublishGateService.check(recordId)`)
+## 6. Publish gate (single service: `PublishGateService.check(recordId, editionId)`)
 Approval is allowed only if **all** pass. The result lists each failing rule.
 1. Every required field (`config/shared/required-fields.yaml`) for the content type has evidence with `verified=true`.
 2. At least one RecordSource with tier A or B.
 3. `hasPersonalDataRisk = false`, or explicitly cleared by an editor with a note (audited).
 4. Not tagged `election` while `ELECTION_SILENCE=true`.
 5. The record's public text contains no phone or Aadhaar patterns (re-check).
+6. The edition copy exists, is `approved`, and every sentence references verified evidence.
+7. The edition copy contains none of the edition's `bannedWords`.
+8. The edition is `live` (a planned edition cannot publish).
 
 The API enforces the gate on approve and on publish. The UI shows the gate status but cannot override it.
 
@@ -140,6 +148,7 @@ All admin text is Hindi-first with English labels.
 - [ ] Publishing creates a RecordVersion; editing a published record and re-publishing creates exactly one public Correction.
 - [ ] With `ELECTION_SILENCE=true`, records tagged `election` cannot be published and are excluded from public queries.
 - [ ] Two editors cannot both edit the same record; the second gets `RECORD_LOCKED` until the lock expires or is released.
+- [ ] A record can be published to Jaankar Bano while its GrowthSignal X copy is still a draft; withdrawing one edition's copy leaves the other published.
 - [ ] Every action writes an AuditLog entry.
 - [ ] An editor sees and can act only on their cities' records (plus state/national records); other cities return `CITY_FORBIDDEN`.
 - [ ] End-to-end (Playwright): upload a fixture PDF → pipeline (mocked AI) → queue → verify fields → publish → record visible through `/api/v1/public/records/:slug` (once Feature006 exists; until then, assert `published` state).

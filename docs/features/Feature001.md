@@ -9,7 +9,7 @@
 
 ## 1. Product vision
 
-**सीधी सूचना (Seedhi Suchna)**: a **Hindi-first, multi-city information service** for Uttar Pradesh cities, **launching in Kanpur** (ADR-0009). It gives the latest updates, developments and schemes people can use. It is **not a news outlet**.
+**GrowthSignalX**: one system that collects and verifies official city information and publishes it as **two editions** (ADR-0010): **जानकार बनो (Jaankar Bano)**, Hindi-first for working people, and **GrowthSignal X**, English-first for residents, owners and businesses. Multi-city, **launching in Kanpur** (ADR-0009). It gives the latest updates, developments and schemes people can use. It is **not a news outlet**.
 
 **What it covers:**
 - **First, money, opportunities and benefits:** schemes to apply for, jobs and admissions, deadlines, fee and price changes, RBI and bank rules.
@@ -21,11 +21,20 @@
 - One web app collects from official sources on a schedule, processes documents with AI, takes editors through review, and serves a public website.
 - The public page for each update is the canonical reference that later channels (reels, WhatsApp, carousels; out of scope for v1) will link to.
 
-**Brand:**
-- Name: **सीधी सूचना** (Seedhi Suchna). Domains `seedhisuchna.in` and `.com` were available on 15 Dec 2026; register them before launch.
-- The brand never contains a city. The selected city appears beside it: "सीधी सूचना · कानपुर".
-- Code reads the name from config `BRAND_NAME`.
-- Promise line: "आपके शहर में आपका फायदा, बिना दलाल" (per-city variant: "कानपुर में आपका फायदा, बिना दलाल"; configurable).
+**Brands (editions, ADR-0010):**
+| | जानकार बनो (Jaankar Bano) | GrowthSignal X |
+|---|---|---|
+| Readers | Working people: labour, rural and urban Hindi speakers, lower and middle service class | Upper-middle class and wealthy residents, owners, businesses, property buyers |
+| Language | Simple spoken Hindi first; English optional | Polished English first; Hindi optional |
+| Leads with | Benefits, jobs, deadlines, ration, pension, labour board, camps, utility cuts | Land use, master plan, development authority plots, infrastructure, tenders, rates, tax |
+| Domains | jaankarbano.com, jaankarbano.in | growthsignalx.com, growthsignalx.in |
+| Tagline | "जानकार बनो — आपके शहर की हर योजना, हर मौका, बिना दलाल" | "Where your city is growing, from official records." |
+| Launch | v1, mid-January 2027 | v1.5, about 6 weeks later |
+
+- Facts and evidence are shared; each edition has its own copy, theme and navigation.
+- Brands never contain a city: "जानकार बनो · कानपुर", "GrowthSignal X · Kanpur".
+- Code reads names, domains, taglines and voice from `config/editions/<slug>.yaml`. Never hard-code a brand.
+- Both footers carry "an XFoundry product". Neither site presents the other as a site for a different class.
 
 **Cities (ADR-0009):**
 - City is a first-class entity.
@@ -115,7 +124,7 @@
 ## 5. Repository structure
 
 ```
-seedhi-suchna/
+GrowthSignalX/
 ├── ENGINEERING_STANDARDS.md
 ├── README.md
 ├── .env.example
@@ -125,7 +134,10 @@ seedhi-suchna/
 ├── pnpm-workspace.yaml
 ├── tsconfig.base.json
 ├── .github/workflows/ci.yml
-├── config/                       # product configuration (ADR-0002, ADR-0009)
+├── config/                       # product configuration (ADR-0002, ADR-0009, ADR-0010)
+│   ├── editions/
+│   │   ├── jaankar-bano.yaml     # name, domains, language, theme, voice, content weights
+│   │   └── growthsignalx.yaml    # same, plus banned words
 │   ├── shared/
 │   │   ├── sources.yaml          # state and national sources (UP Information Dept, UPSSSC, UPPSC, RBI, PIB…)
 │   │   ├── scoring.yaml          # attention score weights (Feature004)
@@ -173,11 +185,14 @@ seedhi-suchna/
 │   │           ├── records/      # Feature004 (records, evidence, areas, audiences)
 │   │           ├── review/       # Feature005 (review, publish gate, versions, corrections, checklist)
 │   │           ├── cities/       # Feature001 (City model, config sync)
+│           ├── editions/     # Feature001 (Edition model, config sync)
 │           ├── public/       # Feature006 (public read API, tips)
 │   │           └── monitoring/   # Feature007
 │   │       test/                 # e2e (Supertest)
 │   └── web/
-│       ├── app/(public)/[city]/  # Feature006 (city-scoped pages)
+│       ├── middleware.ts         # resolves the edition from the host (ADR-0010)
+│       ├── themes/               # jaankar (Feature006), signal (Feature008)
+│       ├── app/(public)/[city]/  # Feature006/008 (city-scoped pages; components switch by edition)
 │       ├── app/(public)/settings/ # Feature006 (cities, language, audiences)
 │       ├── app/admin/            # Feature002 (login), Feature005 (review), Feature007 (health)
 │       ├── components/{public,admin,ui}/
@@ -228,6 +243,10 @@ Feature001 is the platform skeleton, with no business modules.
      - Fields: slug (unique), nameHi, nameEn, stateCode, centreLat, centreLng, status (`live`/`coming_soon`), promiseLineHi, sortOrder, plus audit fields and soft delete.
      - `GET /api/v1/public/cities` (public).
      - A missing or invalid city.yaml fails boot with the file name.
+   - **editions module:** the `Edition` model, synced on boot from `config/editions/*.yaml`.
+     - Fields: slug (unique), name, nameLatin, domains string[], defaultLanguage, languages string[], theme, tagline, footerLine, parentLine, voice, contentTypeWeights json, bannedWords string[], status (`live`/`planned`), plus audit fields.
+     - `GET /api/v1/public/editions/resolve?host=` (public) returns the edition for a host; unknown hosts get `DEFAULT_EDITION`.
+     - `apps/web` middleware resolves the edition once per request and sends `X-Edition` to the API.
    - OpenAPI at `/api/docs` (non-production).
 4. **apps/web skeleton:**
    - Next.js app with `styles/tokens.css` (tokens listed in Feature006 §5.2)
@@ -245,7 +264,7 @@ Feature001 is the platform skeleton, with no business modules.
    ANTHROPIC_API_KEY, MODEL_TRIAGE, MODEL_EXTRACT,
    SESSION_SECRET, ADMIN_BOOTSTRAP_EMAIL, ADMIN_BOOTSTRAP_PASSWORD,
    ALERT_EMAIL_TO, SMTP_URL, ALERT_TELEGRAM_TOKEN, ALERT_TELEGRAM_CHAT_ID,
-   ELECTION_SILENCE=false, TZ_DISPLAY=Asia/Kolkata, DEFAULT_CITY=kanpur
+   ELECTION_SILENCE=false, TZ_DISPLAY=Asia/Kolkata, DEFAULT_CITY=kanpur, DEFAULT_EDITION=jaankar-bano, EDITION_OVERRIDE= (dev only)
    ```
 
 ## 7. Endpoints
@@ -269,6 +288,7 @@ None.
 - [ ] The slug transliteration produces stable ASCII slugs for Hindi titles (unit tests with 5 examples).
 - [ ] The web home page renders with `lang="hi"`, the token colours and the self-hosted fonts; there are no raw hex colours outside `tokens.css` (enforced by a lint rule or test).
 - [ ] CI is green on the first push: lint, typecheck, format-check, tests and build.
+- [ ] Both edition files sync into Edition rows; `jaankarbano.com` resolves to jaankar-bano and `growthsignalx.com` to growthsignalx; an unknown host gets the default.
 - [ ] `config/cities/kanpur/city.yaml` syncs into one live City row; adding a second folder adds a second city with no code change (test with a fixture city).
 - [ ] The pinned versions table (section 3) is filled.
 

@@ -1,0 +1,25 @@
+# Edition definition (ADR-0010). Synced into the Edition table on boot.
+slug: growthsignalx
+name: GrowthSignal X
+nameLatin: GrowthSignal X
+domains: [growthsignalx.com, growthsignalx.in, www.growthsignalx.com, www.growthsignalx.in]
+defaultLanguage: en
+languages: [en, hi]
+theme: signal         # tokens in Feature008 §4
+tagline: "Where your city is growing, from official records."
+footerLine: "No investment tips. Only official records, checked. This is not a government website."
+parentLine: "an XFoundry product"
+voice: >
+  Polished, concise English. Lead with what changed, then why it matters for residents,
+  owners and businesses, then the official source. No hype, no predictions, no advice to buy or sell.
+contentTypeWeights:
+  land: 1.0
+  project_progress: 1.0
+  court_order: 0.8
+  price_change: 0.8
+  civic_notice: 0.6
+  opportunity: 0.4     # tenders, business schemes
+  benefit: 0.3         # e.g. MSME, education
+  deadline: 0.5
+  alert: 0.5
+bannedWords: [buy now, sell, returns, guaranteed, multibagger, invest now, profit, जरूर खरीदें, मुनाफा, गारंटी]

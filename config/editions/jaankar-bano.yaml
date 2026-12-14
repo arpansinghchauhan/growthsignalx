@@ -1,0 +1,26 @@
+# Edition definition (ADR-0010). Synced into the Edition table on boot.
+slug: jaankar-bano
+name: जानकार बनो
+nameLatin: Jaankar Bano
+domains: [jaankarbano.com, jaankarbano.in, www.jaankarbano.com, www.jaankarbano.in]
+defaultLanguage: hi
+languages: [hi, en]
+theme: jaankar        # tokens in Feature006 §5.2
+tagline: "जानकार बनो — आपके शहर की हर योजना, हर मौका, बिना दलाल"
+footerLine: "यह सरकारी वेबसाइट नहीं है। आवेदन सिर्फ सरकारी वेबसाइट या कार्यालय में करें।"
+parentLine: "an XFoundry product"
+voice: >
+  Simple spoken Hindi, short sentences, no jargon or Sanskritised words.
+  Say what the person gets, who can get it, which papers, where to go, the last date.
+  Rupee amounts and dates exactly as in the source.
+contentTypeWeights:   # used to suggest relevance; editor decides
+  benefit: 1.0
+  opportunity: 1.0
+  deadline: 1.0
+  alert: 1.0
+  price_change: 0.7
+  civic_notice: 0.7
+  project_progress: 0.4
+  land: 0.3
+  court_order: 0.3
+bannedWords: []

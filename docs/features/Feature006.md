@@ -1,12 +1,12 @@
-# Feature006 — Public Website
+# Feature006 — Public Website (Jaankar Bano edition)
 
 - **Status:** Planned
 - **Last Updated:** 2026-12-15
 - **Depends on:** Feature001, Feature004 (records), Feature005 (publishing). Pages can be built against seeded published records before Feature005 is complete.
-- **Visual reference:** design canvas "Seedhi Suchna website design" (boards: Home mobile, Record page mobile, Home desktop, Settings and cities mobile, My cities dashboard mobile, Style). Build to it and to section 5.
+- **Visual reference:** design canvas "GrowthSignalX website design" (boards: Home mobile, Record page mobile, Home desktop, Settings and cities mobile, My cities dashboard mobile, Style). Build to it and to section 5.
 
 ## 1. Summary
-The Hindi-first, mobile-first, **multi-city** public site (ADR-0009). It resolves the visitor's city, lets them follow several cities, and shows published records (benefits and opportunities first), lets people filter by audience and area, see deadlines, check the proof behind every fact, share on WhatsApp, read corrections and send tips. It must be fast on a low-end Android phone.
+The Hindi-first, mobile-first, **multi-city** public site of the **जानकार बनो (Jaankar Bano)** edition (ADR-0009, ADR-0010). It also builds the shared edition plumbing in `apps/web` (host-based resolution, themes, edition-aware components) that Feature008 reuses for GrowthSignal X. Pages show the record's Jaankar Bano copy; records without a published Jaankar Bano copy never appear. It resolves the visitor's city, lets them follow several cities, and shows published records (benefits and opportunities first), lets people filter by audience and area, see deadlines, check the proof behind every fact, share on WhatsApp, read corrections and send tips. It must be fast on a low-end Android phone.
 
 ## 2. Scope
 **In:**
@@ -133,7 +133,7 @@ Minimum body size 16 px. Never set Hindi in all-bold blocks.
 
 ### 5.6 Navigation
 **Mobile (primary):**
-- **Top bar:** brand mark + city switcher ("सीधी सूचना · कानपुर ▾", see 5.13), search icon, settings icon.
+- **Top bar:** brand mark + city switcher ("जानकार बनो · कानपुर ▾", see 5.13), search icon, settings icon.
 - **Bottom nav (5 items, fixed):** होम (home) · योजनाएं (schemes) · अवसर (opportunities) · अंतिम तिथि (last dates) · मेरा इलाका (my area; areas of the current city). "होम" opens "मेरे शहर" when the visitor follows ≥2 cities.
 - Each item has an icon + label. The current item uses `--primary` and a 3 px top indicator.
 
@@ -244,7 +244,7 @@ Minimum body size 16 px. Never set Hindi in all-bold blocks.
 
 **Precise location:** browser geolocation is requested **only** when the visitor taps "मेरी लोकेशन से चुनें" (choose from my location). If they deny, nothing breaks. Coordinates are sent once to `/public/locate/nearest` and never stored.
 
-**City switcher:** the top bar shows "सीधी सूचना · कानपुर ▾". Tapping opens a bottom sheet with the visitor's followed cities, "+ शहर जोड़ें" (add a city), "सभी शहर देखें" (see all cities) and "मेरी लोकेशन से चुनें".
+**City switcher:** the top bar shows "जानकार बनो · कानपुर ▾". Tapping opens a bottom sheet with the visitor's followed cities, "+ शहर जोड़ें" (add a city), "सभी शहर देखें" (see all cities) and "मेरी लोकेशन से चुनें".
 
 **Settings (`/settings`):**
 - **मेरे शहर (my cities):** multi-select from live cities, with drag to reorder. The first is the default; up to 5.
@@ -290,6 +290,7 @@ Plus: SEO (server-rendered, structured data `GovernmentService`/`Event` where ap
 - Listens for the review events, to revalidate pages.
 
 ## 8. Acceptance criteria
+- [ ] On `growthsignalx.com` (or `EDITION_OVERRIDE=growthsignalx`) the app serves the GrowthSignal X theme shell and only GrowthSignal X copies; on `jaankarbano.com` only Jaankar Bano copies (test with a record published to one edition only).
 - [ ] City resolution follows 5.13 exactly: cookie → IP suggestion (shown, never auto-saved) → picker. Tested with each case.
 - [ ] Geolocation is requested only after the visitor taps "मेरी लोकेशन से चुनें"; denying it leaves the site usable. Coordinates and IPs never appear in logs or the database (test).
 - [ ] A visitor can follow up to 5 cities, reorder them, and see the combined "मेरे शहर" dashboard. State/national items appear once; each card in "सभी" shows its city.

@@ -15,6 +15,7 @@ _(none yet)_
 
 | Model | Feature | Purpose | Mutability |
 |---|---|---|---|
+| Edition | 001 | The two editions (slug, name, domains, default language, theme), from `config/editions/*.yaml` | mutable |
 | City | 001 | Cities served (slug, names, state, centre lat/lng, status live/coming_soon) | mutable, soft delete |
 | UserCityRole | 002 | Which cities an editor/viewer may work on | mutable |
 | User | 002 | Admin/editor/viewer accounts, password hash, optional TOTP | mutable, soft delete |
@@ -28,6 +29,7 @@ _(none yet)_
 | RecordFieldEvidence | 004 | Value + document + page + quote for each extracted field; verification state | mutable |
 | RecordSource | 004 | Record ↔ Source/Document links with tier and role | mutable |
 | Area | 004 | Wards, zones, tehsils, localities of a city (Hindi/English names, aliases) | mutable, soft delete |
+| RecordEditionCopy | 004/005 | Per-edition copy of a record (title, summary, whyItMatters, whatToDo, language), relevance reason, own status and publishedAt | mutable, versioned |
 | RecordCity | 004 | Record ↔ City links (primary city flag) | mutable |
 | Audience | 004 | Audience tags (students, farmers, …) | mutable |
 | RecordVersion | 005 | Snapshot on every publish | append-only |

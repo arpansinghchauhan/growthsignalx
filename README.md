@@ -1,6 +1,11 @@
-# सीधी सूचना (Seedhi Suchna)
+# GrowthSignalX
 
-A Hindi-first city information service for Uttar Pradesh cities, launching in **Kanpur**: schemes, opportunities, deadlines and civic updates, each one from an official source and checked by an editor. Multi-city by design (ADR-0009).
+One system that collects official city information (schemes, opportunities, deadlines, development, land use, civic notices), verifies every fact against the source, and publishes it as **two editions** (ADR-0010):
+
+- **जानकार बनो (Jaankar Bano)** — Hindi-first, for working people. `jaankarbano.com`
+- **GrowthSignal X** — English-first, for residents, owners and businesses tracking how the city grows. `growthsignalx.com`
+
+Multi-city by design (ADR-0009), launching in **Kanpur**. An XFoundry product.
 
 ## How this repo is built
 Features are implemented one at a time with Claude Code:

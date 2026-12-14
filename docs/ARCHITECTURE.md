@@ -1,6 +1,6 @@
 # Architecture
 
-Product: सीधी सूचना (Seedhi Suchna), a Hindi-first, multi-city information service, launching in Kanpur (ADR-0009). Vision and rules: `docs/features/Feature001.md`.
+Product: GrowthSignalX, one verified-data system publishing two editions, जानकार बनो (Jaankar Bano) and GrowthSignal X (ADR-0010), multi-city, launching in Kanpur (ADR-0009). Vision and rules: `docs/features/Feature001.md`.
 
 ## 1. Components
 
@@ -38,7 +38,11 @@ Details: Feature003 (collection), Feature004 (processing), Feature005 (review), 
 - **Public URLs** are `/<city>/…`. The city is resolved from a saved cookie, then from an IP-based suggestion, then from the city picker.
 - **Config** lives in `config/cities/<slug>/` (per city) and `config/shared/` (state/national, global).
 
-## 5. Environments
+## 5. Editions (ADR-0010)
+- **Edition** is a first-class entity (`config/editions/<slug>.yaml`). Facts and evidence are shared; each edition has its own copy (`RecordEditionCopy`), publish state, theme and navigation.
+- `apps/web` resolves the edition from the request host; admin is shared.
+
+## 5a. Environments
 - **dev:** docker-compose with postgres and minio; the Claude API is mocked unless a key is set.
 - **prod:** a server in India (ADR-0008), docker-compose prod file, managed backups.
 

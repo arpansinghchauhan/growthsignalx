@@ -1,21 +1,26 @@
 # Roadmap
 
-## v1 — Kanpur launch, multi-city ready (target: mid-January 2027, civic-only)
+## v1 — Jaankar Bano, Kanpur launch, multi-city ready (target: mid-January 2027, civic-only)
 - [ ] Feature001 — Project foundation
 - [ ] Feature002 — Identity, access and audit
 - [ ] Feature003 — Source registry and collection
 - [ ] Feature004 — Document processing and AI extraction
 - [ ] Feature005 — Intake, review and corrections
-- [ ] Feature006 — Public website
+- [ ] Feature006 — Public website (Jaankar Bano edition, with edition resolution built in)
 - [ ] Feature007 — Health monitoring and alerts
 
 Order: 001 → 002 → 003 → 004 → 005 → 006 → 007. Feature006 may start after 004 using seeded records.
+
+## v1.5 — GrowthSignal X launch (target: about 6 weeks after v1)
+- [ ] Feature008: GrowthSignal X edition (English-first theme, daily brief, weekly digest)
+- [ ] Edition copy drafting for GrowthSignal X switched on in the pipeline
+- [ ] Banned-words check and "No investment tips" line live
 
 ## Non-code work that runs alongside
 - [ ] M0 reachability check from the India server (script in Feature003; run before building adapters)
 - [ ] Legal review: IT Rules 2021 applicability (10 sample posts)
 - [ ] Hire the Kanpur editor; set up the District Information Office relationship
-- [ ] Brand: सीधी सूचना — register seedhisuchna.in (+ .com), check the trademark, reserve social handles
+- [ ] Brands: register jaankarbano.com (Cloudflare) + jaankarbano.in, growthsignalx.com (Cloudflare) + growthsignalx.in; trademark search; reserve @jaankarbano and @growthsignalx handles
 - [ ] Open items: water-cut notice route, official social handles, Metro site, Kanpur CNG price authority, IBJA terms, myScheme terms
 
 ## Later (not v1)
