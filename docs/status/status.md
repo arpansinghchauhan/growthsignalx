@@ -5,18 +5,18 @@ Last updated: 2026-12-15
 ## Shipped features
 | Date | Feature | Name | Status |
 |---|---|---|---|
-| — | — | — | — |
+| 2026-12-15 | Feature001 (GSX-10 only) | Monorepo scaffold | In review |
 
 ## Quality
 | Check | Status |
 |---|---|
-| Lint | not set up |
-| Typecheck | not set up |
-| Format | not set up |
-| Unit tests | 0 |
-| Integration tests | 0 |
-| E2E tests | 0 |
-| CI | not set up |
+| Lint | passing |
+| Typecheck | passing |
+| Format | passing |
+| Unit tests | 49 (api 46, web 3) |
+| Integration tests | 3 |
+| E2E tests | 1 (web; not in CI) |
+| CI | passing (GitHub Actions) |
 
 ## Open blockers
 - None for Feature001.

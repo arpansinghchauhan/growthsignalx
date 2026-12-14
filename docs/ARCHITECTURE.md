@@ -59,7 +59,7 @@ Details: Feature003 (collection), Feature004 (processing), Feature005 (review), 
 - **Later, if needed:** deploy the same build twice with `EDITION_LOCK=<slug>`; a locked deployment serves only that edition and rejects other hosts. No code changes.
 
 ## 6a. Environments
-- **dev:** no Docker. Postgres from `DATABASE_URL` (Neon free tier: `dev` and `test` databases), files in a local folder (`STORAGE_DRIVER=local`); the Claude API is mocked unless a key is set (ADR-0011).
+- **dev:** no Docker. Postgres from `DATABASE_URL` (Neon free tier: default branch for dev, `test` branch for tests), files in a local folder (`STORAGE_DRIVER=local`); the Claude API is mocked unless a key is set (ADR-0011).
 - **prod:** a server in India (ADR-0008), docker-compose prod file, managed backups.
 
 ## 6. Living conventions
@@ -71,12 +71,26 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - Branches `GSX-<n>-<slug>`; commits start with `GSX-<n>:`. Claude Code moves issues to In Review, never to Done.
 
 ### Reference implementations
-_(empty until Feature001 ships)_
+- Storage with swappable drivers and one contract test for all of them: `apps/api/src/core/storage/`.
+- Typed config and the only environment reader: `apps/api/src/core/config/`.
+- A non-HTTP process: `apps/api/src/worker.ts` + `worker.module.ts` (booted by `bootstrap.ts`).
+- Tests that boot the built processes against the test database: `apps/api/test/entrypoints.int-spec.ts`.
 
 ### Patterns
-_(empty)_
+- Core modules build their service in a `useFactory` from `APP_CONFIG`; the service itself is a plain class that takes its dependency in the constructor, so unit tests pass a fake.
+- Anything that writes to a test database takes its URL from `assertSafeTestDatabase`.
+- Dev runs compiled output (`tsc --watch` + `node --watch`): NestJS needs decorator metadata, which esbuild-based runners do not emit.
+
+### Local setup (Neon)
+- Neon project `growthsignalx` (`dry-credit-69397119`). Dev = default branch, tests = branch `test`. Details and new-machine steps: ADR-0011.
 
 ### Gotchas
+- pg-boss and mupdf are ES modules: load them with `await import()` (ADR-0012).
+- `process.loadEnvFile` does not reach Jest's `process.env`; `readEnv` parses `.env` itself.
+- `pnpm test -- --coverage` goes through `scripts/test.mjs`, which drops the literal `--`.
+- pnpm holds back releases younger than 3 days (`minimumReleaseAge`). Pin an older release; do not add exclusions.
+- Next 16 writes agent instruction files during `next dev`; turned off in `apps/web/next.config.ts`. Next 16 also renames `middleware.ts` to `proxy.ts` (matters for GSX-14).
+- The web app does not read the root `.env` yet.
 - Many UP government PDFs use the legacy DevLys010 Hindi font; embedded text is garbage. Always read via page images (ADR-0005).
 - UPSSSC/UPPSC notices disappear after their "visible upto" date; their fetch must run daily.
 - Some official sites fail TLS (pensions, KESCO on 14 Dec 2026); treat them as unavailable, never disable verification (ADR-0004).

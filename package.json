@@ -13,7 +13,7 @@
     "typecheck": "pnpm -r run typecheck",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "pnpm -r run test",
+    "test": "node scripts/test.mjs",
     "test:integration": "pnpm --filter api test:integration",
     "test:e2e": "pnpm -r run test:e2e",
     "db:migrate": "pnpm --filter api prisma:deploy"

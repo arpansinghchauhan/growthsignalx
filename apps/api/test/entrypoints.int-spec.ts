@@ -52,15 +52,21 @@ describe('the three API processes, against the test database', () => {
 
   it('api starts and answers HTTP', async () => {
     const child = await start('main');
-    const response = await fetch(`http://127.0.0.1:${port}/api/v1/nothing-here`);
-    expect(response.status).toBe(404);
-    await stop(child);
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/api/v1/nothing-here`);
+      expect(response.status).toBe(404);
+    } finally {
+      await stop(child);
+    }
   });
 
   it.each(['worker', 'scheduler'])('%s starts and stays running', async (entry) => {
     const child = await start(entry);
-    await new Promise((done) => setTimeout(done, 2000));
-    expect(child.exitCode).toBeNull();
-    await stop(child);
+    try {
+      await new Promise((done) => setTimeout(done, 2000));
+      expect(child.exitCode).toBeNull();
+    } finally {
+      await stop(child);
+    }
   });
 });
