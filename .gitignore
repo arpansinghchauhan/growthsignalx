@@ -12,3 +12,8 @@ coverage/
 
 # local dev storage (ADR-0011)
 .data/
+
+# generated
+apps/web/next-env.d.ts
+apps/api/src/core/database/generated/
+*.tsbuildinfo

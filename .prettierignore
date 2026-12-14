@@ -1,0 +1,16 @@
+node_modules
+dist
+.next
+coverage
+pnpm-lock.yaml
+*.md
+docs
+config
+eval
+tests/fixtures
+apps/web/next-env.d.ts
+apps/api/src/core/database/generated
+apps/web/playwright-report
+apps/web/test-results
+.claude
+.agents
