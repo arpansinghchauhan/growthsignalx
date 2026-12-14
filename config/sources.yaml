@@ -1,0 +1,149 @@
+# Source registry (Feature003). Synced into the Source table on boot; keys are permanent.
+# tier: A official document | B official account | C lead only | D human confirmation
+# schedule: cron in IST. Live behaviour of each source was recorded on 14 Dec 2026 (see Feature003 §6).
+
+adapters:
+  - key: district_office_notices
+    name: कानपुर नगर जिला प्रशासन — कार्यालय सूचनाएं
+    category: city_district
+    tier: A
+    priority: daily_core
+    method: html_list
+    url: https://kanpurnagar.nic.in/notice_category/office-notice/
+    schedule: "0 7,13,19 * * *"
+    expectedMaxGapHours: 336
+  - key: district_tenders
+    name: कानपुर नगर जिला प्रशासन — निविदाएं
+    category: city_district
+    tier: A
+    priority: daily_core
+    method: html_list
+    url: https://kanpurnagar.nic.in/notice_category/tenders/
+    schedule: "5 7,19 * * *"
+    expectedMaxGapHours: 720
+  - key: district_recruitment
+    name: कानपुर नगर जिला प्रशासन — भर्ती
+    category: city_district
+    tier: A
+    priority: daily_core
+    method: html_list
+    url: https://kanpurnagar.nic.in/notice_category/recruitment/
+    schedule: "10 7,19 * * *"
+    expectedMaxGapHours: 720
+  - key: district_past_notices
+    name: कानपुर नगर जिला प्रशासन — पुरानी सूचनाएं
+    category: city_district
+    tier: A
+    priority: daily
+    method: html_list
+    url: https://kanpurnagar.nic.in/past-notices/office-notice/
+    schedule: "20 7 * * *"
+    expectedMaxGapHours: 336
+  - key: kmc_tenders
+    name: कानपुर नगर निगम — निविदाएं
+    category: city_district
+    tier: A
+    priority: daily_core
+    method: html_list
+    url: https://kmc.up.nic.in/tenders-notice.html
+    schedule: "0 8,18 * * *"
+    expectedMaxGapHours: 168
+  - key: kda_home
+    name: कानपुर विकास प्राधिकरण (KDA)
+    category: city_district
+    tier: A
+    priority: daily_core
+    method: html_list
+    url: https://www.kdaindia.co.in/
+    schedule: "15 8,18 * * *"
+    expectedMaxGapHours: 168
+  - key: up_info_cabinet
+    name: सूचना एवं जनसम्पर्क विभाग — कैबिनेट निर्णय
+    category: state_schemes
+    tier: A
+    priority: daily_core
+    method: html_list
+    url: https://information.up.gov.in/hi_cabinet-decision-new.aspx
+    schedule: "0 9,15,21 * * *"
+    expectedMaxGapHours: 720
+  - key: up_info_cm_press
+    name: सूचना एवं जनसम्पर्क विभाग — मुख्यमंत्री प्रेस वार्ता
+    category: state_schemes
+    tier: A
+    priority: daily
+    method: html_list
+    url: https://information.up.gov.in/hi_cm-press-conference-new.aspx
+    schedule: "10 9,21 * * *"
+    expectedMaxGapHours: 720
+  - key: upsssc_notices
+    name: UPSSSC — सूचनाएं
+    category: jobs
+    tier: A
+    priority: daily_core
+    method: html_list
+    url: https://upsssc.gov.in/
+    schedule: "0 7,14,20 * * *"
+    expectedMaxGapHours: 168
+    notes: Notices expire after their "Visible upto" date; must run daily.
+  - key: uppsc_notices
+    name: UPPSC — सूचनाएं
+    category: jobs
+    tier: A
+    priority: daily_core
+    method: html_list
+    url: https://uppsc.up.nic.in/
+    schedule: "5 7,14,20 * * *"
+    expectedMaxGapHours: 168
+    notes: Notices expire after their "Visible upto" date; must run daily.
+  - key: upbocw_home
+    name: निर्माण श्रमिक कल्याण बोर्ड
+    category: state_schemes
+    tier: A
+    priority: daily_core
+    method: html_list
+    url: https://website.upbocw.in/
+    schedule: "30 8 * * *"
+    expectedMaxGapHours: 720
+  - key: up_msme_schemes
+    name: MSME एवं निर्यात प्रोत्साहन विभाग, उ.प्र.
+    category: state_schemes
+    tier: A
+    priority: daily_core
+    method: html_list
+    url: https://msme.up.gov.in/
+    schedule: "40 8 * * *"
+    expectedMaxGapHours: 720
+  - key: rbi_press
+    name: RBI — प्रेस विज्ञप्तियां और अधिसूचनाएं
+    category: national_money
+    tier: A
+    priority: daily_core
+    method: rss
+    url: https://rbi.org.in/pressreleases_rss.xml
+    extraUrls: [https://rbi.org.in/notifications_rss.xml]
+    schedule: "0 */2 * * *"
+    expectedMaxGapHours: 72
+  - key: pib_rss
+    name: PIB (incl. PIB Lucknow)
+    category: national_money
+    tier: A
+    priority: daily
+    method: rss
+    url: https://pib.gov.in/ViewRss.aspx
+    schedule: "0 * * * *"
+    expectedMaxGapHours: 48
+    notes: Resolve the exact feed URLs (national + Lucknow region) from the RSS page during implementation.
+
+manual:
+  - { key: up_etender, name: UP e-tender, category: tenders, tier: A, url: https://etender.up.nic.in, reason: captcha on Active Tenders, frequency: weekly }
+  - { key: sewayojan, name: सेवायोजन (रोजगार संगम), category: jobs, tier: A, url: https://sewayojan.up.nic.in, reason: login and captcha, frequency: weekly }
+  - { key: sspy_pensions, name: सामाजिक पेंशन, category: state_schemes, tier: A, url: https://sspy-up.gov.in, reason: TLS certificate error (14 Dec 2026), frequency: weekly }
+  - { key: kesco, name: KESCO बिजली, category: utilities, tier: A, url: https://kesco.co.in, reason: TLS certificate error; use 1912 and official social, frequency: daily }
+  - { key: dio_press_notes, name: जिला सूचना कार्यालय प्रेस नोट, category: city_district, tier: A, reason: distributed to press, frequency: daily }
+  - { key: official_social, name: Official social accounts (DM, Police, KDA, Nagar Nigam, KESCO, Metro, Smart City, UPEIDA, UPSIDA), category: official_social, tier: B, reason: platform terms; handles listed in checklist.yaml, frequency: daily }
+  - { key: notice_boards, name: Notice boards (collectorate, tehsils, zonal offices, KDA, substations, cantonment), category: offline, tier: A, frequency: weekly }
+  - { key: newspaper_legal_notices, name: Hindi newspaper legal notices, category: offline, tier: A, frequency: daily }
+  - { key: ibja_rates, name: IBJA gold/silver, category: national_money, tier: A, url: https://www.ibjarates.com, reason: paid API; terms to check, frequency: daily }
+  - { key: iocl_lpg, name: IOCL LPG prices, category: national_money, tier: A, url: https://iocl.com/prices-of-petroleum-products, reason: Kanpur price not listed; confirm on the 1st, frequency: monthly }
+  - { key: fuel_prices, name: Petrol/diesel (OMCs, PPAC), category: national_money, tier: A, reason: no official Kanpur feed found, frequency: on_change }
+  - { key: cugl_cng, name: Central UP Gas (CNG/PNG), category: national_money, tier: A, url: https://www.cugl.co.in, reason: price authority unresolved, frequency: on_change }

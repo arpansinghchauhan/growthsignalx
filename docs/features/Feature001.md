@@ -1,0 +1,258 @@
+# Feature001 — Project Foundation
+
+- **Status:** Planned
+- **Last Updated:** 2026-12-15
+- **Depends on:** nothing
+- **Read first:** this file is the source of the tech stack, commands and repository structure for every later feature (see `docs/Implement.md` Step 1).
+
+---
+
+## 1. Product vision
+
+A **Hindi-first city information service for Kanpur**: latest updates, developments and schemes people can use. It is **not a news outlet**.
+
+**What it covers:**
+- **First, money, opportunities and benefits:** schemes to apply for, jobs and admissions, deadlines, fee and price changes, RBI and bank rules.
+- **Then civic updates:** works, projects, land-use, utilities.
+
+**How it works:**
+- Every published item carries its **official source**.
+- A human editor verifies every fact before it is published.
+- One web app collects from official sources on a schedule, processes documents with AI, takes editors through review, and serves a public website.
+- The public page for each update is the canonical reference that later channels (reels, WhatsApp, carousels; out of scope for v1) will link to.
+
+**Brand:**
+- The name is not final. Use the config value `BRAND_NAME`; the working name is "सीधा कानपुर".
+- Promise line: "कानपुर में आपका फायदा, बिना दलाल" (configurable).
+
+## 2. Non-negotiable rules (binding on every feature)
+
+1. **Publish from official sources only.**
+   - Source tiers: A = official document, B = official account, C = lead only, D = human confirmation.
+   - Publishing needs a Tier A/B source (ADR-0003).
+2. **Human verification.** Every required field must be verified against its evidence before approval (ADR-0003, ADR-0007).
+3. **No personal data about private individuals on public pages:**
+   - no names, phone numbers, addresses, or beneficiary, allottee or defaulter lists
+   - aggregate facts are allowed ("3,826 allotments cancelled")
+4. **No political content in v1.** Politicians' posts are Tier C leads at most; cite the department's order.
+5. **No crime, accident or "breaking" event content.**
+6. **Never promise eligibility.** Write "आप पात्र हो सकते हैं" ("you may be eligible"), never "आपको मिलेगा" ("you will get it").
+7. **No price predictions or investment advice.**
+8. **Polite collection** (ADR-0004):
+   - identify the bot
+   - ≥3 s between requests to the same host
+   - respect robots.txt
+   - never bypass a captcha or login
+   - never disable TLS verification
+9. **Corrections are public.**
+10. **Election silence.** A global switch `ELECTION_SILENCE` blocks and hides records tagged `election`.
+
+## 3. Tech stack (ADR-0001)
+
+| Area | Choice |
+|---|---|
+| Language | TypeScript, `strict: true` |
+| Package manager | pnpm workspaces |
+| API / worker / scheduler | NestJS (one app, three entrypoints) |
+| ORM / DB | Prisma, PostgreSQL 16 |
+| Jobs | pg-boss (ADR-0006) |
+| Validation | class-validator + class-transformer (API), zod (web forms) |
+| Scraping | undici/fetch + node-html-parser (or cheerio); Playwright only for JavaScript-rendered sources |
+| PDF rendering | mupdf (WASM) → PNG |
+| AI | Anthropic TypeScript SDK; model names from config (`MODEL_TRIAGE`, `MODEL_EXTRACT`) |
+| Object storage | S3-compatible (AWS SDK v3); MinIO in dev |
+| Frontend | Next.js (App Router), React, Tailwind CSS, server components for public pages |
+| Auth hashing | argon2 |
+| Tests | Jest + Supertest (api), Vitest + Testing Library (web), Playwright (e2e) |
+| Lint / format | ESLint (typescript-eslint), Prettier |
+| CI | GitHub Actions |
+| Runtime | Node.js LTS current at implementation time |
+
+**Pinned versions:** fill this table during implementation with the exact versions installed.
+
+| Package | Version |
+|---|---|
+| node | |
+| pnpm | |
+| @nestjs/core | |
+| prisma | |
+| next | |
+| pg-boss | |
+| playwright | |
+| mupdf | |
+| @anthropic-ai/sdk | |
+
+## 4. Commands (Implement.md uses these names)
+
+| Name | Command |
+|---|---|
+| install | `pnpm install` |
+| dev | `pnpm dev` (starts postgres + minio via docker compose, then api, worker, scheduler, web) |
+| build | `pnpm build` |
+| lint | `pnpm lint` |
+| lint-fix | `pnpm lint:fix` |
+| typecheck | `pnpm typecheck` |
+| format | `pnpm format` |
+| format-check | `pnpm format:check` |
+| test | `pnpm test` |
+| test-integration | `pnpm test:integration` |
+| test-e2e | `pnpm test:e2e` |
+| test-coverage | `pnpm test -- --coverage` |
+| migrate | `pnpm --filter api prisma:migrate:dev --name <name>` |
+| generate | `pnpm --filter api prisma:generate` |
+| format-schema | `pnpm --filter api prisma:format` |
+| seed | `pnpm --filter api seed` |
+| eval | `pnpm eval` (Feature004) |
+| reach | `pnpm reach` (Feature003) |
+
+## 5. Repository structure
+
+```
+kanpur-updates/
+├── ENGINEERING_STANDARDS.md
+├── README.md
+├── .env.example
+├── docker-compose.yml            # postgres, minio (dev)
+├── docker-compose.prod.yml       # api, worker, scheduler, web; real S3
+├── package.json                  # root scripts (section 4)
+├── pnpm-workspace.yaml
+├── tsconfig.base.json
+├── .github/workflows/ci.yml
+├── config/                       # city/product configuration (ADR-0002)
+│   ├── sources.yaml              # source registry (Feature003)
+│   ├── scoring.yaml              # attention score weights (Feature004)
+│   ├── required-fields.yaml      # publish gate field map (Feature004/005)
+│   ├── audiences.yaml            # audience chips (Feature004/006)
+│   ├── checklist.yaml            # editor morning checklist (Feature005)
+│   └── areas.seed.csv            # wards/zones/tehsils (seeded later)
+├── apps/
+│   ├── api/
+│   │   ├── prisma/schema.prisma
+│   │   ├── prisma/migrations/
+│   │   ├── prompts/              # versioned prompt files (Feature004)
+│   │   └── src/
+│   │       ├── main.ts           # HTTP
+│   │       ├── worker.ts         # job consumer
+│   │       ├── scheduler.ts      # job producer (cron)
+│   │       ├── app.module.ts
+│   │       ├── core/
+│   │       │   ├── config/       # typed config (only place reading process.env)
+│   │       │   ├── logging/      # structured JSON logger
+│   │       │   ├── context/      # request/job context (requestId, traceId, userId)
+│   │       │   ├── database/     # PrismaService, BaseRepository (soft delete)
+│   │       │   ├── exceptions/   # AppException + codes
+│   │       │   ├── filters/      # global exception filter → envelope
+│   │       │   ├── interceptors/ # response envelope, audit
+│   │       │   ├── events/       # DomainEvent base, EventEmitter setup
+│   │       │   ├── queue/        # pg-boss module and job base class
+│   │       │   ├── storage/      # S3 client wrapper
+│   │       │   ├── i18n/         # hi/en catalogues, Indian number/date formatter
+│   │       │   ├── auth/         # guards, @Public, @Roles, @CurrentUser (Feature002 fills)
+│   │       │   └── decorators/
+│   │       ├── shared/
+│   │       │   ├── dto/          # pagination, base DTOs
+│   │       │   └── utils/        # hindi (NFC, slug transliteration), dates (IST)
+│   │       └── modules/
+│   │           ├── health/       # Feature001 (ping)
+│   │           ├── identity/     # Feature002
+│   │           ├── audit/        # Feature002
+│   │           ├── collection/   # Feature003 (sources, fetch runs, documents, adapters)
+│   │           ├── processing/   # Feature004 (intake, render, triage, extract, pii, dedupe, score)
+│   │           ├── records/      # Feature004 (records, evidence, areas, audiences)
+│   │           ├── review/       # Feature005 (review, publish gate, versions, corrections, checklist)
+│   │           ├── public/       # Feature006 (public read API, tips)
+│   │           └── monitoring/   # Feature007
+│   │       test/                 # e2e (Supertest)
+│   └── web/
+│       ├── app/(public)/         # Feature006
+│       ├── app/admin/            # Feature002 (login), Feature005 (review), Feature007 (health)
+│       ├── components/{public,admin,ui}/
+│       ├── lib/                  # api client, formatters
+│       ├── i18n/{hi,en}.json
+│       ├── styles/tokens.css     # the ONLY place raw colours live
+│       ├── tailwind.config.ts    # theme reads CSS variables from tokens.css
+│       ├── public/fonts/         # self-hosted Mukta + Noto Sans Devanagari
+│       └── tests/                # Vitest + Playwright
+├── eval/
+│   ├── documents/                # eval docs (Feature004; PII-flagged ones by storage key only)
+│   └── expected/                 # hand-labelled expected fields
+├── scripts/
+│   ├── reachability.ts           # Feature003
+│   └── eval-extraction.ts        # Feature004
+├── tests/fixtures/<source_key>/  # saved pages and PDFs per adapter (Feature003)
+└── docs/
+    ├── Implement.md  ARCHITECTURE.md  DATA_MODEL.md  API_SPEC.md  ROADMAP.md
+    ├── ADR/  status/status.md
+    └── features/Feature001..007.md (+ _IMPLEMENTATION_STATUS.md files)
+```
+
+## 6. What this feature builds
+
+Feature001 is the platform skeleton, with no business modules.
+
+1. **Workspace:** root `package.json` with every script in section 4, `pnpm-workspace.yaml`, `tsconfig.base.json`, ESLint and Prettier configs, `.editorconfig`, `.gitignore`.
+2. **docker-compose:** postgres (with a healthcheck) and minio (with the bucket created on start).
+3. **apps/api core:**
+   - **config:** typed, validated at boot; fail fast on a missing variable.
+   - **logging:** JSON lines with timestamp, level, message, requestId, traceId, userId and jobName.
+   - **context:** AsyncLocalStorage-backed `RequestContextService`; also used inside jobs.
+   - **database:**
+     - `PrismaService` with graceful shutdown
+     - `BaseRepository<T>` with `findById`, `findByIdOrThrow`, `findMany` (paginated) and `softDelete`; all finders exclude `deletedAt`
+   - **exceptions + filter:** `AppException(code, message, httpStatus, details?)`; the global filter maps every error to the envelope in `docs/API_SPEC.md`.
+   - **interceptor:** the success envelope with `meta.requestId` and `meta.traceId`.
+   - **events:** `DomainEvent` base (eventId, occurredAt, actorId, traceId) and the global EventEmitter.
+   - **queue:** pg-boss module; `BaseJob` with name, retry policy, idempotency key and structured logging. `worker.ts` boots and registers handlers (none yet); `scheduler.ts` boots and reads schedules (none yet).
+   - **storage:** put, get, signed URL and exists.
+   - **i18n:**
+     - `TranslationService` with `hi` (default) and `en` catalogues, fallback to `hi`, and a warning on missing keys in dev
+     - `LocaleFormatter`: Indian grouping (`₹1,20,000`), dates in Hindi (`15 जनवरी 2027`), countdown (`6 दिन बाकी`, `आज आखिरी दिन`)
+   - **shared utils:** NFC normalisation, Hindi→Latin slug transliteration, IST helpers.
+   - **auth placeholders:** `@Public()` decorator, and a global guard that allows only `@Public()` routes until Feature002.
+   - **health module:** `GET /api/v1/health`, public; returns DB and queue status.
+   - OpenAPI at `/api/docs` (non-production).
+4. **apps/web skeleton:**
+   - Next.js app with `styles/tokens.css` (tokens listed in Feature006 §5.2)
+   - Tailwind theme reading those CSS variables
+   - self-hosted fonts
+   - root layout with `lang="hi"`
+   - a placeholder home page using the tokens
+   - i18n setup with `hi.json` and `en.json`
+5. **CI:** install → lint → typecheck → format-check → test (api + web) → build. No live external calls.
+6. **README:** setup and run, in under 15 lines of commands.
+7. **`.env.example`:**
+   ```
+   NODE_ENV, PORT, PUBLIC_BASE_URL, BRAND_NAME, BOT_CONTACT_URL,
+   DATABASE_URL, S3_ENDPOINT, S3_REGION, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY,
+   ANTHROPIC_API_KEY, MODEL_TRIAGE, MODEL_EXTRACT,
+   SESSION_SECRET, ADMIN_BOOTSTRAP_EMAIL, ADMIN_BOOTSTRAP_PASSWORD,
+   ALERT_EMAIL_TO, SMTP_URL, ALERT_TELEGRAM_TOKEN, ALERT_TELEGRAM_CHAT_ID,
+   ELECTION_SILENCE=false, TZ_DISPLAY=Asia/Kolkata
+   ```
+
+## 7. Endpoints
+
+| Method | Path | Auth | Min role | Description |
+|---|---|---|---|---|
+| GET | /api/v1/health | Public | — | Liveness plus DB and queue status |
+
+## 8. Events
+None.
+
+## 9. Acceptance criteria
+- [ ] `pnpm install && pnpm dev` starts postgres, minio, api, worker, scheduler and web locally with no errors.
+- [ ] `GET /api/v1/health` returns the success envelope with `db: "ok"` and `queue: "ok"`.
+- [ ] An unknown route returns the error envelope with code `NOT_FOUND`; a thrown `AppException` returns its code and status.
+- [ ] Every log line is JSON and includes the `requestId` of the request that produced it.
+- [ ] `BaseRepository` excludes soft-deleted rows in all finders (unit-tested with a fake model).
+- [ ] The app refuses to boot when a required environment variable is missing, and names the variable.
+- [ ] `LocaleFormatter` formats `120000` as `₹1,20,000`, `2027-01-15` as `15 जनवरी 2027`, and gives `6 दिन बाकी` and `आज आखिरी दिन` correctly (unit tests).
+- [ ] The slug transliteration produces stable ASCII slugs for Hindi titles (unit tests with 5 examples).
+- [ ] The web home page renders with `lang="hi"`, the token colours and the self-hosted fonts; there are no raw hex colours outside `tokens.css` (enforced by a lint rule or test).
+- [ ] CI is green on the first push: lint, typecheck, format-check, tests and build.
+- [ ] The pinned versions table (section 3) is filled.
+
+## 10. Tests required
+- Unit tests: config validation, exception filter mapping, response interceptor, BaseRepository, LocaleFormatter, slug.
+- E2E: health endpoint and the 404 envelope.
+- Web: home page smoke test (Vitest), plus Playwright loading the home page.

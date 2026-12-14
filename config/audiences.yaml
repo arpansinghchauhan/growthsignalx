@@ -1,0 +1,8 @@
+- { key: students, labelHi: छात्र, labelEn: Students }
+- { key: jobs, labelHi: नौकरी, labelEn: Jobs }
+- { key: farmers, labelHi: किसान, labelEn: Farmers }
+- { key: women, labelHi: महिलाएं, labelEn: Women }
+- { key: seniors, labelHi: वरिष्ठ नागरिक, labelEn: Senior citizens }
+- { key: workers, labelHi: श्रमिक, labelEn: Workers }
+- { key: business, labelHi: व्यापार/उद्यम, labelEn: Business }
+- { key: housing, labelHi: आवास, labelEn: Housing }

@@ -1,0 +1,7 @@
+# Publish gate field map (Feature004 §6, Feature005 §6). A list item that is itself a list means "any one of".
+benefit: [titleHi, summaryHi, benefitWhat, eligibility, [applyOnlineUrl, applyOfflineWhere], officialLink]
+opportunity: [titleHi, summaryHi, eligibility, [lastDate, eventDate], officialLink]
+deadline: [titleHi, lastDate, whatToDoHi, officialLink]
+price_change: [titleHi, newValue, effectiveDate, officialLink]
+alert: [titleHi, timeWindow, [areas, scope]]
+default: [titleHi, summaryHi, officialLink]

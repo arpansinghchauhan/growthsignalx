@@ -1,0 +1,225 @@
+# Feature004 — Document Processing and AI Extraction
+
+- **Status:** Planned
+- **Last Updated:** 2026-12-15
+- **Depends on:** Feature001, Feature002, Feature003
+
+## 1. Summary
+This feature turns archived documents and manual intake into **draft records**:
+1. Render pages as images (ADR-0005).
+2. Triage: is it relevant, and what kind is it?
+3. Extract structured fields where **every field carries a page and quote** (ADR-0007).
+4. Flag and strip personal data.
+5. Merge duplicates.
+6. Compute the attention score and availability.
+
+It ships with a 20-document eval that must meet its targets.
+
+## 2. Scope
+**In:**
+- IntakeItem, Record, RecordFieldEvidence, RecordSource, Area and Audience models
+- processing jobs, prompt files, the eval script
+- admin read endpoints for records and the excluded list
+- area/audience admin
+
+**Out:** editor verification and publishing (Feature005); public pages (Feature006).
+
+## 3. Data model
+
+**IntakeItem** (mutable)
+
+| Field | Type | Notes |
+|---|---|---|
+| route | enum `scraper`, `feed`, `manual_link`, `photo_upload`, `press_note`, `tip` | |
+| sourceId | uuid? | |
+| documentId | uuid? | |
+| submittedBy | uuid? | |
+| rawText | text? | |
+| screenshotKey | string? | |
+| status | enum `new`, `in_processing`, `triaged_out`, `linked`, `failed` | |
+| triageLabel | string? | |
+| triageReason | string? | |
+| kanpurRelevance | enum `kanpur`, `kanpur_area`, `up_state`, `national`, `none` (nullable) | |
+| recordId | uuid? | |
+| promptVersion | string? | |
+| model | string? | |
+| tokensIn / tokensOut | int? | |
+| error | string? | |
+| audit fields | | |
+
+**Record** (mutable, soft delete)
+
+| Group | Fields |
+|---|---|
+| Identity | `slug` (unique), `contentType` enum (`benefit`, `opportunity`, `deadline`, `price_change`, `alert`, `land`, `project_progress`, `court_order`, `civic_notice`), `pillar` enum (`money_benefit`, `opportunity`, `civic`), `scope` enum (`kanpur`, `kanpur_area`, `up_state`, `national`), `issuingBody`, `tags` string[] (incl. `election`) |
+| Public text | `titleHi` (≤90 chars), `summaryHi`, `whatToDoHi`, `titleEn?`, `summaryEn?` |
+| Opportunity | `benefitWhat?`, `benefitAmount?` (decimal), `benefitCurrency` default INR, `eligibility` json (ageMin, ageMax, incomeMax, categories[], gender, occupations[], residence, otherText), `documentsRequired` string[], `applyOnlineUrl?`, `applyOfflineWhere?`, `fee?` (text), `opensOn?`, `lastDate?`, `eventDate?`, `officialLink?`, `newValue?` and `effectiveDate?` (price_change), `timeWindow?` (alert) |
+| State | `lifecycle` enum (`draft`, `in_review`, `approved`, `published`, `unpublished`, `rejected`), `availability` enum (`open`, `closing_soon`, `closed`, `evergreen`, `unknown`), `attentionScore` int 0–100, `urgencyLane` enum (`fast`, `normal`, `deep`), `visualPotential` boolean |
+| Trust | `hasPersonalDataRisk` boolean, `verifiedBy?`, `verifiedAt?`, `publishedAt?`, `version` int |
+| Links | areas (many-to-many Area), audiences (many-to-many Audience) |
+| Audit | audit fields |
+
+**RecordFieldEvidence** (mutable)
+
+| Field | Type | Notes |
+|---|---|---|
+| recordId | uuid | |
+| fieldName | string | |
+| value | json | |
+| documentId | uuid | |
+| pageNumber | int | |
+| quote | text | |
+| bbox | json? | |
+| extractedBy | enum `model`, `editor` | |
+| verified | boolean | |
+| verifiedBy?, verifiedAt? | | |
+| audit fields | | |
+
+Unique (recordId, fieldName).
+
+**RecordSource** (mutable)
+
+| Field | Type | Notes |
+|---|---|---|
+| recordId | uuid | |
+| sourceId | uuid | |
+| documentId | uuid? | |
+| tier | A–D | copied from Source at link time |
+| role | enum `primary`, `supporting`, `lead` | |
+
+**Area:** `type` (ward, zone, tehsil, locality), `nameHi`, `nameEn`, `aliases` string[], `parentId?`. Admin CRUD; seeded later from `config/areas.seed.csv`.
+
+**Audience:** `key`, `labelHi`, `labelEn`, seeded from `config/audiences.yaml`:
+`students`, `jobs`, `farmers`, `women`, `seniors`, `workers`, `business`, `housing`.
+
+## 4. Pipeline (jobs)
+Triggered by `collection.document.archived`, or by intake creation in Feature005. Each step is its own job, idempotent by `(intakeItemId, step)`.
+
+1. **render** (`processing.render`):
+   - PDF → PNG pages via mupdf at 150–200 DPI, ≤30 pages (config); store the keys in `Document.pageImageKeys`
+   - images pass through
+   - HTML → screenshot via Playwright, plus extracted main text
+2. **triage** (`processing.triage`, `MODEL_TRIAGE`):
+   - input: title, listed date, source, first 1–2 page images or text
+   - output, validated by zod:
+     ```json
+     { "label": "benefit|opportunity|deadline|price_change|alert|land|project_progress|court_order|civic_notice|internal_admin|irrelevant",
+       "kanpurRelevance": "kanpur|kanpur_area|up_state|national|none", "reason": "…" }
+     ```
+   - `internal_admin`, `irrelevant` or relevance `none` → `triaged_out` (kept and listed for rescue)
+3. **extract** (`processing.extract`, `MODEL_EXTRACT`, vision):
+   - one JSON schema per content type
+   - every field returns `{ value, pageNumber, quote }`; a field without a quote is dropped
+   - also returns `titleHi`, `summaryHi`, `whatToDoHi`, strictly faithful to the quotes (no adjectives, no claims beyond the source), plus suggested audiences and areas
+   - prompt rules:
+     - never infer eligibility that is not written
+     - never turn "may" into "will"
+     - dates only if explicit
+     - amounts exactly as written
+4. **pii** (`processing.pii`):
+   - regex for Indian mobile numbers, Aadhaar-like 12-digit numbers and house addresses, plus model-assisted detection of name lists and beneficiary/allottee tables
+   - sets `Document.containsPersonalData` and `Record.hasPersonalDataRisk`
+   - **strips personal values from every extracted field and from the public text**
+5. **dedupe** (`processing.dedupe`):
+   - candidates: same `issuingBody` + trigram title similarity ≥0.6 + overlapping dates, or the same `officialLink`
+   - on a match, attach as a supporting RecordSource and do not create a new record
+   - a corrigendum or extension (e.g. "अंतिम तिथि बढ़ाई गई", last date extended) updates the existing record's evidence; if the record is published, Feature005 turns this into a correction on approval
+6. **score** (`processing.score`): attention score and urgency lane (section 5).
+7. **availability** (nightly `records.availability`, plus on every change):
+   - `closed` if `lastDate` < today (IST)
+   - `closing_soon` if ≤7 days left
+   - `open` if `lastDate` ≥ today or `opensOn` ≤ today with no last date, and the source says it is open
+   - `evergreen` when the content type has no dates by nature
+   - otherwise `unknown`
+
+The final state is a Record in `draft` with evidence and links, and the IntakeItem in `linked`. Emit `processing.record.drafted`.
+
+## 5. Scoring (`config/scoring.yaml`)
+`attentionScore = round(100 × (0.35·M + 0.25·U + 0.20·R + 0.10·K + 0.10·V))`
+
+| Term | Meaning | Values |
+|---|---|---|
+| **M** money/opportunity | content type | civic 0.2, opportunity 0.8, benefit with amount 1.0, price_change 0.9 |
+| **U** urgency | days to `lastDate`/`eventDate` | ≤3 days 1.0, ≤7 0.8, ≤30 0.5, >30 0.2, none 0.1 |
+| **R** reach | per-content-type weights | in config |
+| **K** Kanpur specificity | scope | kanpur_area 1.0, kanpur 0.9, up_state 0.5, national 0.3 |
+| **V** visual | `visualPotential` | 1 or 0 |
+
+**Urgency lane:**
+- `fast`: alert, price_change
+- `normal`: deadline, or opportunity with ≤7 days left
+- `deep`: everything else
+
+## 6. Required fields per content type (`config/required-fields.yaml`, used by Feature005's publish gate)
+
+| Content type | Required |
+|---|---|
+| benefit | titleHi, summaryHi, benefitWhat, eligibility, (applyOnlineUrl or applyOfflineWhere), officialLink |
+| opportunity | titleHi, summaryHi, eligibility, (lastDate or eventDate), officialLink |
+| deadline | titleHi, lastDate, whatToDoHi, officialLink |
+| price_change | titleHi, newValue, effectiveDate, officialLink |
+| alert | titleHi, timeWindow, (areas or scope) |
+| others | titleHi, summaryHi, officialLink |
+
+## 7. Prompts and models
+- Prompts live in `apps/api/prompts/` (`triage_v1.md`, `extract_benefit_v1.md`, …).
+- Every IntakeItem stores `promptVersion`, `model` and token counts.
+- The AI client sits behind a DI token (`AI_CLIENT`). Tests use a deterministic mock, and dev runs the mock when `ANTHROPIC_API_KEY` is empty.
+
+## 8. Eval (`pnpm eval`)
+- **Set:** 20 real documents from the v1 sources, including ≥5 DevLys-font PDFs from information.up.gov.in and ≥3 documents containing named lists.
+- **Labels:** expected fields hand-labelled in `eval/expected/<id>.json`.
+- The script runs the pipeline with the real model and writes `EVAL_REPORT.md`:
+  - per-field accuracy
+  - `lastDate` accuracy
+  - fields without quotes
+  - PII recall
+  - tokens and cost per document
+  - projected monthly cost at 100 documents/day
+- **Targets:**
+  - ≥90% `lastDate` correct
+  - ≥85% key fields correct
+  - 0 fields without a quote
+  - 100% PII flagging on the set
+
+## 9. Endpoints
+| Method | Path | Auth | Min role | Description |
+|---|---|---|---|---|
+| GET | /api/v1/admin/records | Required | viewer | Filter by lifecycle, contentType, source, area, availability, hasPersonalDataRisk; sort by lane + score |
+| GET | /api/v1/admin/records/:id | Required | viewer | Record + evidence + sources + page image signed URLs |
+| GET | /api/v1/admin/intake/excluded | Required | editor | Triaged-out items, newest first |
+| POST | /api/v1/admin/intake/:id/rescue | Required | editor | Override triage label and re-run extraction |
+| POST | /api/v1/admin/intake/:id/retry | Required | editor | Re-run from the failed step |
+| GET/POST/PATCH/DELETE | /api/v1/admin/areas(/:id) | Required | admin (GET: viewer) | Area CRUD |
+| GET | /api/v1/admin/audiences | Required | viewer | List audiences |
+
+**Error codes:**
+- `INTAKE_NOT_FOUND`
+- `INTAKE_NOT_RESCUABLE`
+- `AI_OUTPUT_INVALID` (schema validation failed after 2 retries → IntakeItem `failed`)
+
+## 10. Events
+- `processing.intakeItem.triaged`
+- `processing.intakeItem.failed`
+- `processing.record.drafted`
+- `processing.record.merged`
+- `processing.record.personalDataFlagged`
+
+## 11. Frontend
+Feature005 builds the review UI. This feature adds a simple read-only `/admin/records` list for debugging, plus the excluded list with a "Rescue" action.
+
+## 12. Acceptance criteria
+- [ ] A Document archived by Feature003 flows through every step and ends as a `draft` Record, or a `triaged_out` IntakeItem, without manual steps.
+- [ ] Hindi PDFs are read only through page images (test asserts no text-extraction path for PDFs).
+- [ ] No extracted field without `pageNumber` and `quote` is stored (unit test with a mocked model output missing quotes).
+- [ ] Model output that fails schema validation is retried twice, then the IntakeItem is marked `failed` with `AI_OUTPUT_INVALID`.
+- [ ] PII: documents with allottee lists set both flags, and no extracted field or public text contains a name/phone from them (test).
+- [ ] Dedupe: the same scheme arriving from two sources yields one Record with two RecordSources.
+- [ ] Scoring and availability match the tables above (table-driven unit tests).
+- [ ] The rescue action re-runs extraction with the editor's label.
+- [ ] `pnpm eval` produces `EVAL_REPORT.md`, and the targets in section 8 are met (or the gap is reported in the status doc with a plan).
+- [ ] Every IntakeItem stores `promptVersion`, `model` and token counts.
+
+## 13. Open questions
+- The area seed list (official Kanpur Nagar Nigam wards/zones with Hindi names) is not yet available. Ship the Area CRUD; seed later.
+- myScheme terms of use: do not store its text in records until cleared.
