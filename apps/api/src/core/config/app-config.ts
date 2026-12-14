@@ -1,7 +1,14 @@
 import { resolve } from 'node:path';
 
 export type StorageConfig =
-  | { driver: 'local'; localDir: string }
+  | {
+      driver: 'local';
+      localDir: string;
+      /** Base of signed links to the dev file route. */
+      publicUrl: string;
+      /** The dev file route is off in production. */
+      serveFiles: boolean;
+    }
   | {
       driver: 's3';
       region: string;
@@ -25,10 +32,15 @@ export function requireVar(env: Env, name: string): string {
   return value;
 }
 
-function loadStorage(env: Env, rootDir: string): StorageConfig {
+function loadStorage(env: Env, rootDir: string, port: number): StorageConfig {
   const driver = env.STORAGE_DRIVER || 'local';
   if (driver === 'local') {
-    return { driver, localDir: resolve(rootDir, env.STORAGE_LOCAL_DIR || '.data/storage') };
+    return {
+      driver,
+      localDir: resolve(rootDir, env.STORAGE_LOCAL_DIR || '.data/storage'),
+      publicUrl: `http://localhost:${port}/api/v1/dev/files`,
+      serveFiles: env.NODE_ENV !== 'production',
+    };
   }
   if (driver !== 's3') throw new Error('STORAGE_DRIVER must be "local" or "s3"');
   return {
@@ -47,7 +59,7 @@ export function loadConfig(env: Env, rootDir: string): AppConfig {
   return {
     port,
     databaseUrl: requireVar(env, 'DATABASE_URL'),
-    storage: loadStorage(env, rootDir),
+    storage: loadStorage(env, rootDir, port),
   };
 }
 

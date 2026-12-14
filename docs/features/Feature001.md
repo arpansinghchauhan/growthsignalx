@@ -70,7 +70,7 @@
 | Language | TypeScript, `strict: true` |
 | Package manager | pnpm workspaces |
 | API / worker / scheduler | NestJS (one app, three entrypoints) |
-| ORM / DB | Prisma, PostgreSQL 16 |
+| ORM / DB | Prisma, PostgreSQL 18 (ADR-0013) |
 | Jobs | pg-boss (ADR-0006) |
 | Validation | class-validator + class-transformer (API), zod (web forms) |
 | Scraping | undici/fetch + node-html-parser (or cheerio); Playwright only for JavaScript-rendered sources |
@@ -82,7 +82,7 @@
 | Tests | Jest + Supertest (api), Vitest + Testing Library (web), Playwright (e2e) |
 | Lint / format | ESLint (typescript-eslint), Prettier |
 | CI | GitHub Actions |
-| Runtime | Node.js LTS current at implementation time |
+| Runtime | Node.js 22 for development; Node.js 24 LTS (CI, `engines`, server) before the production deploy, GSX-49 (ADR-0013) |
 
 **Pinned versions:** fill this table during implementation with the exact versions installed.
 
@@ -98,7 +98,7 @@
 | mupdf | 1.28.6 |
 | @anthropic-ai/sdk | 1.20.0 |
 
-TypeScript is 5.9.3 (typescript-eslint and ts-jest do not support 7). CI uses PostgreSQL 16; the Neon dev project runs PostgreSQL 18.
+TypeScript is 5.9.3 (typescript-eslint and ts-jest do not support 7).
 
 ## 4. Commands (Implement.md uses these names)
 

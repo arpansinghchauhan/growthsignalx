@@ -6,9 +6,19 @@ const base = { DATABASE_URL: 'postgresql://u:p@db.example/dev' };
 describe('loadConfig', () => {
   it('defaults to the local storage driver under the repository root', () => {
     const config = loadConfig(base, '/repo');
-    expect(config.storage).toEqual({ driver: 'local', localDir: resolve('/repo', '.data/storage') });
+    expect(config.storage).toEqual({
+      driver: 'local',
+      localDir: resolve('/repo', '.data/storage'),
+      publicUrl: 'http://localhost:3001/api/v1/dev/files',
+      serveFiles: true,
+    });
     expect(config.port).toBe(3001);
     expect(config.databaseUrl).toBe(base.DATABASE_URL);
+  });
+
+  it('does not serve local files in production', () => {
+    const config = loadConfig({ ...base, NODE_ENV: 'production' }, '/repo');
+    expect(config.storage).toMatchObject({ serveFiles: false });
   });
 
   it('names a missing DATABASE_URL', () => {

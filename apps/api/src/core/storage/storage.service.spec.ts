@@ -1,7 +1,6 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   GetObjectCommand,
   HeadObjectCommand,
@@ -13,6 +12,8 @@ import { S3StorageDriver } from './s3-storage.driver';
 import { InvalidStorageKeyError, StorageObjectNotFoundError } from './storage.errors';
 import { StorageService } from './storage.service';
 
+const PUBLIC_URL = 'http://localhost:3001/api/v1/dev/files';
+
 interface Harness {
   service: StorageService;
   cleanup: () => Promise<void>;
@@ -21,8 +22,11 @@ interface Harness {
 async function localHarness(): Promise<Harness> {
   const dir = await mkdtemp(join(tmpdir(), 'gsx-storage-'));
   return {
-    service: new StorageService(new LocalStorageDriver(dir)),
-    cleanup: () => rm(dir, { recursive: true, force: true }),
+    service: new StorageService(new LocalStorageDriver(dir, PUBLIC_URL)),
+    cleanup: async () => {
+      await rm(dir, { recursive: true, force: true });
+      await rm(`${dir}.key`, { force: true });
+    },
   };
 }
 
@@ -115,10 +119,13 @@ describe.each([
 describe('driver specifics', () => {
   it('local: stores the file inside the configured folder', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'gsx-storage-'));
-    const storage = new StorageService(new LocalStorageDriver(dir));
+    const storage = new StorageService(new LocalStorageDriver(dir, PUBLIC_URL));
     await storage.put('a/b.txt', Buffer.from('x'));
     expect(await readFile(join(dir, 'a', 'b.txt'), 'utf8')).toBe('x');
-    expect(fileURLToPath(await storage.signedUrl('a/b.txt', 60))).toBe(join(dir, 'a', 'b.txt'));
+    const url = new URL(await storage.signedUrl('a/b.txt', 60));
+    expect(url.origin + url.pathname).toBe(`${PUBLIC_URL}/a/b.txt`);
+    expect(url.searchParams.get('sig')).toMatch(/^[0-9a-f]{64}$/);
+    await rm(`${dir}.key`, { force: true });
     await rm(dir, { recursive: true, force: true });
   });
 

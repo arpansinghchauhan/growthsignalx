@@ -92,6 +92,6 @@ The non-negotiable rules in `docs/features/Feature001.md` §2 are binding. In co
 - New AI behaviour ships with an eval set and recorded results.
 
 ## 14. Git
-- Branch per feature: `feature/FeatureNNN-short-name`.
-- Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `test:`).
+- One branch per Jira issue: `GSX-<n>-<short-slug>`.
+- Every commit message starts with `GSX-<n>:`.
 - CI must be green before merge.

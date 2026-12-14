@@ -1,6 +1,6 @@
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { LocalUrlSigner } from './local-url-signer';
 import { StorageDriver } from './storage.driver';
 import { StorageObjectNotFoundError } from './storage.errors';
 
@@ -8,7 +8,14 @@ const isMissing = (error: unknown) => (error as NodeJS.ErrnoException).code === 
 
 /** Files in a local folder, for dev and tests (ADR-0011). */
 export class LocalStorageDriver implements StorageDriver {
-  constructor(private readonly root: string) {}
+  private readonly signer: LocalUrlSigner;
+
+  constructor(
+    private readonly root: string,
+    private readonly publicUrl: string,
+  ) {
+    this.signer = new LocalUrlSigner(root);
+  }
 
   async put(key: string, body: Buffer): Promise<void> {
     const path = join(this.root, key);
@@ -34,8 +41,11 @@ export class LocalStorageDriver implements StorageDriver {
     }
   }
 
-  /** A file:// URL. It does not expire and only works on the same machine. */
-  async signedUrl(key: string): Promise<string> {
-    return pathToFileURL(join(this.root, key)).href;
+  /** A link to the dev file route (LocalFilesController). */
+  async signedUrl(key: string, expiresInSeconds: number): Promise<string> {
+    const expires = Math.floor(Date.now() / 1000) + expiresInSeconds;
+    const path = key.split('/').map(encodeURIComponent).join('/');
+    const signature = await this.signer.sign(key, expires);
+    return `${this.publicUrl}/${path}?expires=${expires}&sig=${signature}`;
   }
 }
