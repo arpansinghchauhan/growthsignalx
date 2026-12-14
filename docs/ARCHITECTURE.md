@@ -74,9 +74,16 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - Storage with swappable drivers and one contract test for all of them: `apps/api/src/core/storage/`.
 - Typed config and the only environment reader: `apps/api/src/core/config/`.
 - A non-HTTP process: `apps/api/src/worker.ts` + `worker.module.ts` (booted by `bootstrap.ts`).
+- A feature module (controller → service → repository): `apps/api/src/modules/health/`.
+- Soft delete and pagination: `apps/api/src/core/database/base.repository.ts`.
+- HTTP tests on a real module graph with only the clients stubbed: `apps/api/src/modules/health/tests/health.spec.ts`.
 - Tests that boot the built processes against the test database: `apps/api/test/entrypoints.int-spec.ts`.
 
 ### Patterns
+- Handlers return plain data; `ApiCoreModule` adds the envelope. Failures throw `AppException(code, message, status, details)`. A new code goes into API_SPEC.
+- HTTP tests call `configureApp(app)` so prefix, request context and access log match `main.ts`.
+- Log with Nest's `Logger`; `JsonLogger` adds requestId, traceId, userId and jobName. Pass an object to add fields. Jobs wrap their work in `RequestContextService.run({ jobName }, …)`.
+- A repository extends `BaseRepository` with its Prisma delegate; extra finders must keep `deletedAt: null`.
 - Core modules build their service in a `useFactory` from `APP_CONFIG`; the service itself is a plain class that takes its dependency in the constructor, so unit tests pass a fake.
 - Anything that writes to a test database takes its URL from `assertSafeTestDatabase`.
 - Dev runs compiled output (`tsc --watch` + `node --watch`): NestJS needs decorator metadata, which esbuild-based runners do not emit.
@@ -85,6 +92,9 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - Neon project `growthsignalx` (`dry-credit-69397119`). Dev = default branch, tests = branch `test`. Details and new-machine steps: ADR-0011.
 
 ### Gotchas
+- The Prisma client is generated into `core/database/generated` (git-ignored) by `build`, `typecheck` and `test`. `importFileExtension = ""` keeps it loadable by Jest.
+- Jest cannot run a real Prisma query (the engine is loaded with a dynamic import): unit tests stub the client, `test:integration` covers the database.
+- Only errors marked `expose` keep their 4xx status in the filter, so an upstream SDK's 401 becomes our 500.
 - Local `signedUrl` returns a link to the dev file route (`core/storage/local-files.controller.ts`), signed with a key kept in `<storage dir>.key`. A binary response (`StreamableFile`) must not be wrapped in the response envelope.
 - pg-boss and mupdf are ES modules: load them with `await import()` (ADR-0012).
 - `process.loadEnvFile` does not reach Jest's `process.env`; `readEnv` parses `.env` itself.

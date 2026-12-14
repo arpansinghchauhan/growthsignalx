@@ -1,0 +1,69 @@
+import { INestApplication, Logger } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { ApiCoreModule } from '../../../core/api-core.module';
+import { APP_CONFIG, ConfigModule } from '../../../core/config/config.module';
+import { configureApp } from '../../../core/configure-app';
+import { PrismaService } from '../../../core/database/prisma.service';
+import { QueueService } from '../../../core/queue/queue.service';
+import { HealthModule } from '../health.module';
+import { HealthService } from '../services/health.service';
+
+describe('GET /api/v1/health', () => {
+  const query = jest.fn<Promise<unknown>, []>();
+  const ping = jest.fn<Promise<boolean>, []>();
+  let app: INestApplication;
+
+  beforeAll(async () => {
+    Logger.overrideLogger(false);
+    // The real module graph; only the database client and the queue connection are stubbed.
+    const moduleRef = await Test.createTestingModule({
+      imports: [ConfigModule, ApiCoreModule, HealthModule],
+    })
+      .overrideProvider(APP_CONFIG)
+      .useValue({ port: 3001, databaseUrl: 'postgresql://u:p@localhost/x', storage: {} })
+      .overrideProvider(PrismaService)
+      .useValue({ $queryRaw: query })
+      .overrideProvider(QueueService)
+      .useValue({ ping })
+      .compile();
+    app = moduleRef.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+  afterAll(() => app.close());
+  beforeEach(() => {
+    query.mockReset().mockResolvedValue([{ '?column?': 1 }]);
+    ping.mockReset().mockResolvedValue(true);
+  });
+
+  const get = () => request(app.getHttpServer()).get('/api/v1/health').expect(200);
+
+  it('returns the success envelope with db and queue ok', async () => {
+    const response = await get();
+    expect(response.body).toMatchObject({
+      success: true,
+      data: { status: 'ok', db: 'ok', queue: 'ok' },
+      meta: { requestId: expect.any(String), traceId: expect.any(String) },
+    });
+  });
+
+  it('stays alive and reports a database error', async () => {
+    query.mockRejectedValue(new Error('down'));
+    expect((await get()).body.data).toEqual({ status: 'degraded', db: 'error', queue: 'ok' });
+  });
+
+  it('reports a queue error', async () => {
+    ping.mockResolvedValue(false);
+    expect((await get()).body.data).toEqual({ status: 'degraded', db: 'ok', queue: 'error' });
+  });
+
+  it('does not hang when a check never answers', async () => {
+    query.mockReturnValue(new Promise(() => {}));
+    jest.useFakeTimers();
+    const result = app.get(HealthService).check();
+    await jest.advanceTimersByTimeAsync(5000);
+    await expect(result).resolves.toMatchObject({ db: 'error' });
+    jest.useRealTimers();
+  });
+});

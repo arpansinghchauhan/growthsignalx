@@ -4,5 +4,10 @@ module.exports = {
   roots: ['<rootDir>/src'],
   testRegex: '\\.spec\\.ts$',
   transform: { '^.+\\.ts$': ['ts-jest', { diagnostics: { ignoreCodes: [151002] } }] },
-  collectCoverageFrom: ['src/**/*.ts', '!src/**/*.spec.ts', '!src/**/tests/**'],
+  collectCoverageFrom: [
+    'src/**/*.ts',
+    '!src/**/*.spec.ts',
+    '!src/**/tests/**',
+    '!src/core/database/generated/**',
+  ],
 };

@@ -18,7 +18,11 @@ export type StorageConfig =
       endpoint: string | undefined;
     };
 
+const NODE_ENVS = ['development', 'test', 'production'] as const;
+export type NodeEnv = (typeof NODE_ENVS)[number];
+
 export interface AppConfig {
+  nodeEnv: NodeEnv;
   port: number;
   databaseUrl: string;
   storage: StorageConfig;
@@ -32,14 +36,35 @@ export function requireVar(env: Env, name: string): string {
   return value;
 }
 
-function loadStorage(env: Env, rootDir: string, port: number): StorageConfig {
+/** Names the variable and never repeats its value, which may hold a password. */
+function requirePostgresUrl(env: Env, name: string): string {
+  const value = requireVar(env, name);
+  if (!/^postgres(ql)?:\/\//.test(value) || !URL.canParse(value)) {
+    throw new Error(`${name} must be a postgresql:// URL`);
+  }
+  return value;
+}
+
+function loadNodeEnv(env: Env): NodeEnv {
+  const value = env.NODE_ENV || 'development';
+  const known = NODE_ENVS.find((name) => name === value);
+  if (!known) throw new Error(`NODE_ENV must be one of: ${NODE_ENVS.join(', ')}`);
+  return known;
+}
+
+function loadStorage(
+  env: Env,
+  rootDir: string,
+  port: number,
+  nodeEnv: NodeEnv,
+): StorageConfig {
   const driver = env.STORAGE_DRIVER || 'local';
   if (driver === 'local') {
     return {
       driver,
       localDir: resolve(rootDir, env.STORAGE_LOCAL_DIR || '.data/storage'),
       publicUrl: `http://localhost:${port}/api/v1/dev/files`,
-      serveFiles: env.NODE_ENV !== 'production',
+      serveFiles: nodeEnv !== 'production',
     };
   }
   if (driver !== 's3') throw new Error('STORAGE_DRIVER must be "local" or "s3"');
@@ -56,10 +81,12 @@ function loadStorage(env: Env, rootDir: string, port: number): StorageConfig {
 export function loadConfig(env: Env, rootDir: string): AppConfig {
   const port = Number(env.PORT || 3001);
   if (!Number.isInteger(port) || port <= 0) throw new Error('PORT must be a positive integer');
+  const nodeEnv = loadNodeEnv(env);
   return {
+    nodeEnv,
     port,
-    databaseUrl: requireVar(env, 'DATABASE_URL'),
-    storage: loadStorage(env, rootDir, port),
+    databaseUrl: requirePostgresUrl(env, 'DATABASE_URL'),
+    storage: loadStorage(env, rootDir, port, nodeEnv),
   };
 }
 

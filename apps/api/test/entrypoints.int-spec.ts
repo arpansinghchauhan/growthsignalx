@@ -1,4 +1,4 @@
-import { ChildProcess, execSync, spawn } from 'node:child_process';
+import { ChildProcess, execSync, spawn, spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { assertSafeTestDatabase } from '../src/core/config/app-config';
 import { readEnv } from '../src/core/config/env';
@@ -13,17 +13,20 @@ function testEnv() {
   return { ...env, DATABASE_URL: url, DATABASE_URL_UNPOOLED: url, PORT: port };
 }
 
+const output = new Map<ChildProcess, () => string>();
+
 function start(entry: string): Promise<ChildProcess> {
   const child = spawn(process.execPath, [`dist/${entry}.js`], { cwd: apiDir, env: testEnv() });
-  let output = '';
+  let log = '';
+  output.set(child, () => log);
   return new Promise((done, fail) => {
     const timer = setTimeout(() => {
       child.kill();
       fail(new Error(`${entry} was not ready in time`));
     }, 60_000);
     const read = (chunk: Buffer) => {
-      output += chunk.toString();
-      if (output.includes(' ready')) {
+      log += chunk.toString();
+      if (log.includes(' ready')) {
         clearTimeout(timer);
         done(child);
       }
@@ -33,7 +36,7 @@ function start(entry: string): Promise<ChildProcess> {
     child.on('exit', (code) => {
       clearTimeout(timer);
       // Connection strings must not reach the test log.
-      fail(new Error(`${entry} exited with ${code}: ${output.replace(/postgres\S+/g, '[url]')}`));
+      fail(new Error(`${entry} exited with ${code}: ${log.replace(/postgres\S+/g, '[url]')}`));
     });
   });
 }
@@ -55,9 +58,38 @@ describe('the three API processes, against the test database', () => {
     try {
       const response = await fetch(`http://127.0.0.1:${port}/api/v1/nothing-here`);
       expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({ error: { code: 'NOT_FOUND' } });
+
+      const health = await fetch(`http://127.0.0.1:${port}/api/v1/health`);
+      const body = (await health.json()) as { data: unknown; meta: { requestId: string } };
+      expect(body.data).toEqual({ status: 'ok', db: 'ok', queue: 'ok' });
+      // The access log line follows the response.
+      await new Promise((done) => setTimeout(done, 500));
+      const lines = output.get(child)!().trim().split('\n');
+      const entries = lines.map((line) => JSON.parse(line) as { requestId: string | null });
+      expect(entries.some((entry) => entry.requestId === body.meta.requestId)).toBe(true);
     } finally {
       await stop(child);
     }
+  });
+
+  it('refuses to boot without DATABASE_URL and names it', () => {
+    // An empty real variable wins over .env, so this holds on a developer machine too.
+    const result = spawnSync(process.execPath, ['dist/main.js'], {
+      cwd: apiDir,
+      env: { ...testEnv(), DATABASE_URL: '' },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    expect(result.status).toBe(1);
+    const lines = result.stdout.trim().split('\n');
+    const entries = lines.map((line) => JSON.parse(line) as { level: string; message: string });
+    expect(entries).toContainEqual(
+      expect.objectContaining({
+        level: 'error',
+        message: expect.stringContaining('DATABASE_URL'),
+      }),
+    );
   });
 
   it.each(['worker', 'scheduler'])('%s starts and stays running', async (entry) => {
