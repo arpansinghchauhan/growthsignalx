@@ -247,6 +247,9 @@ Feature001 is the platform skeleton, with no business modules.
      - Fields: slug (unique), name, nameLatin, domains string[], defaultLanguage, languages string[], theme, tagline, footerLine, parentLine, voice, contentTypeWeights json, bannedWords string[], status (`live`/`planned`), plus audit fields.
      - `GET /api/v1/public/editions/resolve?host=` (public) returns the edition for a host; unknown hosts get `DEFAULT_EDITION`.
      - `apps/web` middleware resolves the edition once per request and sends `X-Edition` to the API.
+     - Requests on `ADMIN_HOST` serve only `/admin` (and its API calls); `/admin` on a public domain returns 404.
+     - With `EDITION_LOCK` set, the app serves only that edition and returns 404 for any other host except `ADMIN_HOST`.
+     - Public API endpoints reject requests without a valid `X-Edition` (`EDITION_REQUIRED`, 400).
    - OpenAPI at `/api/docs` (non-production).
 4. **apps/web skeleton:**
    - Next.js app with `styles/tokens.css` (tokens listed in Feature006 §5.2)
@@ -264,7 +267,7 @@ Feature001 is the platform skeleton, with no business modules.
    ANTHROPIC_API_KEY, MODEL_TRIAGE, MODEL_EXTRACT,
    SESSION_SECRET, ADMIN_BOOTSTRAP_EMAIL, ADMIN_BOOTSTRAP_PASSWORD,
    ALERT_EMAIL_TO, SMTP_URL, ALERT_TELEGRAM_TOKEN, ALERT_TELEGRAM_CHAT_ID,
-   ELECTION_SILENCE=false, TZ_DISPLAY=Asia/Kolkata, DEFAULT_CITY=kanpur, DEFAULT_EDITION=jaankar-bano, EDITION_OVERRIDE= (dev only)
+   ELECTION_SILENCE=false, TZ_DISPLAY=Asia/Kolkata, DEFAULT_CITY=kanpur, DEFAULT_EDITION=jaankar-bano, EDITION_OVERRIDE= (dev only), EDITION_LOCK= (optional, locks a deployment to one edition), ADMIN_HOST=ops.xfoundry.in
    ```
 
 ## 7. Endpoints
@@ -288,6 +291,7 @@ None.
 - [ ] The slug transliteration produces stable ASCII slugs for Hindi titles (unit tests with 5 examples).
 - [ ] The web home page renders with `lang="hi"`, the token colours and the self-hosted fonts; there are no raw hex colours outside `tokens.css` (enforced by a lint rule or test).
 - [ ] CI is green on the first push: lint, typecheck, format-check, tests and build.
+- [ ] `/admin` on `jaankarbano.com` and `growthsignalx.com` returns 404 and works on `ADMIN_HOST`; with `EDITION_LOCK=growthsignalx`, `jaankarbano.com` is refused (tests).
 - [ ] Both edition files sync into Edition rows; `jaankarbano.com` resolves to jaankar-bano and `growthsignalx.com` to growthsignalx; an unknown host gets the default.
 - [ ] `config/cities/kanpur/city.yaml` syncs into one live City row; adding a second folder adds a second city with no code change (test with a fixture city).
 - [ ] The pinned versions table (section 3) is filled.

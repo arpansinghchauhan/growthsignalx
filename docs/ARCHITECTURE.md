@@ -42,7 +42,23 @@ Details: Feature003 (collection), Feature004 (processing), Feature005 (review), 
 - **Edition** is a first-class entity (`config/editions/<slug>.yaml`). Facts and evidence are shared; each edition has its own copy (`RecordEditionCopy`), publish state, theme and navigation.
 - `apps/web` resolves the edition from the request host; admin is shared.
 
-## 5a. Environments
+### 5.1 How the two sites are kept apart
+| Layer | Rule |
+|---|---|
+| Data | Facts and evidence live on `Record` (shared, verified once). Each site's wording lives on `RecordEditionCopy`. A record appears on a site only if that site's copy is `published`. Tips, subscribers, digests and corrections carry `editionId`. |
+| API | Every public endpoint requires `X-Edition` (set by `apps/web`, never by the browser) and filters through one helper, `publishedForEdition(editionId, cityId)`. No public query may bypass it (lint rule + test). The publish gate runs per (record, edition). |
+| Web | `middleware.ts` maps host → edition. Layouts and components come from `themes/<theme>/`; shared logic from `components/core/`. A page that exists for only one edition returns 404 on the other. |
+| Cache | Cache keys and revalidation tags include the edition: `edition:<slug>:city:<slug>:…`. Publishing a copy revalidates only that edition. |
+| SEO | Per-domain sitemap, robots.txt and canonical URLs. No links between the two sites. |
+| Cookies | Per-domain by browser rules; saved cities and language are separate per site. |
+| Analytics | One analytics property per site. |
+| Admin | Not on either brand's domain. It is served on a neutral host, `ops.xfoundry.in` (config `ADMIN_HOST`). On the public domains `/admin` returns 404. |
+
+### 5.2 Deployment
+- **Start:** one deployment of `apps/web` serving `jaankarbano.*`, `growthsignalx.*` and `ADMIN_HOST`; one `apps/api`; one worker; one scheduler.
+- **Later, if needed:** deploy the same build twice with `EDITION_LOCK=<slug>`; a locked deployment serves only that edition and rejects other hosts. No code changes.
+
+## 6a. Environments
 - **dev:** docker-compose with postgres and minio; the Claude API is mocked unless a key is set.
 - **prod:** a server in India (ADR-0008), docker-compose prod file, managed backups.
 
