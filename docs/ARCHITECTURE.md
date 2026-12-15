@@ -76,6 +76,7 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - A non-HTTP process: `apps/api/src/worker.ts` + `worker.module.ts` (booted by `bootstrap.ts`).
 - A background job: extend `apps/api/src/core/queue/base-job.ts`; a working example is in `apps/api/test/queue.int-spec.ts`. A domain event: extend `core/events/domain-event.ts`.
 - A feature module (controller → service → repository): `apps/api/src/modules/health/`.
+- Config files synced into tables: `apps/api/src/modules/cities/` (soft delete) and `editions/` (cached in memory); files are read with `core/config/yaml-config.ts`.
 - Soft delete and pagination: `apps/api/src/core/database/base.repository.ts`.
 - Money, Hindi dates and days left: `apps/api/src/core/i18n/locale-formatter.ts` (words in `hi.json` beside it). Hindi slugs: `apps/api/src/shared/utils/slug.ts`. IST calendar dates: `shared/utils/dates.ts`. Do not reimplement these.
 - HTTP tests on a real module graph with only the clients stubbed: `apps/api/src/modules/health/tests/health.spec.ts`.
@@ -89,6 +90,8 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - Server-side texts come from `TranslationService.t(key, { lang, params })`; add the key to `core/i18n/hi.json` and `en.json`.
 - HTTP tests call `configureApp(app)` so prefix, request context and access log match `main.ts`.
 - Log with Nest's `Logger`; `JsonLogger` adds requestId, traceId, userId and jobName. Pass an object to add fields. Jobs wrap their work in `RequestContextService.run({ jobName }, …)`.
+- A file under `config/` is read with `readYamlConfig(path, Dto)` (unknown keys fail), all files before any write. Sync writes only what differs (`shared/utils/config-sync.ts`), so restarts change nothing.
+- Any route under `/public/` needs `X-Edition` automatically (`EditionGuard`, registered by `EditionsModule`); `@SkipEdition()` is for routes used before the edition is known. City rows come from `CitiesService`.
 - A repository extends `BaseRepository` with its Prisma delegate; extra finders must keep `deletedAt: null`.
 - Core modules build their service in a `useFactory` from `APP_CONFIG`; the service itself is a plain class that takes its dependency in the constructor, so unit tests pass a fake.
 - Anything that writes to a test database takes its URL from `assertSafeTestDatabase`.
@@ -99,6 +102,7 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 
 ### Gotchas
 - A deadline is a calendar date (`YYYY-MM-DD`), and "today" is the date in IST (`istDate`), never the server's UTC date.
+- The API syncs cities and editions on boot and will not start without the database or with a bad config file. The worker and scheduler do not sync: a job that needs cities depends on the API having booted once.
 - `slugify` output ends up in public URLs: store the slug when the record is created and never recompute it, so a later spelling-rule change cannot break a link.
 - The Prisma client is generated into `core/database/generated` (git-ignored) by `build`, `typecheck` and `test`. `importFileExtension = ""` keeps it loadable by Jest.
 - Jest cannot run a real Prisma query (the engine is loaded with a dynamic import): unit tests stub the client, `test:integration` covers the database.

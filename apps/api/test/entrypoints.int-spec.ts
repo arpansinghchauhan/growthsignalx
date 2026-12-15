@@ -56,11 +56,34 @@ describe('the three API processes, against the test database', () => {
       expect(health.status).toBe(200);
       const body = (await health.json()) as { data: unknown; meta: { requestId: string } };
       expect(body.data).toEqual({ status: 'ok', db: 'ok', queue: 'ok' });
+      // Both config syncs ran against the real database.
+      const api = `http://127.0.0.1:${port}/api/v1/public`;
+      const cities = await fetch(`${api}/cities`, { headers: { 'X-Edition': 'jaankar-bano' } });
+      expect(cities.status).toBe(200);
+      expect(((await cities.json()) as { data: object[] }).data).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ slug: 'kanpur', status: 'live' }),
+          expect.objectContaining({ slug: 'lucknow', status: 'coming_soon' }),
+        ]),
+      );
+      const edition = await fetch(`${api}/editions/resolve?host=growthsignalx.com`);
+      expect(await edition.json()).toMatchObject({ data: { slug: 'growthsignalx' } });
       // The access log line follows the response.
       await new Promise((done) => setTimeout(done, 500));
       const lines = output.get(child)!().trim().split('\n');
       const entries = lines.map((line) => JSON.parse(line) as { requestId: string | null });
       expect(entries.some((entry) => entry.requestId === body.meta.requestId)).toBe(true);
+    } finally {
+      await stop(child);
+    }
+  });
+
+  it('api starts again on synced tables and changes nothing', async () => {
+    const child = await start('main');
+    try {
+      const log = output.get(child)!();
+      expect(log).toContain('2 in config, 0 added, 0 updated, 0 removed');
+      expect(log).toContain('2 in config, 0 added, 0 updated"');
     } finally {
       await stop(child);
     }

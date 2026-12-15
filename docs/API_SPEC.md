@@ -29,6 +29,7 @@ Paginated lists: `data: { "items": [], "total": 0, "page": 1, "limit": 20 }`.
 | CONFLICT | 409 | Unique/version conflict |
 | RATE_LIMITED | 429 | Too many requests |
 | BAD_REQUEST | other 4xx | Any other client error (for example 413) |
+| EDITION_REQUIRED | 400 | A `/public/*` route without an `X-Edition` header naming a known edition |
 | INTERNAL | 500 | Unexpected error (the message never carries details) |
 
 Validation failures list their messages in `error.details.errors`.
@@ -42,6 +43,8 @@ Features add their own codes here (Implement.md Step 7).
 | Method | Path | Auth | Min role | Description |
 |---|---|---|---|---|
 | GET | `/health` | Public | — | 200 when all dependencies are ok; **503** when any is down, with the same success-envelope body (read `data` to see which). `data`: `HealthDto` `{ status: ok\|degraded, db: ok\|error, queue: ok\|error }`; a check that takes over 5 s is an error. |
+| GET | `/public/cities` | Public, `X-Edition` | — | Every city, live and coming soon, in `sortOrder`. `data`: `CityDto[]` `{ slug, nameHi, nameEn, stateCode, centre: { lat, lng }, status: live\|coming_soon, promiseLineHi }` |
+| GET | `/public/editions/resolve?host=` | Public | — | The edition that claims the host (port, case and trailing dot ignored), else the default edition. No `X-Edition` needed. `ResolveEditionQueryDto` → `EditionDto` `{ slug, name, nameLatin, domains, defaultLanguage, languages, theme, tagline, footerLine, parentLine, status: live\|planned }` |
 | GET | `/dev/files/<key>?expires&sig` | Signed link | — | Dev only: a file of the `local` storage driver. 403 bad or expired link, 404 not stored, or `s3` driver, or production. Returns the file, not the envelope; errors use the envelope. |
 
 ## Planned endpoint groups

@@ -11,6 +11,7 @@ Last updated: 2026-12-15
 | 2026-12-15 | Feature001 (GSX-58) | Health answers 503 when the database or queue is down | Shipped |
 | 2026-12-15 | Feature001 (GSX-12) | LocaleFormatter (rupees, Hindi dates, days left), Hindi slugs, IST dates | Shipped |
 | 2026-12-15 | Feature001 (GSX-56) | Job base class, domain events, closed-by-default routes, translations, API docs | Shipped |
+| 2026-12-15 | Feature001 (GSX-13) | Cities and editions: config sync on boot, public cities list, edition resolve by host, X-Edition check | Shipped |
 
 ## Quality
 | Check | Status |
@@ -18,8 +19,8 @@ Last updated: 2026-12-15
 | Lint | passing |
 | Typecheck | passing |
 | Format | passing |
-| Unit tests | 209 (api 206, web 3) |
-| Integration tests | 5 |
+| Unit tests | 260 (api 257, web 3) |
+| Integration tests | 6 |
 | E2E tests | 1 (web; not in CI) |
 | CI | passing (GitHub Actions) |
 

@@ -9,14 +9,44 @@ Conventions (ENGINEERING_STANDARDS §5):
 Implement.md Step 7 moves each model from **Planned** to **Implemented** when its feature ships.
 
 ## Implemented
-_(none yet)_
+### City (Feature001, GSX-13)
+Rows come from `config/cities/<slug>/city.yaml`, synced when the API boots. Soft delete.
+
+| Field | Type | Notes |
+|---|---|---|
+| id | uuid | primary key |
+| slug | string | unique; the folder name; used in URLs |
+| nameHi, nameEn | string | |
+| stateCode | string | two letters |
+| centreLat, centreLng | float | |
+| status | enum `live` \| `coming_soon` | |
+| promiseLineHi | string | |
+| sortOrder | int | list order |
+| createdAt, updatedAt, createdBy, updatedBy, deletedAt | | `createdBy`/`updatedBy` are null for the sync |
+
+A city whose folder is removed is soft-deleted; putting the folder back restores the same row.
+
+### Edition (Feature001, GSX-13)
+Rows come from `config/editions/<slug>.yaml`, synced when the API boots. Never deleted: a row without a file is ignored.
+
+| Field | Type | Notes |
+|---|---|---|
+| id | uuid | primary key |
+| slug | string | unique; the file name |
+| name, nameLatin | string | |
+| domains | string[] | no domain belongs to two editions (checked at boot) |
+| defaultLanguage, languages | string, string[] | `hi`, `en` |
+| theme, tagline, footerLine, parentLine | string | |
+| voice, contentTypeWeights (json), bannedWords (string[]) | | internal; never in a public response |
+| status | enum `live` \| `planned` | |
+| createdAt, updatedAt, createdBy, updatedBy | | |
+
+No indexes beyond the unique slugs; no relations yet. `isDefault` stays in the file and is not stored.
 
 ## Planned
 
 | Model | Feature | Purpose | Mutability |
 |---|---|---|---|
-| Edition | 001 | The two editions (slug, name, domains, default language, theme), from `config/editions/*.yaml` | mutable |
-| City | 001 | Cities served (slug, names, state, centre lat/lng, status live/coming_soon) | mutable, soft delete |
 | UserCityRole | 002 | Which cities an editor/viewer may work on | mutable |
 | User | 002 | Admin/editor/viewer accounts, password hash, optional TOTP | mutable, soft delete |
 | Session | 002 | Server-side sessions / refresh tokens | mutable |

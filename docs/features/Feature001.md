@@ -1,6 +1,6 @@
 # Feature001 — Project Foundation
 
-- **Status:** In progress (GSX-10, GSX-57, GSX-11, GSX-58, GSX-12 and GSX-56 done; see Feature001_IMPLEMENTATION_STATUS.md)
+- **Status:** In progress (GSX-10, GSX-57, GSX-11, GSX-58, GSX-12, GSX-56 and GSX-13 done; GSX-14 left; see Feature001_IMPLEMENTATION_STATUS.md)
 - **Last Updated:** 2026-12-15
 - **Depends on:** nothing
 - **Read first:** this file is the source of the tech stack, commands and repository structure for every later feature (see `docs/Implement.md` Step 1).
@@ -276,7 +276,8 @@ Feature001 is the platform skeleton, with no business modules.
 | Method | Path | Auth | Min role | Description |
 |---|---|---|---|---|
 | GET | /api/v1/health | Public | — | Liveness plus DB and queue status; 200 when all are ok, 503 with the same body when any is down |
-| GET | /api/v1/public/cities | Public | — | Cities with status (live / coming soon) and centre points |
+| GET | /api/v1/public/cities | Public | — | Cities with status (live / coming soon) and centre points; needs `X-Edition` |
+| GET | /api/v1/public/editions/resolve?host= | Public | — | The edition of a host; unknown hosts get the default. No `X-Edition` needed |
 
 ## 8. Events
 None.
@@ -294,8 +295,8 @@ None.
 - [ ] The web home page renders with `lang="hi"`, the token colours and the self-hosted fonts; there are no raw hex colours outside `tokens.css` (enforced by a lint rule or test).
 - [x] CI is green on the first push: lint, typecheck, format-check, tests and build.
 - [ ] `/admin` on `jaankarbano.com` and `growthsignalx.com` returns 404 and works on `ADMIN_HOST`; with `EDITION_LOCK=growthsignalx`, `jaankarbano.com` is refused (tests).
-- [ ] Both edition files sync into Edition rows; `jaankarbano.com` resolves to jaankar-bano and `growthsignalx.com` to growthsignalx; an unknown host gets the default.
-- [ ] `config/cities/kanpur/city.yaml` syncs into one live City row; adding a second folder adds a second city with no code change (test with a fixture city).
+- [x] Both edition files sync into Edition rows; `jaankarbano.com` resolves to jaankar-bano and `growthsignalx.com` to growthsignalx; an unknown host gets the default.
+- [x] `config/cities/kanpur/city.yaml` syncs into one live City row; adding a second folder adds a second city with no code change (test with a fixture city).
 - [x] The pinned versions table (section 3) is filled.
 
 ## 10. Tests required

@@ -26,6 +26,10 @@ export interface AppConfig {
   port: number;
   databaseUrl: string;
   storage: StorageConfig;
+  /** The `config/` folder: cities, editions and shared settings. */
+  configDir: string;
+  /** Edition served to unknown hosts; unset means the one config/editions marks as default. */
+  defaultEdition: string | undefined;
 }
 
 type Env = Record<string, string | undefined>;
@@ -87,6 +91,8 @@ export function loadConfig(env: Env, rootDir: string): AppConfig {
     port,
     databaseUrl: requirePostgresUrl(env, 'DATABASE_URL'),
     storage: loadStorage(env, rootDir, port, nodeEnv),
+    configDir: resolve(rootDir, 'config'),
+    defaultEdition: env.DEFAULT_EDITION || undefined,
   };
 }
 

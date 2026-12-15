@@ -6,6 +6,7 @@ domains: [growthsignalx.com, growthsignalx.in, www.growthsignalx.com, www.growth
 defaultLanguage: en
 languages: [en, hi]
 theme: signal         # tokens in Feature008 §4
+status: planned       # live | planned (launches in v1.5)
 tagline: "Where your city is growing, from official records."
 footerLine: "No investment tips. Only official records, checked. This is not a government website."
 parentLine: "an XFoundry product"
