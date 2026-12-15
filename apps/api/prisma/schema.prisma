@@ -10,3 +10,55 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum CityStatus {
+  live
+  coming_soon
+}
+
+/// A city served (ADR-0009). Rows come from config/cities/<slug>/city.yaml.
+model City {
+  id            String     @id @default(uuid()) @db.Uuid
+  slug          String     @unique
+  nameHi        String
+  nameEn        String
+  stateCode     String
+  centreLat     Float
+  centreLng     Float
+  status        CityStatus
+  promiseLineHi String
+  sortOrder     Int
+  createdAt     DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime   @updatedAt @db.Timestamptz(3)
+  createdBy     String?
+  updatedBy     String?
+  deletedAt     DateTime?  @db.Timestamptz(3)
+}
+
+enum EditionStatus {
+  live
+  planned
+}
+
+/// One of the two sites (ADR-0010). Rows come from config/editions/<slug>.yaml.
+model Edition {
+  id                 String        @id @default(uuid()) @db.Uuid
+  slug               String        @unique
+  name               String
+  nameLatin          String
+  domains            String[]
+  defaultLanguage    String
+  languages          String[]
+  theme              String
+  tagline            String
+  footerLine         String
+  parentLine         String
+  voice              String
+  contentTypeWeights Json
+  bannedWords        String[]
+  status             EditionStatus
+  createdAt          DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
+  createdBy          String?
+  updatedBy          String?
+}

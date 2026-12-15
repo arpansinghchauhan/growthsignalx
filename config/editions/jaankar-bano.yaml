@@ -6,6 +6,8 @@ domains: [jaankarbano.com, jaankarbano.in, www.jaankarbano.com, www.jaankarbano.
 defaultLanguage: hi
 languages: [hi, en]
 theme: jaankar        # tokens in Feature006 §5.2
+status: live          # live | planned
+isDefault: true       # unknown hosts get this edition unless DEFAULT_EDITION says otherwise
 tagline: "जानकार बनो — आपके शहर की हर योजना, हर मौका, बिना दलाल"
 footerLine: "यह सरकारी वेबसाइट नहीं है। आवेदन सिर्फ सरकारी वेबसाइट या कार्यालय में करें।"
 parentLine: "an XFoundry product"
