@@ -18,6 +18,7 @@ Last updated: 2026-12-15
 | 2026-12-16 | Feature002 (GSX-17) | Bootstrap admin from `ADMIN_BOOTSTRAP_*` (only when no admin exists, forced password change), `/admin/login` with TOTP step and forced change, admin shell, in-memory access token with single-flight refresh | Shipped |
 | 2026-12-16 | Feature003 (GSX-18) | Source model and config sync: shared + per-city `sources.yaml` into `Source` on boot, manual pause survives | Shipped |
 | 2026-12-17 | Feature003 (GSX-19) | Polite fetcher and adapter framework: `PoliteHttpClient` (3 s per host, robots.txt, retries, TLS and captcha/login handling), `FetchRun` and `Document`, the `collection.fetch` job with archive step, adapter registry | Shipped |
+| 2026-12-17 | Feature003 (GSX-20) | Kanpur parsers: district office notices, tenders, recruitment, past notices (paged crawl), Nagar Nigam tenders, KDA home; generic `HtmlListAdapter` | Shipped |
 
 ## Quality
 | Check | Status |

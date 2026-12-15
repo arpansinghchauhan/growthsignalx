@@ -186,7 +186,7 @@ These are listed in YAML so they appear in the checklist (Feature005) and health
 
 ## 11. Acceptance criteria
 - [x] Shared and per-city source files sync into Source rows on boot with the right `cityId`/`stateCode`; a manual pause survives a re-sync.
-- [ ] Each of the 11 parser modules has a fixture test (saved HTML/RSS under `tests/fixtures/<key>/`) that produces the expected items, including the empty-table cases.
+- [ ] Each of the 11 parser modules has a fixture test (6 of 11 done: the Kanpur ones, GSX-20; the UP state and national ones are GSX-21) (saved HTML/RSS under `tests/fixtures/<key>/`) that produces the expected items, including the empty-table cases.
 - [x] Running a fetch twice creates no duplicate Documents.
 - [x] A TLS error records `errorKind=tls`, sets the source `unavailable`, and never retries with verification off (test with a mocked TLS failure).
 - [x] A captcha or login page records `errorKind=blocked` and stops the run.

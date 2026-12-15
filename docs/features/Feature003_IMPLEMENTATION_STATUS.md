@@ -42,3 +42,18 @@ Acceptance criterion 1 (sync with the right `cityId`/`stateCode`, manual pause s
 
 Acceptance criteria met by this story: no duplicate Documents on re-run; TLS error → `tls`, source `unavailable`, never retried with verification off; captcha/login → `blocked` and the run stops; ≥3 s per-host gap with a fake clock and a User-Agent with brand and contact URL; every run writes a FetchRun and updates the counters; archive path and sha256; no live site in tests. Still open for the feature: parser fixtures (GSX-20/21), `listingExtra` for UPSSSC/UPPSC (GSX-21), `pnpm reach` (GSX-22).
 
+## GSX-20 — Kanpur parsers (2026-12-17)
+
+| Item | Status | Notes |
+|---|---|---|
+| Schema / migration | None | No model change |
+| DTOs / Repositories / Controllers / Frontend | Not in this story | Backend-only. No frontend changes |
+| Services | Done | `HtmlListAdapter` (one page or numbered pages `…/page/N/`, stops at a 404, an empty page or the first known item, hard limit 50 pages); parsers `district-notices` (4 district keys), `kmc-tenders`, `kda-home`; `kanpurAdapters()` registered in `FetchingModule`; `AdapterContext.isKnown` (backed by `DocumentRepository.latestByOriginUrl`) |
+| Jobs / schedules | No change | Schedules come from the source config |
+| Unit tests | 23 new (`adapters/tests/*.spec.ts`), api collection suite 115 | Fixture per parser incl. empty-table and header-less empty cases; paged crawl, known-item stop, 404 end; a config test that every Kanpur `html_list` source has an adapter |
+| Integration / E2E tests | 0 / 0 | |
+| Lint / typecheck / format | Clean for the repo's tracked files | `pnpm lint` also reports an untracked `.github/modernize` helper script that is not in git |
+| Docs updated | Done | Feature003 criteria note, status, ARCHITECTURE, AUTOPILOT_LOG |
+| Known gaps | | The fixtures are small hand-written pages that follow Feature003 §6 (the tests never call live sites); they have not been compared with the live pages. The first run from the India server (`pnpm reach`, GSX-22) is the real check. `up_info_*`, UPSSSC, UPPSC, UPBOCW, MSME, RBI, PIB are GSX-21 |
+
+Acceptance criteria met by this story: the fixture test for the 6 Kanpur parser modules (the criterion stays open until GSX-21 adds the other 5), the past-notice crawl stops at the first known item.
