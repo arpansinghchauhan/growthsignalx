@@ -16,6 +16,7 @@
     "test": "node scripts/test.mjs",
     "test:integration": "pnpm --filter api test:integration",
     "test:e2e": "pnpm -r run test:e2e",
+    "reach": "pnpm --filter api reach",
     "db:migrate": "pnpm --filter api prisma:deploy"
   },
   "devDependencies": {

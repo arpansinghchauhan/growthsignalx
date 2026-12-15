@@ -194,7 +194,7 @@ These are listed in YAML so they appear in the checklist (Feature005) and health
 - [x] Every run writes a FetchRun row; Source counters update.
 - [x] UPSSSC/UPPSC store the "visible upto" date in `listingExtra`.
 - [x] Archived files land at the documented storage path, and sha256 matches the bytes.
-- [ ] `pnpm reach` writes `docs/REACHABILITY.md` with one row per adapter.
+- [x] `pnpm reach` writes `docs/REACHABILITY.md` with one row per adapter (GSX-22; the file itself is generated from the India server, task GSX-49).
 - [x] CI never calls a live site (network is blocked in tests).
 
 ## 12. Tests required

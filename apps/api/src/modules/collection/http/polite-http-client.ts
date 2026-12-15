@@ -74,7 +74,7 @@ function errorCodes(error: unknown): string[] {
 }
 
 /** Network, TLS or timeout failure of a transport, as a FetchError. */
-function classify(error: unknown): FetchError {
+export function classify(error: unknown): FetchError {
   if (error instanceof FetchError) return error;
   const codes = errorCodes(error);
   const message = error instanceof Error ? error.message : String(error);
