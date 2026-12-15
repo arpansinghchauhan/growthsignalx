@@ -19,6 +19,7 @@ Last updated: 2026-12-15
 | 2026-12-16 | Feature003 (GSX-18) | Source model and config sync: shared + per-city `sources.yaml` into `Source` on boot, manual pause survives | Shipped |
 | 2026-12-17 | Feature003 (GSX-19) | Polite fetcher and adapter framework: `PoliteHttpClient` (3 s per host, robots.txt, retries, TLS and captcha/login handling), `FetchRun` and `Document`, the `collection.fetch` job with archive step, adapter registry | Shipped |
 | 2026-12-17 | Feature003 (GSX-20) | Kanpur parsers: district office notices, tenders, recruitment, past notices (paged crawl), Nagar Nigam tenders, KDA home; generic `HtmlListAdapter` | Shipped |
+| 2026-12-17 | Feature003 (GSX-21) | UP state and national parsers: cabinet and CM press, UPSSSC and UPPSC (visible-upto in `listingExtra`), UPBOCW, MSME schemes, RBI RSS, PIB RSS (feed discovery incl. Lucknow); generic `RssAdapter` | Shipped |
 
 ## Quality
 | Check | Status |

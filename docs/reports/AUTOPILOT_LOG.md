@@ -153,3 +153,13 @@ One entry per ticket, newest at the bottom (docs/AUTOPILOT.md §3a).
 - **Independent review:** pending
 - **Owner to check:** the fixtures are hand-written from §6, not saved live pages; compare against the live sites when `pnpm reach` runs from the India server; the 30-page cap
 - **Follow-ups created:** none
+
+### GSX-21 — UP state and national parsers  (2026-12-17, PR #PR, PENDING)
+- **Built:** `parseNoticeBoard` (UPSSSC, UPPSC; `extra.visibleUpto`), `parseMsmeSchemes`, `RssAdapter`/`parseRssFeed` (RSS 2.0 and Atom, several feeds per source), `pibAdapter`/`parsePibFeedLinks`, `upNationalAdapters()` wired into `FetchingModule`; cabinet, CM press and UPBOCW reuse the dated-links parser
+- **Spec coverage:** Feature003 §6 UP and national rows; §11 parser fixtures (11 of 11) and `listingExtra` criteria met ([status](../features/Feature003_IMPLEMENTATION_STATUS.md))
+- **Decisions I made:** cabinet, CM press and UPBOCW use the existing dated-links parser (pages are lists of dated PDF links); feed dates are converted to the IST calendar date; one failing feed does not hide the others, all failing raises the first error; PIB's index page is read for `RssMain.aspx` links and the national and Lucknow feeds are chosen by link text; MSME scheme pages are `refetch` items; only page 1 of cabinet and CM press is read
+- **Deviations from the spec or ADRs:** none
+- **Tests:** 18 new; api collection suite 133 passing; typecheck, lint, prettier clean
+- **Independent review:** pending
+- **Owner to check:** the PIB feed selection and the MSME scheme matching against live pages once `pnpm reach` runs; hand-written fixtures
+- **Follow-ups created:** none

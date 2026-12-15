@@ -6,6 +6,7 @@ import { DatabaseModule } from '../../core/database/database.module';
 import { QueueService } from '../../core/queue/queue.service';
 import { StorageModule } from '../../core/storage/storage.module';
 import { kanpurAdapters } from './adapters/kanpur-adapters';
+import { upNationalAdapters } from './adapters/up-national-adapters';
 import { ADAPTERS, AdapterRegistry } from './adapters/adapter-registry';
 import { PoliteHttpClient } from './http/polite-http-client';
 import { FetchJob } from './jobs/fetch.job';
@@ -23,7 +24,7 @@ import { FetchService } from './services/fetch.service';
   imports: [DatabaseModule, StorageModule],
   providers: [
     // Adapters of later features are added to this list.
-    { provide: ADAPTERS, useFactory: () => [...kanpurAdapters()] },
+    { provide: ADAPTERS, useFactory: () => [...kanpurAdapters(), ...upNationalAdapters()] },
     AdapterRegistry,
     {
       provide: PoliteHttpClient,
