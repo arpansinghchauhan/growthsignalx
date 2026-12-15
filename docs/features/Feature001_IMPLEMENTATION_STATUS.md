@@ -1,6 +1,6 @@
 # Feature001 — Implementation status
 
-Last updated: 2026-12-15. Covers **GSX-10** (scaffold), **GSX-57** (follow-ups) and **GSX-11** (API core) and **GSX-58** (health answers 503 when a dependency is down); the rest of Feature001 is GSX-12 to GSX-14 and GSX-56.
+Last updated: 2026-12-15. Covers **GSX-10** (scaffold), **GSX-57** (follow-ups), **GSX-11** (API core) and **GSX-58** (health answers 503 when a dependency is down); the rest of Feature001 is GSX-12 to GSX-14 and GSX-56.
 
 | Item | Status | Notes |
 |---|---|---|

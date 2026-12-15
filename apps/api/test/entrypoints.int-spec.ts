@@ -61,6 +61,7 @@ describe('the three API processes, against the test database', () => {
       expect(await response.json()).toMatchObject({ error: { code: 'NOT_FOUND' } });
 
       const health = await fetch(`http://127.0.0.1:${port}/api/v1/health`);
+      expect(health.status).toBe(200);
       const body = (await health.json()) as { data: unknown; meta: { requestId: string } };
       expect(body.data).toEqual({ status: 'ok', db: 'ok', queue: 'ok' });
       // The access log line follows the response.
