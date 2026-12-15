@@ -73,6 +73,29 @@ describe('BaseRepository', () => {
     await expect(repository.findByIdOrThrow('b')).rejects.toThrow(AppException);
   });
 
+  it.each([undefined, '', null])('refuses the id %p instead of matching any row', async (id) => {
+    const bad = id as unknown as string;
+    await expect(repository.findById(bad)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(repository.softDelete(bad)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(repository.model.rows.filter((row) => row.deletedAt === null)).toHaveLength(2);
+  });
+
+  it('truncates a fractional page and limit to whole numbers', async () => {
+    expect(await repository.findMany({ page: 2.7, limit: 1.9 })).toMatchObject({
+      page: 2,
+      limit: 1,
+      items: [expect.objectContaining({ id: 'c' })],
+    });
+    expect(await repository.findMany({ page: Infinity, limit: NaN })).toMatchObject({
+      page: 1,
+      limit: 20,
+    });
+    expect(await repository.findMany({ page: 0.4, limit: 0.5 })).toMatchObject({
+      page: 1,
+      limit: 20,
+    });
+  });
+
   it('paginates live rows only', async () => {
     expect(await repository.findMany({ page: 2, limit: 1 })).toEqual({
       items: [expect.objectContaining({ id: 'c' })],

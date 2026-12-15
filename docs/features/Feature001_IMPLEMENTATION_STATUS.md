@@ -33,3 +33,5 @@ Last updated: 2026-12-15. Covers **GSX-10** (scaffold), **GSX-57** (follow-ups),
 - The s3 driver is tested with a mock only. The local driver's signed URL points at `localhost`, so it only works on the same machine.
 - Node 22 is used; move to Node 24 before the production deploy (ADR-0013, GSX-49).
 - `pg` warns that `sslmode=require` in the Neon URL will weaken in a future major version; use `verify-full` before upgrading.
+- The `seed`, `eval` and `reach` scripts named in Feature001 §5 do not exist yet; they arrive with the features that need them (GSX-22 `reach`, GSX-28 `eval`, seed data with the first content model).
+- The HTTP process still lets pg-boss migrate its schema (GSX-59 item 7 was only "consider"): `migrate: false` would leave an HTTP process that boots first without a queue schema. Revisit when the worker is guaranteed to start first.

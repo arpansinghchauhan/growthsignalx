@@ -68,7 +68,7 @@ function loadStorage(
       driver,
       localDir: resolve(rootDir, env.STORAGE_LOCAL_DIR || '.data/storage'),
       publicUrl: `http://localhost:${port}/api/v1/dev/files`,
-      serveFiles: nodeEnv !== 'production',
+      serveFiles: nodeEnv === 'development' || nodeEnv === 'test',
     };
   }
   if (driver !== 's3') throw new Error('STORAGE_DRIVER must be "local" or "s3"');
@@ -96,10 +96,14 @@ export function loadConfig(env: Env, rootDir: string): AppConfig {
   };
 }
 
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
 /** Neon's pooled and direct hosts reach the same database. */
 function databaseIdentity(url: string): string {
   const { hostname, port, pathname } = new URL(url);
-  return `${hostname.replace('-pooler.', '.')}:${port || '5432'}${pathname}`;
+  const host = hostname.toLowerCase().replace('-pooler.', '.');
+  const name = LOOPBACK.has(host) ? 'localhost' : host;
+  return `${name}:${port || '5432'}${pathname}`;
 }
 
 /** Tests may change only the test database, never the one in DATABASE_URL (ADR-0011). */

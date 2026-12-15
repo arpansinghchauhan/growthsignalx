@@ -27,6 +27,7 @@ export class QueueModule {
                 const { PgBoss } = await import('pg-boss');
                 return new PgBoss({
                   connectionString: config.databaseUrl,
+                  connectionTimeoutMillis: 10_000,
                   supervise: !httpProcess,
                   schedule: !httpProcess,
                 });

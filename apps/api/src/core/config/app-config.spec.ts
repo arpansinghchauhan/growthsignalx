@@ -21,6 +21,14 @@ describe('loadConfig', () => {
     expect(config.storage).toMatchObject({ serveFiles: false });
   });
 
+  it.each(['development', 'test'])('serves local files in %s', (NODE_ENV) => {
+    expect(loadConfig({ ...base, NODE_ENV }, '/repo').storage).toMatchObject({ serveFiles: true });
+  });
+
+  it('rejects an unknown NODE_ENV, so the file route cannot be on by accident', () => {
+    expect(() => loadConfig({ ...base, NODE_ENV: 'staging' }, '/repo')).toThrow('NODE_ENV');
+  });
+
   it('names a missing DATABASE_URL', () => {
     expect(() => loadConfig({}, '/repo')).toThrow('DATABASE_URL');
   });
@@ -76,6 +84,22 @@ describe('assertSafeTestDatabase', () => {
     expect(() =>
       assertSafeTestDatabase({ DATABASE_URL: dev, TEST_DATABASE_URL: pooled }),
     ).toThrow('same database');
+  });
+
+  it('ignores host case and treats loopback names as the same host', () => {
+    const upper = 'postgresql://u:p@EP-DEV.example.neon.tech/app';
+    expect(() => assertSafeTestDatabase({ DATABASE_URL: dev, TEST_DATABASE_URL: upper })).toThrow(
+      'same database',
+    );
+    const local = 'postgresql://u:p@localhost:5432/app';
+    for (const host of ['127.0.0.1', 'LOCALHOST', '[::1]']) {
+      expect(() =>
+        assertSafeTestDatabase({
+          DATABASE_URL: local,
+          TEST_DATABASE_URL: `postgresql://u:p@${host}:5432/app`,
+        }),
+      ).toThrow('same database');
+    }
   });
 });
 

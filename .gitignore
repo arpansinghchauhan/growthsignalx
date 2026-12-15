@@ -12,6 +12,7 @@ coverage/
 
 # local dev storage (ADR-0011)
 .data/
+*.key
 
 # generated
 apps/web/next-env.d.ts

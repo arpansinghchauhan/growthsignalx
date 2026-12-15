@@ -28,8 +28,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const response = host.switchToHttp().getResponse<Response>();
     const { status, code, message, details } = this.describe(exception);
     if (status >= 500) {
-      const error = exception as Error;
-      this.logger.error(error?.message ?? String(exception), error?.stack);
+      this.logger.error(this.safeMessage(exception), this.safeStack(exception));
     }
     if (response.headersSent) {
       response.end();
@@ -42,6 +41,32 @@ export class AllExceptionsFilter implements ExceptionFilter {
       meta: responseMeta(),
       error: { code, details },
     });
+  }
+
+  /**
+   * Prisma messages can quote query arguments, which may be personal data (Standards §8), so
+   * only the error's name and code are logged for them.
+   */
+  private safeMessage(exception: unknown): string {
+    const error = exception as { name?: string; code?: string; message?: string } | null;
+    if (this.isDatabaseError(error)) {
+      return `${error?.name ?? 'DatabaseError'}${error?.code ? ` ${error.code}` : ''}`;
+    }
+    return error?.message ?? String(exception);
+  }
+
+  private safeStack(exception: unknown): string | undefined {
+    const error = exception as { name?: string; stack?: string } | null;
+    // A stack starts with the message, so database errors log none.
+    return this.isDatabaseError(error) ? undefined : error?.stack;
+  }
+
+  /** Prisma, its pg driver adapter and pg itself (a SQLSTATE `code`) can quote row values. */
+  private isDatabaseError(error: { name?: string; code?: string } | null): boolean {
+    return (
+      /^Prisma|^DriverAdapter|^DatabaseError$/.test(error?.name ?? '') ||
+      /^[0-9A-Z]{5}$/.test(error?.code ?? '')
+    );
   }
 
   private describe(exception: unknown): Failure {
