@@ -1,6 +1,6 @@
 # Feature001 — Implementation status
 
-Last updated: 2026-12-15. Covers **GSX-10** (scaffold), **GSX-57** (follow-ups), **GSX-11** (API core), **GSX-58** (health answers 503 when a dependency is down) **GSX-12** (LocaleFormatter, slugs, IST dates), **GSX-13** (cities and editions modules) and **GSX-56** (job base class, domain events, `@Public` guard, translations, API docs); the rest of Feature001 is GSX-14.
+Last updated: 2026-12-15. Covers **GSX-10** (scaffold), **GSX-57** (follow-ups), **GSX-11** (API core), **GSX-58** (health answers 503 when a dependency is down) **GSX-12** (LocaleFormatter, slugs, IST dates), **GSX-13** (cities and editions modules) and **GSX-56** (job base class, domain events, `@Public` guard, translations, API docs), **GSX-59** (hardening) and **GSX-14** (web shell). Feature001 is complete.
 
 | Item | Status | Notes |
 |---|---|---|
@@ -11,15 +11,20 @@ Last updated: 2026-12-15. Covers **GSX-10** (scaffold), **GSX-57** (follow-ups),
 | Shared utils | Done | `toNfc`, `slugify`, `istDate`, `parseIsoDate`, `daysBetween`. |
 | Controllers / routes | Done for scope | `GET /api/v1/health`, `GET /public/cities`, `GET /public/editions/resolve`, dev-only file route, all `@Public()`; every other route is refused. OpenAPI at `/api/docs` outside production. |
 | Jobs / schedules | Not in scope | `BaseJob` is ready; no job or schedule exists yet. |
-| Frontend | Skeleton | Placeholder home page, `lang="hi"`, hi/en catalogues. Tokens, fonts, Tailwind, edition middleware are GSX-14. |
-| Unit tests | Passing | 257 api, 3 web |
+| Frontend | Done | `proxy.ts` (host → edition → `X-Edition`, `ADMIN_HOST`, `EDITION_LOCK`, `EDITION_OVERRIDE`), `styles/tokens.css`, Tailwind 4 reading the tokens, self-hosted Mukta and Noto Sans Devanagari (woff2, Devanagari + Latin), `lang="hi"` layout, token-styled placeholder home page, no-raw-colour lint rule and test. |
+| Unit tests | Passing | 276 api, 56 web |
 | Integration tests | Passing | 6 (built api with the config sync, worker, scheduler, and a job round trip on pg-boss, against the test database) |
-| E2E tests | Passing locally | 1 Playwright (home page); CI does not run it |
+| E2E tests | Passing locally | 1 Playwright (home page: `lang`, token colours, fonts); CI does not run it |
 | Lint / typecheck / format | Passing | |
 | Docs updated | Done | ADR-0011, ADR-0012, ARCHITECTURE, status, this file, README |
 
 ## Known gaps
-- GSX-14 must send `X-Edition` on every `/public/*` call, and owns `EDITION_OVERRIDE`, `EDITION_LOCK` and `ADMIN_HOST`.
+- The web app sends `X-Edition` from `proxy.ts`, but nothing calls a `/public/*` endpoint yet (Feature006); the forwarded header is covered by unit tests only, not end to end against a running API.
+- `/admin` has no page yet (Feature002), so on `ADMIN_HOST` it passes the proxy and Next answers 404.
+- The proxy trusts only `Host`, not `X-Forwarded-Host`; the reverse proxy in front must pass the original `Host` (GSX-49).
+- The edition lookup is cached for 60 s per host and the API is called on a miss; if the API is down, public pages answer 503.
+- `tailwind.config.ts` makes Node print a "module type not specified" warning; `"type": "module"` would break `next.config.ts` (`__dirname`).
+- Both editions use `lang="hi"` for now; the English edition sets its language in Feature008.
 - Public endpoints are not rate-limited yet (API_SPEC "Auth").
 - The repositories have no unit tests (Jest cannot run Prisma); the integration test covers them through the built API.
 - `LocaleFormatter` writes Hindi only; English formats are needed by GrowthSignal X (Feature008). The web app has no copy of the formatter yet (GSX-34).

@@ -44,5 +44,35 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // Feature006 §5.2: raw colours live only in styles/tokens.css. Use var(--token) or a Tailwind name.
+    files: ['apps/web/**/*.{ts,tsx,mts}'],
+    ignores: ['apps/web/tests/**'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'Literal[value=/#[0-9a-fA-F]{3,8}\\b|\\b(rgba?|hsla?|oklch|oklab)\\(/]',
+          message: 'No raw colours outside styles/tokens.css; use a design token.',
+        },
+        {
+          selector:
+            'TemplateElement[value.raw=/#[0-9a-fA-F]{3,8}\\b|\\b(rgba?|hsla?|oklch|oklab)\\(/]',
+          message: 'No raw colours outside styles/tokens.css; use a design token.',
+        },
+      ],
+    },
+  },
+  {
+    // The web app reads the environment only in lib/config.ts (mirrors the API rule above).
+    files: ['apps/web/**/*.{ts,tsx,mts}'],
+    ignores: ['apps/web/lib/config.ts', 'apps/web/tests/**', 'apps/web/*.config.*'],
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        { object: 'process', property: 'env', message: 'Read config from lib/config.ts.' },
+      ],
+    },
+  },
   prettier,
 );
