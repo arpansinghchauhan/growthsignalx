@@ -14,12 +14,17 @@ const nextConfig: NextConfig = {
   agentRules: false,
   experimental: { agentUpgrade: false },
   // The admin pages call the API on their own origin so the refresh cookie (path /api/v1/auth)
-  // stays first-party. Only the admin host: public hosts never reach the API through here.
+  // stays first-party. Next compares the host without its port, so the port is dropped here. Only the admin host: public hosts never reach the API through here.
   async rewrites() {
     return [
       {
         source: '/api/:path*',
-        has: [{ type: 'host', value: adminHost.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }],
+        has: [
+          {
+            type: 'host',
+            value: adminHost.split(':')[0]?.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') ?? adminHost,
+          },
+        ],
         destination: `${apiBaseUrl}/api/:path*`,
       },
     ];
