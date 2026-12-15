@@ -1,8 +1,12 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from './core/config/config.module';
+import { EventsModule } from './core/events/events.module';
+import { I18nModule } from './core/i18n/i18n.module';
 import { QueueModule } from './core/queue/queue.module';
 import { StorageModule } from './core/storage/storage.module';
 
 /** Job consumer. Features register their handlers here. */
-@Module({ imports: [ConfigModule, QueueModule.register(), StorageModule] })
+@Module({
+  imports: [ConfigModule, EventsModule, I18nModule, QueueModule.register(), StorageModule],
+})
 export class WorkerModule {}

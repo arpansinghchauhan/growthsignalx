@@ -4,20 +4,24 @@ import { join } from 'node:path';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { ApiCoreModule } from '../api-core.module';
 import { StorageConfig } from '../config/app-config';
 import { APP_CONFIG, ConfigModule } from '../config/config.module';
+import { configureApp } from '../configure-app';
 import { StorageModule } from './storage.module';
 import { StorageService } from './storage.service';
 
 const PUBLIC_URL = 'http://localhost:3001/api/v1/dev/files';
 
 async function createApp(storage: StorageConfig): Promise<INestApplication> {
-  const moduleRef = await Test.createTestingModule({ imports: [ConfigModule, StorageModule] })
+  const moduleRef = await Test.createTestingModule({
+    imports: [ConfigModule, ApiCoreModule, StorageModule],
+  })
     .overrideProvider(APP_CONFIG)
     .useValue({ port: 3001, databaseUrl: 'unused', storage })
     .compile();
   const app = moduleRef.createNestApplication();
-  app.setGlobalPrefix('api/v1');
+  configureApp(app);
   await app.init();
   return app;
 }

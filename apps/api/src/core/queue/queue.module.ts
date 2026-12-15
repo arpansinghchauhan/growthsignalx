@@ -8,10 +8,14 @@ export class QueueModule {
   /**
    * The HTTP process only sends jobs and checks the queue: it runs no maintenance or schedules
    * (ADR-0006) and it boots even when the queue is down.
+   *
+   * Register once per process: the module is global, so features only inject `QueueService`.
+   * A second registration would open a second pg-boss instance.
    */
   static register({ httpProcess = false } = {}): DynamicModule {
     return {
       module: QueueModule,
+      global: true,
       providers: [
         {
           provide: QueueService,

@@ -16,6 +16,7 @@ Paginated lists: `data: { "items": [], "total": 0, "page": 1, "limit": 20 }`.
 ## Auth
 - **Admin app:** session-based. Login returns a short-lived access token plus an httpOnly refresh cookie (details in Feature002).
 - **Public endpoints:** no auth, marked `@Public()`, rate-limited.
+- **Closed by default:** an endpoint without `@Public()` answers 401 `UNAUTHENTICATED`. Until Feature002 adds sessions, that is every caller.
 - **Roles:** `admin` > `editor` > `viewer`.
 
 ## Error codes
@@ -33,6 +34,9 @@ Paginated lists: `data: { "items": [], "total": 0, "page": 1, "limit": 20 }`.
 Validation failures list their messages in `error.details.errors`.
 
 Features add their own codes here (Implement.md Step 7).
+
+## OpenAPI
+`/api/docs` (page) and `/api/docs-json`, outside the `/api/v1` prefix. Not served when `NODE_ENV=production`.
 
 ## Implemented endpoints
 | Method | Path | Auth | Min role | Description |

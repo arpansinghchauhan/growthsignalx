@@ -13,6 +13,7 @@ import { Test } from '@nestjs/testing';
 import { IsString } from 'class-validator';
 import request from 'supertest';
 import { ApiCoreModule } from './api-core.module';
+import { Public } from './auth/public.decorator';
 import { configureApp } from './configure-app';
 import { RequestContextService } from './context/request-context.service';
 import { AppException } from './exceptions/app.exception';
@@ -23,6 +24,7 @@ class NameDto {
   name!: string;
 }
 
+@Public()
 @Controller('probe')
 class ProbeController {
   private readonly logger = new Logger('Probe');

@@ -10,7 +10,15 @@ import {
   Res,
   StreamableFile,
 } from '@nestjs/common';
+import {
+  ApiForbiddenResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Response } from 'express';
+import { Public } from '../auth/public.decorator';
 import { AppConfig } from '../config/app-config';
 import { APP_CONFIG } from '../config/config.module';
 import { LocalUrlSigner } from './local-url-signer';
@@ -35,6 +43,8 @@ const PASSIVE = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.webp']);
  * Dev only: serves files of the local storage driver. It needs no session because the URL is
  * signed and expires. It answers 404 with the s3 driver and in production.
  */
+@Public()
+@ApiTags('dev')
 @Controller('dev/files')
 export class LocalFilesController {
   private readonly signer: LocalUrlSigner | undefined;
@@ -50,6 +60,10 @@ export class LocalFilesController {
   }
 
   @Get('*key')
+  @ApiOperation({ summary: 'Dev only: a file of the local storage driver, by signed link' })
+  @ApiOkResponse({ description: 'The file itself, without the envelope' })
+  @ApiForbiddenResponse({ description: 'Bad or expired link' })
+  @ApiNotFoundResponse({ description: 'Not stored, s3 driver or production' })
   async read(
     @Param('key') segments: string[],
     @Query('expires') expires: string,

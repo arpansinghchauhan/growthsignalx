@@ -1,17 +1,8 @@
 import { ChildProcess, execSync, spawn, spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
-import { assertSafeTestDatabase } from '../src/core/config/app-config';
-import { readEnv } from '../src/core/config/env';
+import { apiDir, testEnv as baseEnv } from './test-env';
 
-const apiDir = resolve(__dirname, '..');
 const port = '3999';
-
-/** Every child process is pointed at the test database, never at DATABASE_URL. */
-function testEnv() {
-  const env = readEnv();
-  const url = assertSafeTestDatabase(env);
-  return { ...env, DATABASE_URL: url, DATABASE_URL_UNPOOLED: url, PORT: port };
-}
+const testEnv = () => baseEnv({ PORT: port });
 
 const output = new Map<ChildProcess, () => string>();
 
@@ -53,12 +44,13 @@ describe('the three API processes, against the test database', () => {
     execSync('pnpm exec prisma migrate deploy', { cwd: apiDir, env: testEnv(), stdio: 'pipe' });
   });
 
-  it('api starts and answers HTTP', async () => {
+  it('api starts, answers HTTP and serves the docs', async () => {
     const child = await start('main');
     try {
       const response = await fetch(`http://127.0.0.1:${port}/api/v1/nothing-here`);
       expect(response.status).toBe(404);
       expect(await response.json()).toMatchObject({ error: { code: 'NOT_FOUND' } });
+      expect((await fetch(`http://127.0.0.1:${port}/api/docs-json`)).status).toBe(200);
 
       const health = await fetch(`http://127.0.0.1:${port}/api/v1/health`);
       expect(health.status).toBe(200);

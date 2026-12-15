@@ -6,6 +6,8 @@ minimumReleaseAge: 4320
 
 # Packages allowed to run install scripts.
 allowBuilds:
+  # Install-time telemetry, pulled in by swagger-ui-dist.
+  '@scarf/scarf': false
   '@parcel/watcher': true
   '@prisma/engines': true
   prisma: true
