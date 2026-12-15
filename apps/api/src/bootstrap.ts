@@ -7,6 +7,15 @@ function useJsonLogs(): void {
   Logger.overrideLogger(new JsonLogger());
   process.removeAllListeners('warning');
   process.on('warning', (warning) => new Logger('node').warn(warning.message));
+  process.on('uncaughtException', (error) => {
+    new Logger('node').error(`Uncaught exception: ${error.message}`, error.stack);
+    process.exit(1);
+  });
+  process.on('unhandledRejection', (reason) => {
+    const error = reason instanceof Error ? reason : new Error(String(reason));
+    new Logger('node').error(`Unhandled rejection: ${error.message}`, error.stack);
+    process.exit(1);
+  });
 }
 
 export function run(name: string, start: () => Promise<void>): void {

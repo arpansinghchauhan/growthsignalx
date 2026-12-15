@@ -1,10 +1,13 @@
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { LocalUrlSigner } from './local-url-signer';
 import { StorageDriver } from './storage.driver';
 import { StorageObjectNotFoundError } from './storage.errors';
 
-const isMissing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
+/** A key below a file (ENOTDIR) or naming a folder (EISDIR) is a key that holds nothing. */
+const isMissing = (error: unknown) =>
+  ['ENOENT', 'ENOTDIR', 'EISDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
 
 /** Files in a local folder, for dev and tests (ADR-0011). */
 export class LocalStorageDriver implements StorageDriver {
@@ -20,7 +23,15 @@ export class LocalStorageDriver implements StorageDriver {
   async put(key: string, body: Buffer): Promise<void> {
     const path = join(this.root, key);
     await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, body);
+    // Temp file, then rename, so a reader never sees half a file.
+    const temp = `${path}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(temp, body);
+      await rename(temp, path);
+    } catch (error) {
+      await rm(temp, { force: true });
+      throw error;
+    }
   }
 
   async get(key: string): Promise<Buffer> {

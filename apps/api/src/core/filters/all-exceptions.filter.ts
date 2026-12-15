@@ -28,8 +28,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const response = host.switchToHttp().getResponse<Response>();
     const { status, code, message, details } = this.describe(exception);
     if (status >= 500) {
-      const error = exception as Error;
-      this.logger.error(error?.message ?? String(exception), error?.stack);
+      this.logger.error(this.safeMessage(exception), this.safeStack(exception));
     }
     if (response.headersSent) {
       response.end();
@@ -42,6 +41,24 @@ export class AllExceptionsFilter implements ExceptionFilter {
       meta: responseMeta(),
       error: { code, details },
     });
+  }
+
+  /**
+   * Prisma messages can quote query arguments, which may be personal data (Standards §8), so
+   * only the error's name and code are logged for them.
+   */
+  private safeMessage(exception: unknown): string {
+    const error = exception as { name?: string; code?: string; message?: string } | null;
+    if (error?.name?.startsWith('Prisma')) {
+      return `${error.name}${error.code ? ` ${error.code}` : ''}`;
+    }
+    return error?.message ?? String(exception);
+  }
+
+  private safeStack(exception: unknown): string | undefined {
+    const error = exception as { name?: string; stack?: string } | null;
+    // A stack starts with the message, so Prisma errors log none.
+    return error?.name?.startsWith('Prisma') ? undefined : error?.stack;
   }
 
   private describe(exception: unknown): Failure {

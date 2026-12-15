@@ -10,19 +10,22 @@ export function requestContext() {
   return (request: Request, response: Response, next: NextFunction) => {
     context.run({}, () => {
       const started = Date.now();
-      response.on(
-        'finish',
-        AsyncResource.bind(() =>
-          logger.log({
-            message: 'request completed',
-            method: request.method,
-            // Without the query string: it can carry signatures or personal data.
-            path: request.originalUrl.split('?')[0],
-            status: response.statusCode,
-            durationMs: Date.now() - started,
-          }),
-        ),
-      );
+      let logged = false;
+      // `close` follows `finish`, and is the only event of a client that hung up.
+      const log = AsyncResource.bind(() => {
+        if (logged) return;
+        logged = true;
+        logger.log({
+          message: response.writableFinished ? 'request completed' : 'request aborted',
+          method: request.method,
+          // Without the query string: it can carry signatures or personal data.
+          path: request.originalUrl.split('?')[0],
+          status: response.statusCode,
+          durationMs: Date.now() - started,
+        });
+      });
+      response.on('finish', log);
+      response.on('close', log);
       next();
     });
   };

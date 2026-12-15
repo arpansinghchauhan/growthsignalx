@@ -100,6 +100,18 @@ describe('GET /api/v1/dev/files', () => {
     expect((await request(app.getHttpServer()).get(path)).status).toBe(403);
   });
 
+  it.each(['..%2f..%2fetc%2fpasswd', '%2e%2e/%2e%2e/secret', '..%5c..%5csecret'])(
+    'never serves a path outside the storage folder: %s',
+    async (encoded) => {
+      const signed = await signedPath('x.txt');
+      const query = signed.slice(signed.indexOf('?'));
+      const response = await request(app.getHttpServer()).get(
+        `/api/v1/dev/files/${encoded}${query}`,
+      );
+      expect([403, 404]).toContain(response.status);
+    },
+  );
+
   it('answers 404 for a file that is not stored', async () => {
     const response = await request(app.getHttpServer()).get(await signedPath('gone.txt'));
     expect(response.status).toBe(404);

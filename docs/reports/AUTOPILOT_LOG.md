@@ -71,3 +71,13 @@ One entry per ticket, newest at the bottom (docs/AUTOPILOT.md §3a).
 - **Independent review:** APPROVE with six non-blocking findings. Fixed here: tests that depended on today's city list, the stale `.env` line in the spec. Moved to GSX-75: partial write when an edition file is bad, two API instances booting at once, hard-coded `/api/v1` in the guard, ignored `.yml` files
 - **Owner to check:** the two new edition settings (`status`, `isDefault`); that removing a city folder should hide the city
 - **Follow-ups created:** GSX-75
+
+### GSX-59 — Foundation hardening  (2026-12-15, PR #TBD, merged)
+- **Built:** id guard and whole-number paging in `BaseRepository`; Prisma errors logged by name and code only; 10 s connection timeouts for Prisma and pg-boss; `request aborted` access log on `close`; uncaught exception and unhandled rejection logging; atomic local writes and `ENOTDIR`/`EISDIR` as missing; `*.key` in `.gitignore`; `@neon/env` removed; GitHub Actions pinned to commit SHAs
+- **Spec coverage:** all 13 items of the issue addressed except item 7 (see decisions); no Feature001 criterion changes
+- **Decisions I made:** `findById` with an empty or undefined id throws NOT_FOUND (as the issue says) rather than returning null; the dev file route is on only for `development` and `test` (NODE_ENV was already limited to three values); uncaught exceptions and unhandled rejections are logged and the process exits 1 so the supervisor restarts it; item 7 (`migrate: false` for HTTP) not done, because an HTTP process that boots before the worker would have no queue schema, recorded under known gaps; `@Public()` on the file controller already existed, so only the encoded-traversal test was added; Action SHAs are those of the `v6`/`v7` tags today, each with the tag in a comment
+- **Deviations from the spec or ADRs:** none
+- **Tests:** api 275 unit (+18 new: repository guards, paging, filter logging, middleware log, local driver, config, traversal), web 3; lint, typecheck, format clean
+- **Independent review:** pending at the time of writing
+- **Owner to check:** the process-exit on unhandled rejection; that Dependabot or a reminder should refresh the pinned Action SHAs
+- **Follow-ups created:** none
