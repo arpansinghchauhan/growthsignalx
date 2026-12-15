@@ -1,6 +1,6 @@
 # Feature002 — Identity, Access and Audit
 
-- **Status:** In progress (GSX-15 done: users, sessions, login, TOTP, roles; audit, city scope and the login page follow in GSX-16 and GSX-17)
+- **Status:** In progress (GSX-15 and GSX-16 done: users, sessions, login, TOTP, roles, audit log, city scope; bootstrap admin and the login page follow in GSX-17)
 - **Last Updated:** 2026-12-15
 - **Depends on:** Feature001
 
@@ -109,6 +109,11 @@ Unique (userId, cityId). Admins are global and need no rows. Editors and viewers
 - An interceptor records every POST/PATCH/PUT/DELETE under `/admin/*`: actor, action (from route metadata), entity, before and after (from the service through a helper), and requestId.
 - Services can also call `AuditService.record()` for actions the interceptor cannot see, such as job-driven state changes, with `actorId` null.
 
+**Implementation notes (GSX-16).**
+- `PUT /admin/users/:id/cities` takes city **slugs** (`{ citySlugs: ["kanpur"] }`), the identifier the config and public URLs use, and replaces the whole set. An admin target is refused (`USER_CITIES_NOT_APPLICABLE`).
+- City checks read the assignment from the database on every call, so removing a city applies at once even while the access token is still valid. Routes name the city with `@CityScoped('params' | 'query' | 'body', key)`; list queries use `CityAccess.visibleCityIds(user)` (null for admins). No records, sources, checklists or alerts exist yet: later features attach these to their routes.
+- The audit interceptor needs no per-route code to be complete: a mutation under `/admin/*` without `@Audited(action, entityType)` is still recorded under `admin.<controller>.<handler>`. Services add before/after through `AuditService.capture()`.
+
 ## 7. Events
 - `identity.user.created`
 - `identity.user.roleChanged`
@@ -125,9 +130,9 @@ Unique (userId, cityId). Admins are global and need no rows. Editors and viewers
 - [x] 5 bad passwords lock the account for 15 minutes (`AUTH_LOCKED`).
 - [x] The refresh token rotates; reusing an old refresh token revokes the session.
 - [x] No response ever contains `passwordHash` or `totpSecret` (test serialises every user DTO).
-- [ ] Every admin mutation writes exactly one AuditLog row with actor, action, entity and requestId.
+- [x] Every admin mutation writes exactly one AuditLog row with actor, action, entity and requestId.
 - [x] The last admin cannot be deleted or demoted (`USER_LAST_ADMIN`).
-- [ ] An editor assigned only to Kanpur gets 403 `CITY_FORBIDDEN` on another city's records (guard + service test).
+- [x] An editor assigned only to Kanpur gets 403 `CITY_FORBIDDEN` on another city's records (guard + service test).
 - [ ] The bootstrap admin is created only when no admin exists and must change password on first login.
 - [ ] `/admin/login` works end to end (Playwright).
 

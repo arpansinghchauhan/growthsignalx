@@ -14,6 +14,7 @@ Last updated: 2026-12-15
 | 2026-12-15 | Feature001 (GSX-13) | Cities and editions: config sync on boot, public cities list, edition resolve by host, X-Edition check | Shipped |
 | 2026-12-15 | Feature001 (GSX-14) | Web shell: host → edition proxy, ADMIN_HOST, EDITION_LOCK, design tokens, self-hosted fonts, no-raw-colour lint. Feature001 complete | Shipped |
 | 2026-12-15 | Feature002 (GSX-15) | Users, sessions, login with optional TOTP, lockout, refresh rotation with reuse detection, roles, user admin | Shipped |
+| 2026-12-15 | Feature002 (GSX-16) | Audit log (append-only, one row per admin mutation, `GET /admin/audit`), city-scoped access (`UserCityRole`, `CITY_FORBIDDEN`, `PUT /admin/users/:id/cities`) | Shipped |
 
 ## Quality
 | Check | Status |
@@ -21,8 +22,8 @@ Last updated: 2026-12-15
 | Lint | passing |
 | Typecheck | passing |
 | Format | passing |
-| Unit tests | 406 (api 350, web 56) |
-| Integration tests | 9 |
+| Unit tests | 455 (api 399, web 56) |
+| Integration tests | 13 |
 | E2E tests | 1 (web; not in CI) |
 | CI | passing (GitHub Actions) |
 

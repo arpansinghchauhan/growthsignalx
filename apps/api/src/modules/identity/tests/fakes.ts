@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import type { Session, User } from '../../../core/database/generated/client';
+import { AppException } from '../../../core/exceptions/app.exception';
+import type { AuditLog, Session, User } from '../../../core/database/generated/client';
+import type { AuditFilter, NewAuditEntry } from '../../audit/repositories/audit-log.repository';
 import type { NewUser, UserChanges } from '../repositories/user.repository';
 import type { NewSession } from '../repositories/session.repository';
 
@@ -13,7 +15,7 @@ export class FakeUserRepository {
 
   async findByIdOrThrow(id: string) {
     const user = await this.findById(id);
-    if (!user) throw Object.assign(new Error('not found'), { code: 'NOT_FOUND' });
+    if (!user) throw new AppException('NOT_FOUND', 'User not found', 404, { id });
     return user;
   }
 
@@ -135,5 +137,73 @@ export class FakeSessionRepository {
     for (const s of this.rows) {
       if (s.userId === userId && !s.revokedAt && s.id !== keepId) s.revokedAt = now;
     }
+  }
+}
+
+/** UserCityRole in memory, with the behaviour of UserCityRoleRepository. */
+export class FakeUserCityRoleRepository {
+  /** userId → assigned city ids */
+  assigned = new Map<string, string[]>();
+
+  async activeCityIds(userId: string) {
+    return [...(this.assigned.get(userId) ?? [])];
+  }
+
+  async replaceForUser(userId: string, cityIds: string[]) {
+    this.assigned.set(userId, [...cityIds]);
+  }
+}
+
+/** The cities that exist in the tests; `kanpur` and `lucknow` are live. */
+export const CITY_IDS = {
+  kanpur: '11111111-1111-4111-8111-111111111111',
+  lucknow: '22222222-2222-4222-8222-222222222222',
+} as const;
+
+/** CitiesService lookups without a database. */
+export class FakeCitiesService {
+  async idsBySlugs(slugs: string[]) {
+    return new Map(
+      slugs.filter((s) => s in CITY_IDS).map((s) => [s, CITY_IDS[s as keyof typeof CITY_IDS]]),
+    );
+  }
+
+  async slugsByIds(ids: string[]) {
+    return new Map(
+      Object.entries(CITY_IDS)
+        .filter(([, id]) => ids.includes(id))
+        .map(([slug, id]) => [id, slug]),
+    );
+  }
+}
+
+/** AuditLog in memory, append-only like the real repository. */
+export class FakeAuditLogRepository {
+  rows: AuditLog[] = [];
+
+  async create(entry: NewAuditEntry) {
+    const row = { id: randomUUID(), ...entry, createdAt: new Date() } as AuditLog;
+    this.rows.push(row);
+    return row;
+  }
+
+  async search(filter: AuditFilter) {
+    const matches = this.rows
+      .filter(
+        (r) =>
+          (!filter.entityType || r.entityType === filter.entityType) &&
+          (!filter.entityId || r.entityId === filter.entityId) &&
+          (!filter.actorId || r.actorId === filter.actorId) &&
+          (!filter.from || r.createdAt >= filter.from) &&
+          (!filter.to || r.createdAt <= filter.to),
+      )
+      .reverse();
+    const start = (filter.page - 1) * filter.limit;
+    return {
+      items: matches.slice(start, start + filter.limit),
+      total: matches.length,
+      page: filter.page,
+      limit: filter.limit,
+    };
   }
 }

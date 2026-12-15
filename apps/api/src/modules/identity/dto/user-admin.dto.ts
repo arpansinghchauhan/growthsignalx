@@ -1,6 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsEmail,
   IsIn,
@@ -8,6 +10,7 @@ import {
   IsOptional,
   IsString,
   Max,
+  Matches,
   MaxLength,
   Min,
   MinLength,
@@ -87,4 +90,25 @@ export class UserPageDto {
 
   @ApiProperty()
   limit!: number;
+}
+
+export class SetUserCitiesDto {
+  @ApiProperty({
+    type: [String],
+    example: ['kanpur'],
+    description: 'City slugs; replaces the current set',
+  })
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  @Matches(/^[a-z0-9]+(-[a-z0-9]+)*$/, { each: true })
+  citySlugs!: string[];
+}
+
+export class UserCitiesDto {
+  @ApiProperty({ format: 'uuid' })
+  userId!: string;
+
+  @ApiProperty({ type: [String] })
+  citySlugs!: string[];
 }

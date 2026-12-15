@@ -18,8 +18,8 @@ enum CityStatus {
 
 /// A city served (ADR-0009). Rows come from config/cities/<slug>/city.yaml.
 model City {
-  id            String     @id @default(uuid()) @db.Uuid
-  slug          String     @unique
+  id            String         @id @default(uuid()) @db.Uuid
+  slug          String         @unique
   nameHi        String
   nameEn        String
   stateCode     String
@@ -28,11 +28,12 @@ model City {
   status        CityStatus
   promiseLineHi String
   sortOrder     Int
-  createdAt     DateTime   @default(now()) @db.Timestamptz(3)
-  updatedAt     DateTime   @updatedAt @db.Timestamptz(3)
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @db.Timestamptz(3)
   createdBy     String?
   updatedBy     String?
-  deletedAt     DateTime?  @db.Timestamptz(3)
+  deletedAt     DateTime?      @db.Timestamptz(3)
+  userRoles     UserCityRole[]
 }
 
 enum EditionStatus {
@@ -71,27 +72,28 @@ enum UserRole {
 
 /// An admin-app account (Feature002). Email is stored lower-case.
 model User {
-  id                 String    @id @default(uuid()) @db.Uuid
-  email              String    @unique
+  id                 String         @id @default(uuid()) @db.Uuid
+  email              String         @unique
   name               String
   passwordHash       String
   role               UserRole
   /// AES-256-GCM sealed (core/auth/secret-box.ts); never leaves the API.
   totpSecret         String?
-  totpEnabled        Boolean   @default(false)
-  isActive           Boolean   @default(true)
+  totpEnabled        Boolean        @default(false)
+  isActive           Boolean        @default(true)
   /// Set for a new or bootstrap account until its owner chooses a password.
-  mustChangePassword Boolean   @default(true)
-  lastLoginAt        DateTime? @db.Timestamptz(3)
-  failedLoginCount   Int       @default(0)
-  failedWindowStart  DateTime? @db.Timestamptz(3)
-  lockedUntil        DateTime? @db.Timestamptz(3)
-  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
+  mustChangePassword Boolean        @default(true)
+  lastLoginAt        DateTime?      @db.Timestamptz(3)
+  failedLoginCount   Int            @default(0)
+  failedWindowStart  DateTime?      @db.Timestamptz(3)
+  lockedUntil        DateTime?      @db.Timestamptz(3)
+  createdAt          DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime       @updatedAt @db.Timestamptz(3)
   createdBy          String?
   updatedBy          String?
-  deletedAt          DateTime? @db.Timestamptz(3)
+  deletedAt          DateTime?      @db.Timestamptz(3)
   sessions           Session[]
+  cityRoles          UserCityRole[]
 }
 
 /// A login. The refresh token is `<id>.<secret>`; only the hash of the secret is stored.
@@ -107,4 +109,41 @@ model Session {
   createdAt        DateTime  @default(now()) @db.Timestamptz(3)
 
   @@index([userId])
+}
+
+/// The cities an editor or viewer may work on (ADR-0009). Admins are global and have no rows.
+/// A removed assignment is soft-deleted; adding it again brings the row back.
+model UserCityRole {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id])
+  cityId    String    @db.Uuid
+  city      City      @relation(fields: [cityId], references: [id])
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(3)
+  createdBy String?
+  updatedBy String?
+  deletedAt DateTime? @db.Timestamptz(3)
+
+  @@unique([userId, cityId])
+  @@index([cityId])
+}
+
+/// Append-only (ENGINEERING_STANDARDS §5): a database trigger refuses UPDATE and DELETE.
+/// `actorId` is deliberately not a foreign key, so the log never depends on the user row.
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @db.Uuid
+  action     String
+  entityType String
+  entityId   String
+  before     Json?
+  after      Json?
+  requestId  String
+  ip         String?
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([entityType, entityId])
+  @@index([actorId])
+  @@index([createdAt])
 }

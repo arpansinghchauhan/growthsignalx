@@ -62,4 +62,16 @@ export class CitiesService implements OnApplicationBootstrap {
       promiseLineHi: city.promiseLineHi,
     }));
   }
+
+  /** Ids for the given slugs; a slug that is not a live city is left out, so callers compare lengths. */
+  async idsBySlugs(slugs: string[]): Promise<Map<string, string>> {
+    const rows = await this.repository.findBySlugs(slugs);
+    return new Map(rows.map((city) => [city.slug, city.id]));
+  }
+
+  /** Slugs for the given ids; an id that is not a live city is left out. */
+  async slugsByIds(ids: string[]): Promise<Map<string, string>> {
+    const rows = await this.repository.findByIds(ids);
+    return new Map(rows.map((city) => [city.id, city.slug]));
+  }
 }

@@ -2,11 +2,20 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 
+/** What a service tells the audit interceptor about the change it just made. */
+export interface AuditCapture {
+  entityType?: string;
+  entityId?: string;
+  before?: unknown;
+  after?: unknown;
+}
+
 export interface RequestContext {
   requestId: string;
   traceId: string;
   userId?: string;
   jobName?: string;
+  audit?: AuditCapture;
 }
 
 // One store per process, so the logger can read it before dependency injection exists.

@@ -30,6 +30,16 @@ export class CityRepository extends BaseRepository<City> {
     });
   }
 
+  /** Live cities with these slugs; an unknown slug is simply absent. */
+  findBySlugs(slugs: string[]): Promise<City[]> {
+    return this.prisma.city.findMany({ where: { slug: { in: slugs }, deletedAt: null } });
+  }
+
+  /** Live cities with these ids. */
+  findByIds(ids: string[]): Promise<City[]> {
+    return this.prisma.city.findMany({ where: { id: { in: ids }, deletedAt: null } });
+  }
+
   /** For the config sync only, which has to see soft-deleted rows to restore them. */
   findAllForSync(): Promise<City[]> {
     return this.prisma.city.findMany();

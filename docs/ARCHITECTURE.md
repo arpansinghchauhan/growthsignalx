@@ -86,6 +86,8 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 
 - Auth: guard, `@Roles`, `@CurrentUser`, JWT, TOTP and the sealed-secret box are in `apps/api/src/core/auth/`; accounts, sessions and the `/auth` and `/admin/users` routes in `apps/api/src/modules/identity/` (fakes for HTTP tests: `tests/fakes.ts`, flow tests: `tests/auth.http.spec.ts`, real-database test: `test/identity.int-spec.ts`).
 
+- Audit and city scope: `apps/api/src/modules/audit/` (append-only `AuditLog`, `AuditService.capture()` / `record()`, global `AuditInterceptor`, `@Audited`) and `core/auth/city-scope.ts` (`@CityScoped`, `CityScopeGuard`, the `CityAccess` port that `identity/services/city-access.service.ts` implements). Tests: `identity/tests/audit-and-city.http.spec.ts`, `test/audit.int-spec.ts`.
+
 ### Patterns
 - Handlers return plain data; `ApiCoreModule` adds the envelope. Failures throw `AppException(code, message, status, details)`. A new code goes into API_SPEC.
 - Routes are closed by default: add `@Public()` (`core/auth`) to open one. Document each with `@ApiOperation` and `@ApiEnvelope(Dto)`; DTO fields need `@ApiProperty`.
@@ -110,6 +112,11 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - The refresh token is `<sessionId>.<secret>`; rotation is one conditional UPDATE on the old hash, so two requests with one token cannot both win, and a live session presented with a stale token is revoked (reuse).
 - `SESSION_SECRET` (32+ characters) is required in production; elsewhere an unset one is random per process. TOTP seeds are sealed with a key derived from it, so changing it locks out every TOTP user.
 - Tests that need time to pass fake only `Date` (`jest.useFakeTimers({ now, doNotFake: [...] })`, see `auth.http.spec.ts`); faking timers wholesale hangs supertest.
+
+- Every successful POST/PATCH/PUT/DELETE under `/admin/*` is audited by the interceptor, so a new admin route needs only `@Audited('<module>.<entity>.<verb>', '<Entity>')`; in the service call `audit.capture({ entityType, entityId, before, after })` with DTOs (never raw rows). A failed request leaves no row; a failed audit write is logged and does not fail the request. Never put a password, hash or token into a snapshot: keys that look like credentials are redacted, but pass DTOs anyway.
+- A route that takes a city adds `@CityScoped('params' | 'query' | 'body', 'cityId')` (the value is a city id); a list endpoint limits itself with `CityAccess.visibleCityIds(user)` (`null` = admin, no limit) and keeps state/national rows (`cityId` null). Inject the port with `@Inject(CITY_ACCESS)`.
+- `AuditLog` rejects UPDATE and DELETE in the database (trigger), so tests cannot clean it up: filter by fresh ids, and only TRUNCATE resets it.
+- In tests that boot `IdentityModule` with a stubbed database, also override `UserCityRoleRepository`, `AuditLogRepository` and `CitiesService` (its boot sync reads `config/cities`): see `identity/tests/fakes.ts`.
 
 ### Local setup (Neon)
 - Neon project `growthsignalx` (`dry-credit-69397119`). Dev = default branch, tests = branch `test`. Details and new-machine steps: ADR-0011.
