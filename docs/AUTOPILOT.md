@@ -11,7 +11,7 @@ Nobody is watching: never ask a question and wait. Decide, record, continue, or 
 
 ## 1. Finish open pull requests first (oldest first)
 For each open PR (`gh pr list -R arpansinghchauhan/growthsignalx --state open`):
-1. If it targets a branch whose PR is now merged, retarget it to `main` (`gh pr edit <n> --base main`), rebase onto `main`, resolve conflicts, push.
+1. **Stacked PRs:** before merging a PR, find every open PR whose base is that PR's branch and retarget each to `main` first (`gh pr edit <child> --base main`); otherwise deleting the branch on merge makes GitHub close them. If a PR targets a branch whose PR is already merged, retarget it to `main`, rebase onto `main`, resolve conflicts, push. If a stacked PR was closed by GitHub, reopen it (`gh pr reopen <n>`), retarget it to `main`, rebase and push.
 2. Wait for CI (`gh pr checks <n> --watch`). If CI fails, fix it on the branch (at most 2 attempts).
 3. **Independent review:** start a subagent that has not seen the work. Give it only the PR diff, the Jira issue and the spec section. Ask for `APPROVE` or `BLOCK` with findings (correctness, security, privacy, spec and ADR compliance, tests).
 4. Merge only if CI is green **and** the reviewer says `APPROVE`: `gh pr merge <n> --squash --delete-branch`. Fix `BLOCK` findings first (at most 2 rounds), otherwise stop.

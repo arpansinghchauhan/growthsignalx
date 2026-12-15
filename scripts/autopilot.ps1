@@ -27,16 +27,17 @@ while ($done -lt $MaxTickets) {
     Tee-Object -FilePath $log
 
   $text = Get-Content $log -Raw
-  if ($text -match '(?i)usage limit|rate limit|limit reached') {
+  # Result line first: a finished run may mention "rate limit" in its report (e.g. login work).
+  if ($text -match 'AUTOPILOT: CONTINUE') { $waits = 0; $done++; continue }
+  if ($text -match 'AUTOPILOT: IDLE')     { Write-Host 'Nothing left that autopilot may do.'; break }
+  if ($text -match 'AUTOPILOT: STOP')     { Write-Host "Autopilot stopped itself. See $log"; break }
+  # No result line: treat as a Claude usage limit only if the output says so.
+  if ($text -match "(?i)(usage limit|you've hit your limit|limit reached|limit will reset|resets at)") {
     $waits++
     if ($waits -gt $MaxLimitWaits) { Write-Host 'Usage limit persists. Stopping.'; break }
     Write-Host "Usage limit. Waiting $LimitWaitMinutes minutes ($waits/$MaxLimitWaits)."
     Start-Sleep -Seconds ($LimitWaitMinutes * 60); continue
   }
-  $waits = 0
-  if ($text -match 'AUTOPILOT: CONTINUE') { $done++; continue }
-  if ($text -match 'AUTOPILOT: IDLE')     { Write-Host 'Nothing left that autopilot may do.'; break }
-  if ($text -match 'AUTOPILOT: STOP')     { Write-Host "Autopilot stopped itself. See $log"; break }
   Write-Host "No result line found. Stopping to be safe. See $log"; break
 }
 Write-Host "`nFinished: $done ticket(s) merged. Review them in Jira with: labels = auto-merged"
