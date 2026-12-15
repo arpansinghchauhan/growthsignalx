@@ -24,6 +24,7 @@ export abstract class BaseJob<T extends object> {
   /**
    * Must be safe to run again for the same key: a finished job can be enqueued again, and a failed
    * one is retried from the start. The data is stored in the database: send ids, not documents.
+   * pg-boss fails an attempt after 15 minutes, and a retry may then overlap the slow one.
    */
   abstract handle(data: T): Promise<void>;
 }

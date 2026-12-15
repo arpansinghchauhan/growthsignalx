@@ -82,6 +82,8 @@ export class QueueService implements OnModuleInit, OnApplicationShutdown {
 
   /** Runs the queued jobs of this kind, one at a time. Call it in the worker process only. */
   async consume<T extends object>(job: BaseJob<T>): Promise<void> {
+    // Only the HTTP process has a lazy queue.
+    if (this.options.lazy) throw new Error(`Job ${job.name} must not run in the HTTP process`);
     const client = await this.prepare(job);
     await client.work(job.name, { includeMetadata: true }, async ([received]) => {
       if (received) await this.execute(job, received);
@@ -124,7 +126,7 @@ export class QueueService implements OnModuleInit, OnApplicationShutdown {
       try {
         await job.handle(received.data as T);
       } catch (error) {
-        const { message, stack } = error as Error;
+        const { message, stack } = error instanceof Error ? error : new Error(String(error));
         this.logger.error(
           {
             message: 'job failed',

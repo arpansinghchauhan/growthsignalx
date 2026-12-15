@@ -12,7 +12,7 @@ Last updated: 2026-12-15. Covers **GSX-10** (scaffold), **GSX-57** (follow-ups),
 | Controllers / routes | Done for scope | `GET /api/v1/health`, dev-only file route, both `@Public()`; every other route is refused. OpenAPI at `/api/docs` outside production. |
 | Jobs / schedules | Not in scope | `BaseJob` is ready; no job or schedule exists yet. |
 | Frontend | Skeleton | Placeholder home page, `lang="hi"`, hi/en catalogues. Tokens, fonts, Tailwind, edition middleware are GSX-14. |
-| Unit tests | Passing | 204 api, 3 web |
+| Unit tests | Passing | 206 api, 3 web |
 | Integration tests | Passing | 5 (built api, worker, scheduler, and a job round trip on pg-boss, against the test database) |
 | E2E tests | Passing locally | 1 Playwright (home page); CI does not run it |
 | Lint / typecheck / format | Passing | |

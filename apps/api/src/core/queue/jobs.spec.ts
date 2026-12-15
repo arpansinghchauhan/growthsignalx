@@ -106,8 +106,17 @@ describe('jobs', () => {
     });
   });
 
+  it('refuses to run jobs on the queue of the HTTP process (ADR-0006)', async () => {
+    await expect(queue.consume(job)).rejects.toThrow('HTTP process');
+    expect(client.work).not.toHaveBeenCalled();
+  });
+
   describe('consume', () => {
-    beforeEach(() => queue.consume(job));
+    beforeEach(async () => {
+      // The worker's queue is the eager one.
+      queue = new QueueService(async () => client as unknown as QueueClient);
+      await queue.consume(job);
+    });
 
     it('sets up the queue and asks for the retry counts', () => {
       expect(client.createQueue).toHaveBeenCalled();
@@ -139,6 +148,15 @@ describe('jobs', () => {
       await expect(client.deliver(delivered())).rejects.toThrow();
       const written = JSON.stringify([logs.log.mock.calls, logs.error.mock.calls]);
       expect(written).not.toContain('rbi_press');
+    });
+
+    it('reports a job that fails with something other than an Error', async () => {
+      jest.spyOn(job, 'handle').mockRejectedValue(undefined);
+      await expect(client.deliver(delivered())).rejects.toBeUndefined();
+      expect(logs.error).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'job failed', error: 'undefined' }),
+        expect.any(String),
+      );
     });
 
     it.each([

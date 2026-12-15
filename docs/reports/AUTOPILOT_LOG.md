@@ -51,3 +51,13 @@ One entry per ticket, newest at the bottom (docs/AUTOPILOT.md §3a).
 - **Independent review:** BLOCK (common words and place names misspelled, both `ph`/`f` forms), fixed with tests; round 2 APPROVE; remaining non-blocking spellings moved to GSX-73
 - **Owner to check:** the slug spellings, since published URLs depend on them (try your own titles); whether `lucknow` (not `lakhnau`) style is what you want for place names
 - **Follow-ups created:** GSX-73
+
+### GSX-56 — Job base class, domain events, @Public guard, translations, API docs  (2026-12-15, PR #6, merged)
+- **Built:** `BaseJob` with `QueueService.enqueue`/`consume` (retries, idempotency key, structured job logs); `DomainEvent` base and global emitter; global guard with `@Public()`; `TranslationService` (`hi`/`en`); OpenAPI at `/api/docs` outside production
+- **Spec coverage:** the Feature001 §6 items the issue names (events, queue, i18n, auth placeholders, OpenAPI). §9 has no criterion of its own for them
+- **Decisions I made:** idempotency uses pg-boss's `exclusive` queue policy, so duplicates merge only while a job is waiting, running or retrying; non-public routes answer 401 `UNAUTHENTICATED`; events stay inside one process; `en.json` has only the countdown texts ("{days} days left", "Last day today"); added `@nestjs/event-emitter` 3.1.0 and `@nestjs/swagger` 11.4.8 (12.x needs Nest 12); blocked Swagger UI's install telemetry; `QueueModule` is global and refuses `consume` in the HTTP process
+- **Deviations from the spec or ADRs:** none. `@Roles` and `@CurrentUser` are left to Feature002, as §5 says
+- **Tests:** api 206 unit, web 3, integration 5 (includes a job round trip on real Postgres); CI green
+- **Independent review:** APPROVE with six non-blocking findings. Fixed here: untested `@Public` on the dev file route, a second pg-boss instance if a feature re-registered the queue, non-`Error` job failures. Moved to GSX-74: job timeout and abort signal, `NODE_ENV` default, "1 days left"
+- **Owner to check:** the English countdown wording; that the production server sets `NODE_ENV=production` (otherwise `/api/docs` is served)
+- **Follow-ups created:** GSX-74

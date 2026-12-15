@@ -84,7 +84,7 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 ### Patterns
 - Handlers return plain data; `ApiCoreModule` adds the envelope. Failures throw `AppException(code, message, status, details)`. A new code goes into API_SPEC.
 - Routes are closed by default: add `@Public()` (`core/auth`) to open one. Document each with `@ApiOperation` and `@ApiEnvelope(Dto)`; DTO fields need `@ApiProperty`.
-- Jobs: `QueueService.enqueue(job, data)` from any process, `QueueService.consume(job)` in a worker module's `onApplicationBootstrap`. Data holds ids, never documents or personal data, and error messages from `handle` are logged and stored, so keep personal data out of them.
+- Jobs: `QueueService.enqueue(job, data)` from any process, `QueueService.consume(job)` in a worker module's `onApplicationBootstrap`. Inject `QueueService`; never register `QueueModule` again (it is global). An attempt over 15 minutes is failed and retried while it may still be running (GSX follow-up before long jobs). Data holds ids, never documents or personal data, and error messages from `handle` are logged and stored, so keep personal data out of them.
 - Events are published with `EventEmitter2.emit(event.name, event)` and do not cross processes: an API event never reaches a worker listener. Use a job for that.
 - Server-side texts come from `TranslationService.t(key, { lang, params })`; add the key to `core/i18n/hi.json` and `en.json`.
 - HTTP tests call `configureApp(app)` so prefix, request context and access log match `main.ts`.
