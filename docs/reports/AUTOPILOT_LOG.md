@@ -164,12 +164,12 @@ One entry per ticket, newest at the bottom (docs/AUTOPILOT.md §3a).
 - **Owner to check:** the PIB feed selection and the MSME scheme matching against live pages once `pnpm reach` runs; hand-written fixtures
 - **Follow-ups created:** none
 
-### GSX-22 — Manual sources and `pnpm reach` reachability report  (2026-12-16, PR #PR, PENDING)
+### GSX-22 — Manual sources and `pnpm reach` reachability report  (2026-12-16, PR #17, merged)
 - **Built:** `ReachabilityProbe` and `renderReachability` (`modules/collection/reach/`), the CLI `src/scripts/reach.ts`, `pnpm reach` (root and `apps/api`); the manual sources were already in `config/cities/kanpur/sources.yaml` (GSX-18) and are now listed in a second table of the report
 - **Spec coverage:** Feature003 §7 and the `pnpm reach` criterion in §11 met in code; the generated `docs/REACHABILITY.md` still needs a run from the India server ([status](../features/Feature003_IMPLEMENTATION_STATUS.md))
 - **Decisions I made:** the probe uses the transport, robots parser and block detection directly instead of `PoliteHttpClient`, so one row can show status, TLS, captcha and robots separately (the client throws on the first problem); extra URLs (RBI second feed) get their own row under the same key; the script requires `BRAND_NAME` and `BOT_CONTACT_URL` even in development, so a placeholder identity is never sent to a government site; response time excludes the 3 s wait between requests; the script is not run in CI
 - **Deviations from the spec or ADRs:** none
 - **Tests:** 14 new; api collection suite 147 passing; typecheck, lint, prettier clean
-- **Independent review:** pending
+- **Independent review:** APPROVE; non-blocking notes: a 3xx without Location shows as Reachable, a redirect to a non-http scheme gets a vague note, running off the India server overwrites the report with failures, the probe duplicates the client's robots/redirect logic (documented)
 - **Owner to check:** run `pnpm reach` on the India server (GSX-49) and commit `docs/REACHABILITY.md`; compare the result with the hand-written fixtures of GSX-20 and GSX-21
 - **Follow-ups created:** none
