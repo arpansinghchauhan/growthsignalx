@@ -5,6 +5,7 @@ import { I18nModule } from './core/i18n/i18n.module';
 import { QueueModule } from './core/queue/queue.module';
 import { StorageModule } from './core/storage/storage.module';
 import { FetchingModule } from './modules/collection/fetching.module';
+import { ProcessingModule } from './modules/processing/processing.module';
 
 /** Job consumer. Features register their handlers here. */
 @Module({
@@ -15,6 +16,7 @@ import { FetchingModule } from './modules/collection/fetching.module';
     QueueModule.register(),
     StorageModule,
     FetchingModule,
+    ProcessingModule,
   ],
 })
 export class WorkerModule {}

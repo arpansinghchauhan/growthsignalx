@@ -210,6 +210,7 @@ model Source {
   deletedAt           DateTime?      @db.Timestamptz(3)
   fetchRuns           FetchRun[]
   documents           Document[]
+  intakeItems         IntakeItem[]
 
   @@index([cityId])
 }
@@ -245,24 +246,83 @@ model FetchRun {
 /// An archived original (Feature003 §3, ADR-0004). Immutable: Feature004 sets pageCount,
 /// pageImageKeys and containsPersonalData once, through one repository method.
 model Document {
-  id                   String    @id @default(uuid()) @db.Uuid
-  sourceId             String    @db.Uuid
-  source               Source    @relation(fields: [sourceId], references: [id])
+  id                   String      @id @default(uuid()) @db.Uuid
+  sourceId             String      @db.Uuid
+  source               Source      @relation(fields: [sourceId], references: [id])
   originUrl            String
-  fetchedAt            DateTime  @db.Timestamptz(3)
+  fetchedAt            DateTime    @db.Timestamptz(3)
   sha256               String
   mimeType             String
   storageKey           String
   sizeBytes            Int
   titleRaw             String?
-  listedDate           DateTime? @db.Date
+  listedDate           DateTime?   @db.Date
   listingExtra         Json?
   pageCount            Int?
   pageImageKeys        String[]
-  containsPersonalData Boolean   @default(false)
-  createdAt            DateTime  @default(now()) @db.Timestamptz(3)
+  containsPersonalData Boolean     @default(false)
+  createdAt            DateTime    @default(now()) @db.Timestamptz(3)
+  intakeItem           IntakeItem?
 
   @@unique([originUrl, sha256])
   @@index([sourceId, fetchedAt])
   @@index([sha256])
+}
+
+enum IntakeRoute {
+  scraper
+  feed
+  manual_link
+  photo_upload
+  press_note
+  tip
+}
+
+enum IntakeStatus {
+  new
+  in_processing
+  triaged_out
+  linked
+  failed
+}
+
+enum LocalRelevance {
+  city
+  city_area
+  up_state
+  national
+  none
+}
+
+/// One thing that came in to be turned into a draft record (Feature004 §3). The pipeline steps
+/// move `status` forward; `recordId` is set by the last step. `recordId` has no relation yet:
+/// Record arrives with the extract story.
+model IntakeItem {
+  id             String          @id @default(uuid()) @db.Uuid
+  route          IntakeRoute
+  sourceId       String?         @db.Uuid
+  source         Source?         @relation(fields: [sourceId], references: [id])
+  documentId     String?         @unique @db.Uuid
+  document       Document?       @relation(fields: [documentId], references: [id])
+  submittedBy    String?         @db.Uuid
+  /// Text of an HTML page or a pasted note. Never filled from a PDF (ADR-0005).
+  rawText        String?
+  screenshotKey  String?
+  status         IntakeStatus    @default(new)
+  triageLabel    String?
+  triageReason   String?
+  localRelevance LocalRelevance?
+  recordId       String?         @db.Uuid
+  promptVersion  String?
+  model          String?
+  tokensIn       Int?
+  tokensOut      Int?
+  error          String?
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @db.Timestamptz(3)
+  createdBy      String?
+  updatedBy      String?
+
+  @@index([status, createdAt])
+  @@index([sourceId])
 }

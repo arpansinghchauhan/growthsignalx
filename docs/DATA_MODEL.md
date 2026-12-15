@@ -154,15 +154,32 @@ An archived original. Immutable: nothing changes a row except Feature004, once, 
 | titleRaw | string? | the title as the listing showed it |
 | listedDate | date? | the date the listing showed |
 | listingExtra | json? | e.g. `{ "visibleUpto": "2026-12-31" }` |
-| pageCount, pageImageKeys | int?, string[] | filled in Feature004 |
+| pageCount, pageImageKeys | int?, string[] | filled by the render step (GSX-23): `pageCount` is the pages in the file, `pageImageKeys` the rendered pages (at most `RENDER_MAX_PAGES`); an image's key is its own `storageKey` |
 | containsPersonalData | boolean | default false; set in Feature004 |
 | createdAt | datetime | |
+
+### IntakeItem (Feature004, GSX-23)
+Every thing that enters the pipeline, one per archived document (unique `documentId`). Mutable, no soft delete: a triaged-out or failed item stays listed so an editor can rescue it. Indexes on (`status`, `createdAt`) and `sourceId`. The pipeline steps of later stories fill the triage, token and record fields.
+
+| Field | Type | Notes |
+|---|---|---|
+| id | uuid | |
+| route | enum `scraper` `feed` `manual_link` `photo_upload` `press_note` `tip` | `feed` for RSS sources, `scraper` for other collected ones |
+| sourceId, documentId | uuid? → Source, Document | |
+| submittedBy | uuid? | the user of a manual route |
+| rawText | text? | main text of an HTML page or a note. **Never filled from a PDF** (ADR-0005) |
+| screenshotKey | string? | the page screenshot of an HTML document |
+| status | enum `new` `in_processing` `triaged_out` `linked` `failed` | the render step moves `new` → `in_processing`, or → `failed` with `error` |
+| triageLabel, triageReason, localRelevance | | filled by triage (GSX-24) |
+| recordId | uuid? | no relation yet: Record arrives with the extract story |
+| promptVersion, model, tokensIn, tokensOut | | filled by the AI steps |
+| error | text? | cut to 500 characters |
+| createdAt, updatedAt, createdBy, updatedBy | | |
 
 ## Planned
 
 | Model | Feature | Purpose | Mutability |
 |---|---|---|---|
-| IntakeItem | 004 | Every item entering the pipeline (scraper, manual link, upload, press note, tip, feed) | mutable |
 | Record | 004 | One actionable update: content, opportunity fields, lifecycle, availability, score | mutable, soft delete |
 | RecordFieldEvidence | 004 | Value + document + page + quote for each extracted field; verification state | mutable |
 | RecordSource | 004 | Record ↔ Source/Document links with tier and role | mutable |

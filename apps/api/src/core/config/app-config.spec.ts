@@ -222,9 +222,9 @@ describe('loadConfig auth', () => {
     expect(() => loadConfig({ ...base, ADMIN_BOOTSTRAP_EMAIL: 'a@b.org' }, '/repo')).toThrow(
       'ADMIN_BOOTSTRAP',
     );
-    expect(() => loadConfig({ ...base, ADMIN_BOOTSTRAP_PASSWORD: 'x'.repeat(12) }, '/repo')).toThrow(
-      expect.objectContaining({ message: expect.not.stringContaining('xxxx') }),
-    );
+    expect(() =>
+      loadConfig({ ...base, ADMIN_BOOTSTRAP_PASSWORD: 'x'.repeat(12) }, '/repo'),
+    ).toThrow(expect.objectContaining({ message: expect.not.stringContaining('xxxx') }));
   });
 
   it('makes a different throwaway secret per load in development and tests', () => {
@@ -232,5 +232,27 @@ describe('loadConfig auth', () => {
     const b = loadConfig(base, '/repo').auth.sessionSecret;
     expect(a).toHaveLength(64);
     expect(a).not.toBe(b);
+  });
+});
+
+describe('loadConfig processing (ADR-0005)', () => {
+  it('renders at 170 DPI and 30 pages unless told otherwise', () => {
+    expect(loadConfig(base, '/repo').processing).toEqual({ renderDpi: 170, renderMaxPages: 30 });
+  });
+
+  it('reads RENDER_DPI and RENDER_MAX_PAGES', () => {
+    expect(
+      loadConfig({ ...base, RENDER_DPI: '200', RENDER_MAX_PAGES: '12' }, '/repo').processing,
+    ).toEqual({ renderDpi: 200, renderMaxPages: 12 });
+  });
+
+  it.each([['149'], ['201'], ['abc'], ['170.5']])('refuses RENDER_DPI %s', (value) => {
+    expect(() => loadConfig({ ...base, RENDER_DPI: value }, '/repo')).toThrow('RENDER_DPI');
+  });
+
+  it('refuses a page limit below 1', () => {
+    expect(() => loadConfig({ ...base, RENDER_MAX_PAGES: '0' }, '/repo')).toThrow(
+      'RENDER_MAX_PAGES',
+    );
   });
 });
