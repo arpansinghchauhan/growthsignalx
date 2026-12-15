@@ -48,10 +48,10 @@ export class CityScopeGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const target = this.reflector.get<CityScopeTarget | undefined>(
-      CITY_SCOPE,
+    const target = this.reflector.getAllAndOverride<CityScopeTarget | undefined>(CITY_SCOPE, [
       context.getHandler(),
-    );
+      context.getClass(),
+    ]);
     if (!target) return true;
     const request = context.switchToHttp().getRequest<AuthedRequest>();
     const user = request.user;

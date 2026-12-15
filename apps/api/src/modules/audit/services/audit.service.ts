@@ -20,7 +20,7 @@ export interface AuditRecord {
 
 const REDACTED = '[redacted]';
 /** Keys that can hold a credential. A before/after snapshot never stores their values. */
-const SECRET_KEY = /pass(word)?|secret|token|hash|totp/i;
+const SECRET_KEY = /secret|token|hash|^(current|new)?password$/i;
 const MAX_DEPTH = 8;
 
 /** A JSON-safe copy of a snapshot with credential-like values replaced. */

@@ -7,7 +7,7 @@ import { AUDIT_META, AuditMeta } from '../decorators/audit.decorator';
 import { AuditService } from '../services/audit.service';
 
 const MUTATIONS = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
-/** `/api/v1/admin/...`: the version prefix is whatever `configureApp` sets. */
+/** A declared route `/api/v1/admin/...`: the version prefix is whatever `configureApp` sets. */
 const ADMIN_PATH = /^\/api\/v\d+\/admin(?:\/|$)/;
 
 /**
@@ -27,8 +27,10 @@ export class AuditInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     if (context.getType() !== 'http') return next.handle();
     const request = context.switchToHttp().getRequest<AuthedRequest>();
-    const path = request.originalUrl.split('?')[0];
-    if (!MUTATIONS.has(request.method) || !ADMIN_PATH.test(path)) return next.handle();
+    // The declared route, not the URL: Express matches routes case-insensitively, so `/API/V1/Admin/...`
+    // reaches an admin handler too. The pattern is spelled as in the controller.
+    const route = typeof request.route?.path === 'string' ? request.route.path : '';
+    if (!MUTATIONS.has(request.method) || !ADMIN_PATH.test(route)) return next.handle();
 
     return next.handle().pipe(
       mergeMap(async (value: unknown) => {

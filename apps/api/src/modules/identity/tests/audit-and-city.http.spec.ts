@@ -231,6 +231,15 @@ describe('audit log and city-scoped access', () => {
       expect(audit.rows).toHaveLength(0);
     });
 
+    it.each(['/api/v1/ADMIN/probe/run', '/api/V1/Admin/probe/run'])(
+      'records a mutation sent to the differently-cased URL %s',
+      async (url) => {
+        const auth = await tokenFor('admin');
+        await request(app.getHttpServer()).post(url).set('Authorization', auth).expect(201);
+        expect(audit.rows).toHaveLength(1);
+      },
+    );
+
     it('still records an admin mutation that names no action, under a derived one', async () => {
       const auth = await tokenFor('admin');
       await api('post', 'admin/probe/run').set('Authorization', auth).expect(201);

@@ -19,6 +19,13 @@ describe('sanitizeSnapshot', () => {
     });
   });
 
+  it('keeps harmless fields that merely contain a credential word', () => {
+    expect(sanitizeSnapshot({ totpEnabled: true, mustChangePassword: false })).toEqual({
+      totpEnabled: true,
+      mustChangePassword: false,
+    });
+  });
+
   it('makes dates, undefined and null JSON-safe', () => {
     expect(sanitizeSnapshot(new Date('2026-12-20T00:00:00Z'))).toBe('2026-12-20T00:00:00.000Z');
     expect(sanitizeSnapshot(undefined)).toBeNull();

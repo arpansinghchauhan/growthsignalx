@@ -57,14 +57,16 @@ describe('CityAccessService', () => {
 });
 
 describe('CityScopeGuard', () => {
-  const reflector = { get: jest.fn() } as unknown as Reflector;
+  const reflector = { getAllAndOverride: jest.fn() } as unknown as Reflector;
   const handler = () => undefined;
   const contextFor = (request: object) =>
     ({
       getHandler: () => handler,
+      getClass: () => class {},
       switchToHttp: () => ({ getRequest: () => request }),
     }) as unknown as ExecutionContext;
-  const scope = (value: unknown) => (reflector.get as jest.Mock).mockReturnValue(value);
+  const scope = (value: unknown) =>
+    (reflector.getAllAndOverride as jest.Mock).mockReturnValue(value);
   const access = { assertAllowed: jest.fn(), visibleCityIds: jest.fn() };
 
   beforeEach(() => jest.clearAllMocks());
