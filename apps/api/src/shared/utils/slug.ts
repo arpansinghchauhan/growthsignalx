@@ -4,13 +4,7 @@
  * changes the slug of titles that have not been saved yet. Store slugs; never recompute them.
  */
 import { toNfc } from './hindi';
-
-/** Words whose usual spelling the rules below do not produce. */
-const SPELLINGS: Record<string, string> = {
-  योजना: 'yojana',
-  में: 'mein',
-  जनवरी: 'janvari',
-};
+import { COMPOUND_ENDINGS, SPELLINGS } from './spellings';
 
 const VOWELS: Record<string, string> = {
   अ: 'a',
@@ -66,12 +60,15 @@ const CONSONANTS: Record<string, string> = {
   ध: 'dh',
   न: 'n',
   प: 'p',
-  फ: 'ph',
+  फ: 'f',
   ब: 'b',
   भ: 'bh',
   म: 'm',
   य: 'y',
   र: 'r',
+  ऱ: 'r',
+  ऩ: 'n',
+  ऴ: 'l',
   ल: 'l',
   ळ: 'l',
   व: 'v',
@@ -148,7 +145,11 @@ function dropSilentVowels(word: Syllable[]): void {
   if (last && word.length > 1 && isBare(last)) {
     // After a joined consonant, y, r and v keep their vowel: "mitra", "rajya".
     const joined = word.at(-2)!.vowel === '';
-    if (!(joined && ['y', 'r', 'v'].includes(last.consonant))) last.vowel = '';
+    // So does the "iya" ending: "rashtriya".
+    const keeps =
+      (joined && ['y', 'r', 'v'].includes(last.consonant)) ||
+      (last.consonant === 'y' && word.at(-2)!.vowel === 'i');
+    if (!keeps) last.vowel = '';
   }
   // Inside a word: between a vowel and a consonant that carries a written vowel or a nasal.
   for (let i = word.length - 2; i > 0; i--) {
@@ -165,16 +166,32 @@ function dropSilentVowels(word: Syllable[]): void {
   }
 }
 
+/** The key a word is looked up under in `SPELLINGS`: no nukta, anusvara for chandrabindu. */
+function spellingKey(word: string): string {
+  return word.replace(/़/g, '').replace(/ँ/g, 'ं');
+}
+
+/** Shorter heads are not words: "रिकार्ड" (record) is not "रि" + "कार्ड". */
+const MIN_HEAD = 2;
+
 function transliterate(word: string): string {
-  const spelled = SPELLINGS[word];
+  const spelled = SPELLINGS[spellingKey(word)];
   if (spelled) return spelled;
+
+  const ending = COMPOUND_ENDINGS.find((candidate) => word.endsWith(candidate));
+  if (ending) {
+    const head = word.slice(0, -ending.length);
+    if (syllables(head).length >= MIN_HEAD && !head.endsWith(VIRAMA)) {
+      return transliterate(head) + transliterate(ending);
+    }
+  }
 
   const parts = syllables(word);
   dropSilentVowels(parts);
   return parts
     .map((part, i) => {
-      const labial = /^[pbmf]/.test(parts[i + 1]?.consonant ?? '');
-      const nasal = part.nasal ? (labial ? 'm' : 'n') : '';
+      const next = parts[i + 1]?.consonant ?? '';
+      const nasal = part.nasal ? (/^[pbmf]/.test(next) ? 'm' : 'n') : '';
       return part.consonant + part.vowel + nasal + (part.visarga ? 'h' : '');
     })
     .join('');
@@ -190,7 +207,10 @@ export function slugify(title: string, maxLength = 80): string {
   const text = toNfc(title)
     .replace(/[‌‍]/g, '')
     .replace(/[०-९]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
-    .replace(/(?<=\d),(?=\d)/g, '')
+    // Only digit grouping ("1,20,000"); "12,13" stays two numbers.
+    .replace(/(?<=\d),(?=(?:\d\d,)*\d{3}(?!\d))/g, '')
+    // Ordinals stay with their number: "10वीं" is "10vi".
+    .replace(/(\d)व([ीेा])ं?/g, (_, digit, vowel) => `${digit}v${MATRAS[vowel]}`)
     .replace(/[^ऀ-ॿ]+/g, (other) => other.normalize('NFKD').replace(/\p{M}/gu, ''))
     .toLowerCase();
   // The letter ranges leave out the danda (।, ॥) and the abbreviation sign (॰).

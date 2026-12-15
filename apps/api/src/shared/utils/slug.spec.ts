@@ -26,10 +26,41 @@ describe('slugify', () => {
     ['संपत्ति कर', 'sampatti-kar'],
     ['न', 'na'],
     ['दुःख', 'duhkh'],
-    ['गाँव', 'ganv'],
-    ['ऑनलाइन', 'onlain'],
   ])('writes %s the way it is said: %s', (word, slug) => {
     expect(slugify(word)).toBe(slug);
+  });
+
+  it.each([
+    // Place names and compounds, where the spelling rules alone fail.
+    ['लखनऊ', 'lucknow'],
+    ['वाराणसी', 'varanasi'],
+    ['रायबरेली', 'raebareli'],
+    ['विधानसभा लोकसभा ग्रामसभा', 'vidhansabha-loksabha-gramsabha'],
+    ['अम्बेडकर आंबेडकर', 'ambedkar-ambedkar'],
+    ['अनवरगंज', 'anwarganj'],
+    ['जनपद जनगणना जलकर जलभराव', 'janpad-janganana-jalkar-jalbharav'],
+    ['अल्पसंख्यक', 'alpsankhyak'],
+    ['महायोजना', 'mahayojana'],
+    ['योजनाओं योजनाएँ', 'yojanaon-yojanayen'],
+    ['गाँव गांव', 'gaon-gaon'],
+    ['सिंह सिंहपुर संहिता', 'singh-singhpur-sanhita'],
+    // Frequent endings.
+    ['महिलाओं के लिए चाहिए', 'mahilaon-ke-liye-chahiye'],
+    ['राष्ट्रीय भारतीय केंद्रीय आवासीय', 'rashtriya-bhartiya-kendriya-avasiya'],
+    // English words written in Hindi.
+    ['राशन कार्ड ऑनलाइन आवेदन', 'ration-card-online-avedan'],
+    ['राशनकार्ड कार्डधारक', 'rationcard-carddharak'],
+    ['लैपटॉप टैबलेट कैंप हेल्पलाइन', 'laptop-tablet-camp-helpline'],
+    ['स्मार्ट सिटी पेंशन ऑफ़िस ई-केवाईसी क्रेडिट', 'smart-city-pension-office-e-kyc-credit'],
+    // फ is often written without its dot.
+    ['सफाई सफ़ाई', 'safai-safai'],
+    ['फार्म फ्लाईओवर फर्रुखाबाद फतेहपुर', 'farm-flyover-farrukhabad-fatehpur'],
+    ['फल फूल फिर फरवरी', 'phal-phul-phir-farvari'],
+    // Numbers.
+    ['वार्ड 12,13 में 1,20,000', 'ward-12-13-mein-120000'],
+    ['10वीं 12वीं पास', '10vi-12vi-pas'],
+  ])('spells %s as %s', (title, slug) => {
+    expect(slugify(title)).toBe(slug);
   });
 
   it('gives the same slug for both spellings of a dotted letter, with or without joiners', () => {
