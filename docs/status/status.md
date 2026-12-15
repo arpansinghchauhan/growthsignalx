@@ -12,6 +12,7 @@ Last updated: 2026-12-15
 | 2026-12-15 | Feature001 (GSX-12) | LocaleFormatter (rupees, Hindi dates, days left), Hindi slugs, IST dates | Shipped |
 | 2026-12-15 | Feature001 (GSX-56) | Job base class, domain events, closed-by-default routes, translations, API docs | Shipped |
 | 2026-12-15 | Feature001 (GSX-13) | Cities and editions: config sync on boot, public cities list, edition resolve by host, X-Edition check | Shipped |
+| 2026-12-15 | Feature001 (GSX-14) | Web shell: host → edition proxy, ADMIN_HOST, EDITION_LOCK, design tokens, self-hosted fonts, no-raw-colour lint. Feature001 complete | Shipped |
 
 ## Quality
 | Check | Status |
@@ -19,13 +20,13 @@ Last updated: 2026-12-15
 | Lint | passing |
 | Typecheck | passing |
 | Format | passing |
-| Unit tests | 278 (api 275, web 3) |
+| Unit tests | 310 (api 276, web 34) |
 | Integration tests | 6 |
 | E2E tests | 1 (web; not in CI) |
 | CI | passing (GitHub Actions) |
 
 ## Open blockers
-- None for Feature001.
+- None.
 
 ## 2026-12-15 — Rename and multi-city
 - Interim name सीधी सूचना (superseded the same day, see below).

@@ -1,6 +1,6 @@
 # Feature001 — Project Foundation
 
-- **Status:** In progress (GSX-10, GSX-57, GSX-11, GSX-58, GSX-12, GSX-56 and GSX-13 done; GSX-14 left; see Feature001_IMPLEMENTATION_STATUS.md)
+- **Status:** Complete (GSX-10, GSX-57, GSX-11, GSX-58, GSX-12, GSX-56, GSX-13, GSX-59 and GSX-14 done; see Feature001_IMPLEMENTATION_STATUS.md)
 - **Last Updated:** 2026-12-15
 - **Depends on:** nothing
 - **Read first:** this file is the source of the tech stack, commands and repository structure for every later feature (see `docs/Implement.md` Step 1).
@@ -191,7 +191,7 @@ GrowthSignalX/
 │   │           └── monitoring/   # Feature007
 │   │       test/                 # e2e (Supertest)
 │   └── web/
-│       ├── middleware.ts         # resolves the edition from the host (ADR-0010)
+│       ├── proxy.ts              # (Next 16 name for middleware.ts) resolves the edition from the host (ADR-0010)
 │       ├── themes/               # jaankar (Feature006), signal (Feature008)
 │       ├── app/(public)/[city]/  # Feature006/008 (city-scoped pages; components switch by edition)
 │       ├── app/(public)/settings/ # Feature006 (cities, language, audiences)
@@ -247,7 +247,7 @@ Feature001 is the platform skeleton, with no business modules.
    - **editions module:** the `Edition` model, synced on boot from `config/editions/*.yaml`.
      - Fields: slug (unique), name, nameLatin, domains string[], defaultLanguage, languages string[], theme, tagline, footerLine, parentLine, voice, contentTypeWeights json, bannedWords string[], status (`live`/`planned`), plus audit fields.
      - `GET /api/v1/public/editions/resolve?host=` (public) returns the edition for a host; unknown hosts get `DEFAULT_EDITION`.
-     - `apps/web` middleware resolves the edition once per request and sends `X-Edition` to the API.
+     - `apps/web` `proxy.ts` (the Next 16 name for middleware) resolves the edition once per request and sends `X-Edition` to the API.
      - Requests on `ADMIN_HOST` serve only `/admin` (and its API calls); `/admin` on a public domain returns 404.
      - With `EDITION_LOCK` set, the app serves only that edition and returns 404 for any other host except `ADMIN_HOST`.
      - Public API endpoints reject requests without a valid `X-Edition` (`EDITION_REQUIRED`, 400).
@@ -268,7 +268,7 @@ Feature001 is the platform skeleton, with no business modules.
    ANTHROPIC_API_KEY, MODEL_TRIAGE, MODEL_EXTRACT,
    SESSION_SECRET, ADMIN_BOOTSTRAP_EMAIL, ADMIN_BOOTSTRAP_PASSWORD,
    ALERT_EMAIL_TO, SMTP_URL, ALERT_TELEGRAM_TOKEN, ALERT_TELEGRAM_CHAT_ID,
-   ELECTION_SILENCE=false, TZ_DISPLAY=Asia/Kolkata, DEFAULT_CITY=kanpur, DEFAULT_EDITION= (empty: the edition file with `isDefault: true`), EDITION_OVERRIDE= (dev only), EDITION_LOCK= (optional, locks a deployment to one edition), ADMIN_HOST=ops.xfoundry.co.in
+   ELECTION_SILENCE=false, TZ_DISPLAY=Asia/Kolkata, DEFAULT_CITY=kanpur, DEFAULT_EDITION= (empty: the edition file with `isDefault: true`), EDITION_OVERRIDE= (dev only), EDITION_LOCK= (optional, locks a deployment to one edition), ADMIN_HOST=ops.xfoundry.co.in, API_BASE_URL=http://localhost:3001 (web app only: where it asks the API for the edition)
    ```
 
 ## 7. Endpoints
@@ -292,9 +292,9 @@ None.
 - [x] The app refuses to boot when a required environment variable is missing, and names the variable.
 - [x] `LocaleFormatter` formats `120000` as `₹1,20,000`, `2027-01-15` as `15 जनवरी 2027`, and gives `6 दिन बाकी` and `आज आखिरी दिन` correctly (unit tests).
 - [x] The slug transliteration produces stable ASCII slugs for Hindi titles (unit tests with 5 examples).
-- [ ] The web home page renders with `lang="hi"`, the token colours and the self-hosted fonts; there are no raw hex colours outside `tokens.css` (enforced by a lint rule or test).
+- [x] The web home page renders with `lang="hi"`, the token colours and the self-hosted fonts; there are no raw hex colours outside `tokens.css` (enforced by a lint rule or test).
 - [x] CI is green on the first push: lint, typecheck, format-check, tests and build.
-- [ ] `/admin` on `jaankarbano.com` and `growthsignalx.com` returns 404 and works on `ADMIN_HOST`; with `EDITION_LOCK=growthsignalx`, `jaankarbano.com` is refused (tests).
+- [x] `/admin` on `jaankarbano.com` and `growthsignalx.com` returns 404 and works on `ADMIN_HOST`; with `EDITION_LOCK=growthsignalx`, `jaankarbano.com` is refused (tests).
 - [x] Both edition files sync into Edition rows; `jaankarbano.com` resolves to jaankar-bano and `growthsignalx.com` to growthsignalx; an unknown host gets the default.
 - [x] `config/cities/kanpur/city.yaml` syncs into one live City row; adding a second folder adds a second city with no code change (test with a fixture city).
 - [x] The pinned versions table (section 3) is filled.

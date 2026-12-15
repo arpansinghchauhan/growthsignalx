@@ -1,0 +1,49 @@
+/*
+ * Design tokens (Feature006 §5.2-5.4). The ONLY file that holds raw colour values:
+ * everything else uses var(--token) or the Tailwind names that point at these variables
+ * (enforced by the no-restricted-syntax rule in eslint.config.mjs and tests/no-raw-colours.test.ts).
+ */
+:root {
+  --ink: #14212b;
+  --ink-2: #4a5a66;
+  --paper: #faf7f1;
+  --surface: #ffffff;
+  --line: #e6e0d5;
+  --primary: #0e5c57;
+  --primary-ink: #ffffff;
+  --primary-soft: #e3f0ee;
+  --accent: #e9a21b;
+  --accent-soft: #fcefd3;
+  --open: #1e7a46;
+  --open-bg: #e4f4ea;
+  --closing: #9a4a00;
+  --closing-bg: #fdebd3;
+  --closed: #5f6b73;
+  --closed-bg: #eceeef;
+  --alert: #b3261e;
+  --alert-bg: #fce8e6;
+  --focus: #1a73e8;
+
+  --shadow-card: 0 1px 2px rgb(20 33 43 / 6%);
+
+  --radius-card: 16px;
+  --radius-ctl: 12px;
+  --radius-chip: 999px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-14: 56px;
+  --space-18: 72px;
+
+  --max-width: 1200px;
+  --reading-width: 720px;
+
+  --font-head: 'Mukta', system-ui, sans-serif;
+  --font-body: 'Noto Sans Devanagari', system-ui, sans-serif;
+}

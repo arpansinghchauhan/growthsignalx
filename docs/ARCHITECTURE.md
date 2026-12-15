@@ -81,6 +81,8 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - Money, Hindi dates and days left: `apps/api/src/core/i18n/locale-formatter.ts` (words in `hi.json` beside it). Hindi slugs: `apps/api/src/shared/utils/slug.ts`. IST calendar dates: `shared/utils/dates.ts`. Do not reimplement these.
 - HTTP tests on a real module graph with only the clients stubbed: `apps/api/src/modules/health/tests/health.spec.ts`.
 - Tests that boot the built processes against the test database: `apps/api/test/entrypoints.int-spec.ts`.
+- Host → edition, `ADMIN_HOST`, `EDITION_LOCK`: `apps/web/proxy.ts` (thin) over `lib/edition-routing.ts` (pure rules), `lib/edition-resolver.ts` (API lookup with a 60 s cache) and `lib/config.ts` (the web app's only environment reader). Tests: `tests/edition-routing.test.ts`, `tests/proxy.test.ts`.
+- Design tokens: `apps/web/styles/tokens.css` (the only file with raw colours), `tailwind.config.ts` maps Tailwind names to the variables, `styles/fonts.css` declares the self-hosted fonts in `public/fonts/`.
 
 ### Patterns
 - Handlers return plain data; `ApiCoreModule` adds the envelope. Failures throw `AppException(code, message, status, details)`. A new code goes into API_SPEC.
@@ -92,6 +94,8 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - Log with Nest's `Logger`; `JsonLogger` adds requestId, traceId, userId and jobName. Pass an object to add fields. Jobs wrap their work in `RequestContextService.run({ jobName }, …)`.
 - A file under `config/` is read with `readYamlConfig(path, Dto)` (unknown keys fail), all files before any write. Sync writes only what differs (`shared/utils/config-sync.ts`), so restarts change nothing.
 - Any route under `/public/` needs `X-Edition` automatically (`EditionGuard`, registered by `EditionsModule`); `@SkipEdition()` is for routes used before the edition is known. City rows come from `CitiesService`.
+- Web styling: use Tailwind classes (`bg-surface`, `text-ink-2`, `rounded-card`, `font-head`) or `var(--token)`. A raw hex or `rgb()` anywhere else fails `pnpm lint` (TS/TSX) and `tests/no-raw-colours.test.ts` (CSS too). New colours are added to `tokens.css` and `tailwind.config.ts`.
+- The web app never trusts a browser `X-Edition`: `proxy.ts` deletes it and sets its own from the `Host` header. Read `process.env` only in `apps/web/lib/config.ts` (lint rule).
 - A repository extends `BaseRepository` with its Prisma delegate; extra finders must keep `deletedAt: null`.
 - Core modules build their service in a `useFactory` from `APP_CONFIG`; the service itself is a plain class that takes its dependency in the constructor, so unit tests pass a fake.
 - Anything that writes to a test database takes its URL from `assertSafeTestDatabase`.
@@ -114,8 +118,9 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - `process.loadEnvFile` does not reach Jest's `process.env`; `readEnv` parses `.env` itself.
 - `pnpm test -- --coverage` goes through `scripts/test.mjs`, which drops the literal `--`.
 - pnpm holds back releases younger than 3 days (`minimumReleaseAge`). Pin an older release; do not add exclusions.
-- Next 16 writes agent instruction files during `next dev`; turned off in `apps/web/next.config.ts`. Next 16 also renames `middleware.ts` to `proxy.ts` (matters for GSX-14).
-- The web app does not read the root `.env` yet.
+- Next 16 writes agent instruction files during `next dev`; turned off in `apps/web/next.config.ts`. Next 16 calls the `middleware.ts` convention `proxy.ts` (`export function proxy`).
+- The web app does not read the root `.env`: set `EDITION_OVERRIDE`, `EDITION_LOCK`, `ADMIN_HOST` and `API_BASE_URL` in the shell or `apps/web/.env.local`. `EDITION_OVERRIDE` is ignored when `NODE_ENV=production` (so `next start` cannot use it; use `next dev`).
+- Fonts come from `@fontsource` files copied into `apps/web/public/fonts` (SIL OFL, licences beside them); the packages are not dependencies. To change a weight, copy the woff2 and edit `styles/fonts.css`.
 - Many UP government PDFs use the legacy DevLys010 Hindi font; embedded text is garbage. Always read via page images (ADR-0005).
 - UPSSSC/UPPSC notices disappear after their "visible upto" date; their fetch must run daily.
 - Some official sites fail TLS (pensions, KESCO on 14 Dec 2026); treat them as unavailable, never disable verification (ADR-0004).

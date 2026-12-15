@@ -1,7 +1,7 @@
 # Roadmap
 
 ## v1 — Jaankar Bano, Kanpur launch, multi-city ready (target: mid-January 2027, civic-only)
-- [ ] Feature001 — Project foundation
+- [x] Feature001 — Project foundation
 - [ ] Feature002 — Identity, access and audit
 - [ ] Feature003 — Source registry and collection
 - [ ] Feature004 — Document processing and AI extraction
