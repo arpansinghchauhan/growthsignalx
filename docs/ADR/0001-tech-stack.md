@@ -1,6 +1,6 @@
 # ADR-0001: Tech stack — TypeScript monorepo (NestJS + Prisma + Next.js)
 
-- Status: Accepted
+- Status: Accepted (PostgreSQL version superseded by ADR-0013)
 - Date: 2026-12-15
 
 ## Context

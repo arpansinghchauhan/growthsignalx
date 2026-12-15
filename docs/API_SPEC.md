@@ -32,7 +32,9 @@ Paginated lists: `data: { "items": [], "total": 0, "page": 1, "limit": 20 }`.
 Features add their own codes here (Implement.md Step 7).
 
 ## Implemented endpoints
-_(none yet)_
+| Method | Path | Auth | Min role | Description |
+|---|---|---|---|---|
+| GET | `/dev/files/<key>?expires&sig` | Signed link | — | Dev only: a file of the `local` storage driver. 403 bad or expired link, 404 not stored, or `s3` driver, or production. Returns the file, not the envelope. |
 
 ## Planned endpoint groups
 | Group | Feature | Prefix |

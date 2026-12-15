@@ -85,6 +85,7 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - Neon project `growthsignalx` (`dry-credit-69397119`). Dev = default branch, tests = branch `test`. Details and new-machine steps: ADR-0011.
 
 ### Gotchas
+- Local `signedUrl` returns a link to the dev file route (`core/storage/local-files.controller.ts`), signed with a key kept in `<storage dir>.key`. A binary response (`StreamableFile`) must not be wrapped in the response envelope.
 - pg-boss and mupdf are ES modules: load them with `await import()` (ADR-0012).
 - `process.loadEnvFile` does not reach Jest's `process.env`; `readEnv` parses `.env` itself.
 - `pnpm test -- --coverage` goes through `scripts/test.mjs`, which drops the literal `--`.

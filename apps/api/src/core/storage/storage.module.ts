@@ -2,13 +2,14 @@ import { S3Client } from '@aws-sdk/client-s3';
 import { Module } from '@nestjs/common';
 import { AppConfig, StorageConfig } from '../config/app-config';
 import { APP_CONFIG } from '../config/config.module';
+import { LocalFilesController } from './local-files.controller';
 import { LocalStorageDriver } from './local-storage.driver';
 import { S3StorageDriver } from './s3-storage.driver';
 import { StorageService } from './storage.service';
 
 export function createStorageService(config: StorageConfig): StorageService {
   if (config.driver === 'local') {
-    return new StorageService(new LocalStorageDriver(config.localDir));
+    return new StorageService(new LocalStorageDriver(config.localDir, config.publicUrl));
   }
   const client = new S3Client({
     region: config.region,
@@ -21,6 +22,7 @@ export function createStorageService(config: StorageConfig): StorageService {
 }
 
 @Module({
+  controllers: [LocalFilesController],
   providers: [
     {
       provide: StorageService,

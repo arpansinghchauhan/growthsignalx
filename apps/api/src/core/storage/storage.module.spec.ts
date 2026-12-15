@@ -6,7 +6,12 @@ import { createStorageService } from './storage.module';
 describe('createStorageService', () => {
   it('builds a local store for the local driver', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'gsx-storage-'));
-    await createStorageService({ driver: 'local', localDir: dir }).put('a.txt', Buffer.from('x'));
+    await createStorageService({
+      driver: 'local',
+      localDir: dir,
+      publicUrl: 'http://localhost:3001/api/v1/dev/files',
+      serveFiles: true,
+    }).put('a.txt', Buffer.from('x'));
     expect(await readFile(join(dir, 'a.txt'), 'utf8')).toBe('x');
     await rm(dir, { recursive: true, force: true });
   });

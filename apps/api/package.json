@@ -28,11 +28,14 @@
   },
   "devDependencies": {
     "@nestjs/testing": "11.2.12",
+    "@types/express": "5.0.6",
     "@types/jest": "30.0.0",
     "@types/node": "22.20.8",
+    "@types/supertest": "7.2.1",
     "concurrently": "10.1.0",
     "jest": "30.5.2",
     "prisma": "7.10.1",
+    "supertest": "7.3.2",
     "ts-jest": "29.4.15",
     "typescript": "5.9.3"
   }
