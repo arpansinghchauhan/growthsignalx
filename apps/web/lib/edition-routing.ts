@@ -8,6 +8,27 @@ export function normaliseHost(host: string): string {
 
 export type HostKind = 'admin' | 'public' | 'refused';
 
+/**
+ * The path as the router will read it: percent-decoded (so `/%61dmin` is `/admin`), repeated
+ * slashes collapsed, dot segments resolved and lower-cased. An undecodable path is returned as is,
+ * and then fails every `/admin` test, which is fine: the router cannot match it either.
+ */
+export function canonicalPath(pathname: string): string {
+  let decoded = pathname;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    // keep the raw path
+  }
+  const parts: string[] = [];
+  for (const part of decoded.toLowerCase().split(/[/\\]+/)) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') parts.pop();
+    else parts.push(part);
+  }
+  return '/' + parts.join('/');
+}
+
 const isAdminPath = (path: string) => path === '/admin' || path.startsWith('/admin/');
 const isApiPath = (path: string) => path === '/api' || path.startsWith('/api/');
 
@@ -16,7 +37,8 @@ const isApiPath = (path: string) => path === '/api' || path.startsWith('/api/');
  * - ADMIN_HOST serves only /admin and its API calls; anything else is refused.
  * - Every other host is public, and /admin there is refused (404).
  */
-export function classifyRequest(host: string, pathname: string, adminHost: string): HostKind {
+export function classifyRequest(host: string, rawPathname: string, adminHost: string): HostKind {
+  const pathname = canonicalPath(rawPathname);
   if (normaliseHost(host) === normaliseHost(adminHost)) {
     return isAdminPath(pathname) || isApiPath(pathname) ? 'admin' : 'refused';
   }

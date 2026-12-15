@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { EditionResolver } from '../lib/edition-resolver';
-import { allowedByLock, classifyRequest, normaliseHost } from '../lib/edition-routing';
+import {
+  allowedByLock,
+  canonicalPath,
+  classifyRequest,
+  normaliseHost,
+} from '../lib/edition-routing';
 import { readWebConfig } from '../lib/config';
 
 const ADMIN = 'ops.xfoundry.co.in';
@@ -30,6 +35,36 @@ describe('classifyRequest (ADMIN_HOST)', () => {
     expect(classifyRequest('OPS.xfoundry.co.in:443', '/admin', ADMIN)).toBe('admin');
     expect(classifyRequest('JaankarBano.com.', '/admin', ADMIN)).toBe('refused');
     expect(normaliseHost('JaankarBano.com.:3000')).toBe('jaankarbano.com');
+  });
+});
+
+describe('/admin cannot be reached by a disguised path on a public domain', () => {
+  it.each([
+    '/Admin',
+    '/ADMIN/login',
+    '//admin',
+    '/./admin',
+    '/x/../admin',
+    '/%61dmin',
+    '/%41dmin/x',
+    '/admin%2Fusers',
+    '/\\admin',
+    '/admin/',
+  ])('refuses %s', (path) => {
+    expect(classifyRequest('jaankarbano.com', path, ADMIN)).toBe('refused');
+  });
+
+  it.each(['/administrator', '/kanpur/admin', '/%E0%A4%85'])('keeps %s public', (path) => {
+    expect(classifyRequest('jaankarbano.com', path, ADMIN)).toBe('public');
+  });
+
+  it('canonicalises paths and survives a bad escape', () => {
+    expect(canonicalPath('//a/./b/../c/')).toBe('/a/c');
+    expect(canonicalPath('/%E0%A4')).toBe('/%e0%a4');
+  });
+
+  it('serves the same disguised /admin on ADMIN_HOST', () => {
+    expect(classifyRequest(ADMIN, '/%61dmin', ADMIN)).toBe('admin');
   });
 });
 
