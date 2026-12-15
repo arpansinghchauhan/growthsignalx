@@ -76,6 +76,7 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - A non-HTTP process: `apps/api/src/worker.ts` + `worker.module.ts` (booted by `bootstrap.ts`).
 - A feature module (controller → service → repository): `apps/api/src/modules/health/`.
 - Soft delete and pagination: `apps/api/src/core/database/base.repository.ts`.
+- Money, Hindi dates and days left: `apps/api/src/core/i18n/locale-formatter.ts` (words in `hi.json` beside it). Hindi slugs: `apps/api/src/shared/utils/slug.ts`. IST calendar dates: `shared/utils/dates.ts`. Do not reimplement these.
 - HTTP tests on a real module graph with only the clients stubbed: `apps/api/src/modules/health/tests/health.spec.ts`.
 - Tests that boot the built processes against the test database: `apps/api/test/entrypoints.int-spec.ts`.
 
@@ -92,6 +93,8 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - Neon project `growthsignalx` (`dry-credit-69397119`). Dev = default branch, tests = branch `test`. Details and new-machine steps: ADR-0011.
 
 ### Gotchas
+- A deadline is a calendar date (`YYYY-MM-DD`), and "today" is the date in IST (`istDate`), never the server's UTC date.
+- `slugify` output ends up in public URLs: store the slug when the record is created and never recompute it, so a later spelling-rule change cannot break a link.
 - The Prisma client is generated into `core/database/generated` (git-ignored) by `build`, `typecheck` and `test`. `importFileExtension = ""` keeps it loadable by Jest.
 - Jest cannot run a real Prisma query (the engine is loaded with a dynamic import): unit tests stub the client, `test:integration` covers the database.
 - Only errors marked `expose` keep their 4xx status in the filter, so an upstream SDK's 401 becomes our 500.
