@@ -30,6 +30,13 @@ export interface AuthConfig {
   bootstrapAdmin: { email: string; password: string } | undefined;
 }
 
+export interface CollectionConfig {
+  /** Product name in the collector's User-Agent (`BRAND_NAME`). */
+  botName: string;
+  /** Page that tells a site owner who runs the collector (`BOT_CONTACT_URL`, ADR-0004). */
+  botContactUrl: string;
+}
+
 const NODE_ENVS = ['development', 'test', 'production'] as const;
 export type NodeEnv = (typeof NODE_ENVS)[number];
 
@@ -43,6 +50,7 @@ export interface AppConfig {
   /** Edition served to unknown hosts; unset means the one config/editions marks as default. */
   defaultEdition: string | undefined;
   auth: AuthConfig;
+  collection: CollectionConfig;
 }
 
 type Env = Record<string, string | undefined>;
@@ -115,6 +123,24 @@ function loadAuth(env: Env, nodeEnv: NodeEnv): AuthConfig {
   };
 }
 
+function loadCollection(env: Env, nodeEnv: NodeEnv): CollectionConfig {
+  const botName = env.BRAND_NAME?.trim();
+  const botContactUrl = env.BOT_CONTACT_URL?.trim();
+  if (nodeEnv === 'production') {
+    // A collector must say who it is (ADR-0004), so production refuses to start without it.
+    requireVar(env, 'BRAND_NAME');
+    requireVar(env, 'BOT_CONTACT_URL');
+  }
+  if (botContactUrl && !URL.canParse(botContactUrl)) {
+    throw new Error('BOT_CONTACT_URL must be a URL');
+  }
+  // Dev and tests never reach a live site, so a placeholder identity is enough there.
+  return {
+    botName: botName || 'dev-collector',
+    botContactUrl: botContactUrl || 'http://localhost/bot',
+  };
+}
+
 export function loadConfig(env: Env, rootDir: string): AppConfig {
   const port = Number(env.PORT || 3001);
   if (!Number.isInteger(port) || port <= 0) throw new Error('PORT must be a positive integer');
@@ -127,6 +153,7 @@ export function loadConfig(env: Env, rootDir: string): AppConfig {
     configDir: resolve(rootDir, 'config'),
     defaultEdition: env.DEFAULT_EDITION || undefined,
     auth: loadAuth(env, nodeEnv),
+    collection: loadCollection(env, nodeEnv),
   };
 }
 

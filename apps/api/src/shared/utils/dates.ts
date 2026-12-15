@@ -25,3 +25,8 @@ export function daysBetween(from: string, to: string): number {
   };
   return (utc(to) - utc(from)) / DAY_MS;
 }
+
+/** The hour of the day (0-23) in Asia/Kolkata at this instant. */
+export function istHour(instant: Date): number {
+  return new Date(instant.getTime() + IST_OFFSET_MS).getUTCHours();
+}
