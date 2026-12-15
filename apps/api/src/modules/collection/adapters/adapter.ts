@@ -30,6 +30,8 @@ export interface AdapterContext {
   source: AdapterSource;
   /** The polite client. An adapter never opens a connection of its own. */
   http: { get(url: string): Promise<HttpResponse> };
+  /** Whether a document from this address is already archived. Lets a paged crawl stop at the first known item. */
+  isKnown(url: string): Promise<boolean>;
 }
 
 /** One source's parser (Feature003 §5). Registered under the key of the source it serves. */

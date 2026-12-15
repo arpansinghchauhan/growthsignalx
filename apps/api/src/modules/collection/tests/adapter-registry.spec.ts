@@ -32,7 +32,11 @@ describe('fetchItemAsFile', () => {
       }),
     };
     const result = await fetchItemAsFile(
-      { source: { key: 'k', url: null, extraUrls: [], cityId: null }, http },
+      {
+        source: { key: 'k', url: null, extraUrls: [], cityId: null },
+        http,
+        isKnown: async () => false,
+      },
       { title: 't', url: 'https://x.gov.in/a.pdf' },
     );
     expect(result).toEqual({ body: Buffer.from('%PDF'), mimeType: 'application/pdf' });

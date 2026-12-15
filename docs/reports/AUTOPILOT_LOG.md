@@ -143,3 +143,13 @@ One entry per ticket, newest at the bottom (docs/AUTOPILOT.md §3a).
 - **Independent review:** pending
 - **Owner to check:** that a robots.txt `Disallow` should mark a source `unavailable`; the 150-item cap and the "skip a seen URL" rule for sources whose files change in place; that production needs `BRAND_NAME` and `BOT_CONTACT_URL` set
 - **Follow-ups created:** see Jira (scheduler wiring, admin sources endpoints and page, Playwright helper)
+
+### GSX-20 — Kanpur parsers  (2026-12-17, PR #PR, PENDING)
+- **Built:** `HtmlListAdapter` (single page or numbered pages, stops at 404, empty page or first already-archived item); parsers for the district office notices/tenders/recruitment/past notices (one shared parser), Nagar Nigam tenders and the KDA homepage; `kanpurAdapters()` wired into `FetchingModule`; `AdapterContext.isKnown`; `cheerio` 1.2.0 dependency
+- **Spec coverage:** Feature003 §6 Kanpur rows done; the "each parser has a fixture test" criterion is 6 of 11 modules and stays open for GSX-21 ([status](../features/Feature003_IMPLEMENTATION_STATUS.md))
+- **Decisions I made:** cheerio as the HTML parser (static pages only); past notices read at most 30 pages (300 rows) per run and never more than 50; `isKnown` added to the adapter context so the crawl stops at the first known item without the adapter touching the database; the KDA parser records the named-people list link like any other document (Feature004 flags it later)
+- **Deviations from the spec or ADRs:** none
+- **Tests:** api collection suite 115 passing (23 new); full api suite 522 passing; typecheck and prettier clean
+- **Independent review:** pending
+- **Owner to check:** the fixtures are hand-written from §6, not saved live pages; compare against the live sites when `pnpm reach` runs from the India server; the 30-page cap
+- **Follow-ups created:** none

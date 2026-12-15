@@ -82,6 +82,7 @@ export class FetchService {
           }
         },
       },
+      isKnown: async (url) => (await this.documents.latestByOriginUrl(url)) !== null,
     };
 
     const outcome = await this.collect(source, adapter, context, startedAt);
