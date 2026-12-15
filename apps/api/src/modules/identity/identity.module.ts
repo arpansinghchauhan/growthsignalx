@@ -10,6 +10,7 @@ import { UsersController } from './controllers/users.controller';
 import { SessionRepository } from './repositories/session.repository';
 import { UserCityRoleRepository } from './repositories/user-city-role.repository';
 import { UserRepository } from './repositories/user.repository';
+import { BootstrapAdminService } from './services/bootstrap-admin.service';
 import { AuthService } from './services/auth.service';
 import { CityAccessService } from './services/city-access.service';
 import { PasswordService } from './services/password.service';
@@ -23,6 +24,7 @@ import { UsersService } from './services/users.service';
   controllers: [AuthController, UsersController],
   providers: [
     AuthService,
+    BootstrapAdminService,
     UsersService,
     PasswordService,
     TokenService,

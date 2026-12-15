@@ -2,5 +2,50 @@
   "home": {
     "title": "This site is being built",
     "status": "Official information about your city will appear here soon."
+  },
+  "admin": {
+    "title": "Operations",
+    "loading": "Loading…",
+    "login": {
+      "title": "Sign in",
+      "email": "Email",
+      "password": "Password",
+      "totp": "Authentication code (6 digits)",
+      "totpHelp": "Enter the code from your authenticator app.",
+      "submit": "Sign in",
+      "next": "Continue",
+      "busy": "Please wait…"
+    },
+    "change": {
+      "title": "Choose a new password",
+      "intro": "You must change your password the first time you sign in.",
+      "current": "Current password",
+      "new": "New password (at least 12 characters)",
+      "confirm": "New password again",
+      "submit": "Change password",
+      "mismatch": "The two new passwords do not match.",
+      "tooShort": "The password must be at least 12 characters."
+    },
+    "errors": {
+      "AUTH_INVALID_CREDENTIALS": "The email or password is wrong.",
+      "AUTH_LOCKED": "Too many failed attempts. Try again in a while.",
+      "AUTH_TOTP_INVALID": "The code is wrong.",
+      "VALIDATION_FAILED": "Check what you entered and try again.",
+      "NETWORK": "Could not reach the server. Try again.",
+      "UNKNOWN": "Something went wrong. Try again."
+    },
+    "shell": {
+      "nav": "Main menu",
+      "signOut": "Sign out",
+      "welcome": "Welcome",
+      "soon": "This part is coming soon."
+    },
+    "nav": {
+      "queue": "Queue",
+      "intake": "Intake",
+      "sources": "Sources",
+      "health": "Health",
+      "users": "Users"
+    }
   }
 }

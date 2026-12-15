@@ -156,6 +156,7 @@ describe('loadConfig auth', () => {
       sessionSecret: secret,
       secureCookies: true,
       totpIssuer: 'GrowthSignalX Admin',
+      bootstrapAdmin: undefined,
     });
     expect(
       loadConfig({ ...base, SESSION_SECRET: secret, TOTP_ISSUER: 'Ops' }, '/repo').auth,
@@ -174,6 +175,20 @@ describe('loadConfig auth', () => {
   it('refuses a short secret, without repeating it', () => {
     expect(() => loadConfig({ ...base, SESSION_SECRET: 'hunter2' }, '/repo')).toThrow(
       expect.objectContaining({ message: expect.not.stringContaining('hunter2') }),
+    );
+  });
+
+  it('reads the bootstrap admin, and wants both values or neither', () => {
+    const both = { ADMIN_BOOTSTRAP_EMAIL: ' a@b.org ', ADMIN_BOOTSTRAP_PASSWORD: 'pw-pw-pw-pw-1' };
+    expect(loadConfig({ ...base, ...both }, '/repo').auth.bootstrapAdmin).toEqual({
+      email: 'a@b.org',
+      password: 'pw-pw-pw-pw-1',
+    });
+    expect(() => loadConfig({ ...base, ADMIN_BOOTSTRAP_EMAIL: 'a@b.org' }, '/repo')).toThrow(
+      'ADMIN_BOOTSTRAP',
+    );
+    expect(() => loadConfig({ ...base, ADMIN_BOOTSTRAP_PASSWORD: 'x'.repeat(12) }, '/repo')).toThrow(
+      expect.objectContaining({ message: expect.not.stringContaining('xxxx') }),
     );
   });
 

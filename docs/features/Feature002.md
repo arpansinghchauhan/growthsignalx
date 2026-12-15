@@ -1,6 +1,6 @@
 # Feature002 — Identity, Access and Audit
 
-- **Status:** In progress (GSX-15 and GSX-16 done: users, sessions, login, TOTP, roles, audit log, city scope; bootstrap admin and the login page follow in GSX-17)
+- **Status:** Complete
 - **Last Updated:** 2026-12-15
 - **Depends on:** Feature001
 
@@ -133,8 +133,8 @@ Unique (userId, cityId). Admins are global and need no rows. Editors and viewers
 - [x] Every admin mutation writes exactly one AuditLog row with actor, action, entity and requestId.
 - [x] The last admin cannot be deleted or demoted (`USER_LAST_ADMIN`).
 - [x] An editor assigned only to Kanpur gets 403 `CITY_FORBIDDEN` on another city's records (guard + service test).
-- [ ] The bootstrap admin is created only when no admin exists and must change password on first login.
-- [ ] `/admin/login` works end to end (Playwright).
+- [x] The bootstrap admin is created only when no admin exists and must change password on first login.
+- [x] `/admin/login` works end to end (Playwright).
 
 ## 10. Tests required
 - Unit: AuthService, password hashing, lockout, TOTP, role guard, audit helper.

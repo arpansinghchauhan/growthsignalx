@@ -1,0 +1,50 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import { useEffect, type ReactNode } from 'react';
+import hi from '../../i18n/hi.json';
+import { useAuth } from './auth-provider';
+
+const NAV = ['queue', 'intake', 'sources', 'health', 'users'] as const;
+const t = hi.admin;
+
+/** The signed-in frame: nav placeholder and sign-out. Sends everyone else to the login page. */
+export function AdminShell({ children }: { children: ReactNode }) {
+  const router = useRouter();
+  const { status, user, signOut } = useAuth();
+  const allowed = status === 'signedIn' && user !== null && !user.mustChangePassword;
+
+  useEffect(() => {
+    if (status !== 'loading' && !allowed) router.replace('/admin/login');
+  }, [status, allowed, router]);
+
+  if (!allowed) return <p className="p-6 text-ink-2">{t.loading}</p>;
+
+  return (
+    <div className="min-h-screen">
+      <header className="flex items-center justify-between border-b border-line bg-surface px-4 py-3">
+        <span className="font-head text-[20px] text-ink">{t.title}</span>
+        <div className="flex items-center gap-4">
+          <span className="text-ink-2">{user.name}</span>
+          <button
+            type="button"
+            className="rounded-ctl border border-line px-3 py-1 text-ink"
+            onClick={() => void signOut().then(() => router.replace('/admin/login'))}
+          >
+            {t.shell.signOut}
+          </button>
+        </div>
+      </header>
+      <div className="flex">
+        <nav aria-label={t.shell.nav} className="w-48 border-r border-line bg-surface p-4">
+          <ul className="space-y-2 text-ink-2">
+            {NAV.map((key) => (
+              <li key={key}>{t.nav[key]}</li>
+            ))}
+          </ul>
+        </nav>
+        <main className="flex-1 p-6">{children}</main>
+      </div>
+    </div>
+  );
+}

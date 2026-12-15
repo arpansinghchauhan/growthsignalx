@@ -29,8 +29,8 @@ Last updated: 2026-12-15. Covers **GSX-15** (users, roles, sessions, login, TOTP
 | Last admin cannot be deleted or demoted | Met | "admin users" |
 | One AuditLog row per admin mutation | Met | `audit-and-city.http.spec.ts` "audit log"; `audit.int-spec.ts` |
 | Editor limited to their cities (`CITY_FORBIDDEN`) | Met | "city-scoped access" (guard), `city-access.service.spec.ts` (service) |
-| Bootstrap admin, forced password change | Partly | `mustChangePassword` exists and is cleared by `POST /auth/password`; creating the admin on first boot is GSX-17 |
-| `/admin/login` end to end (Playwright) | Not met | GSX-17 |
+| Bootstrap admin, forced password change | Met | `bootstrap-admin.service.spec.ts` (only when no admin exists); `admin-login.test.tsx` and e2e "bootstrap admin must choose a new password" |
+| `/admin/login` end to end (Playwright) | Met | `apps/web/tests/e2e/admin-login.spec.ts` (API stubbed) |
 
 ## Known gaps
 - Access tokens are stateless: after logout, deactivation or a role change an existing access token works until it expires (at most 15 minutes). Refresh stops at once.

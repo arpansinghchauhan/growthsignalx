@@ -26,6 +26,8 @@ export interface AuthConfig {
   secureCookies: boolean;
   /** Name shown in the authenticator app. */
   totpIssuer: string;
+  /** First admin, created on boot when none exists (Feature002 §4). Both values or neither. */
+  bootstrapAdmin: { email: string; password: string } | undefined;
 }
 
 const NODE_ENVS = ['development', 'test', 'production'] as const;
@@ -100,10 +102,16 @@ function loadAuth(env: Env, nodeEnv: NodeEnv): AuthConfig {
   } else if (sessionSecret.length < MIN_SECRET_LENGTH) {
     throw new Error(`SESSION_SECRET must be at least ${MIN_SECRET_LENGTH} characters`);
   }
+  const email = env.ADMIN_BOOTSTRAP_EMAIL?.trim();
+  const password = env.ADMIN_BOOTSTRAP_PASSWORD;
+  if (Boolean(email) !== Boolean(password)) {
+    throw new Error('ADMIN_BOOTSTRAP_EMAIL and ADMIN_BOOTSTRAP_PASSWORD must be set together');
+  }
   return {
     sessionSecret,
     secureCookies: nodeEnv === 'production',
     totpIssuer: env.TOTP_ISSUER || 'GrowthSignalX Admin',
+    bootstrapAdmin: email && password ? { email, password } : undefined,
   };
 }
 
