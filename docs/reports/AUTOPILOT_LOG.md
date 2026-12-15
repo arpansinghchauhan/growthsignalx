@@ -41,3 +41,13 @@ One entry per ticket, newest at the bottom (docs/AUTOPILOT.md §3a).
 - **Independent review:** APPROVE; added the suggested status assertion to the integration test and fixed one sentence; "success: true on 503" kept as decided above
 - **Owner to check:** whether a 503 body saying `success: true` is what you want
 - **Follow-ups created:** none
+
+### GSX-12 — LocaleFormatter and Hindi slug transliteration  (2026-12-15, PR #5, merged)
+- **Built:** `LocaleFormatter` (rupees, Hindi dates, days left); `slugify` with a spellings list (`shared/utils/spellings.ts`); IST calendar-date helpers; `toNfc`. No endpoints, models or config
+- **Spec coverage:** both Feature001 §9 criteria for this issue (formatter examples, 5 slug examples). `TranslationService` is GSX-56
+- **Decisions I made:** slugs are Hinglish as people type it (`bharti`, `sarkari`, `yojana`), not scholarly transliteration, with an exceptions list for places and English loanwords; फ is `f` except a few words (फल, फूल, फिर); formatter is Hindi only; month names include `अक्टूबर` and `फ़रवरी`; amounts show paise only when there are any; `countdown` returns null after the deadline (closed wording is left to the page); IST is a fixed +05:30 and `TZ_DISPLAY` is not read; slugs are capped at 80 characters, uniqueness belongs to the record
+- **Deviations from the spec or ADRs:** none
+- **Tests:** api 168, web 3, integration 4; new files 100% line coverage; CI green
+- **Independent review:** BLOCK (common words and place names misspelled, both `ph`/`f` forms), fixed with tests; round 2 APPROVE; remaining non-blocking spellings moved to GSX-73
+- **Owner to check:** the slug spellings, since published URLs depend on them (try your own titles); whether `lucknow` (not `lakhnau`) style is what you want for place names
+- **Follow-ups created:** GSX-73
