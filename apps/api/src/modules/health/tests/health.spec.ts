@@ -4,6 +4,7 @@ import request from 'supertest';
 import { ApiCoreModule } from '../../../core/api-core.module';
 import { APP_CONFIG, ConfigModule } from '../../../core/config/config.module';
 import { configureApp } from '../../../core/configure-app';
+import { setupApiDocs } from '../../../core/docs/setup-api-docs';
 import { PrismaService } from '../../../core/database/prisma.service';
 import { QueueService } from '../../../core/queue/queue.service';
 import { HealthModule } from '../health.module';
@@ -29,6 +30,7 @@ describe('GET /api/v1/health', () => {
       .compile();
     app = moduleRef.createNestApplication();
     configureApp(app);
+    setupApiDocs(app, 'test');
     await app.init();
   });
   afterAll(() => app.close());
@@ -67,6 +69,11 @@ describe('GET /api/v1/health', () => {
     query.mockRejectedValue(new Error('down'));
     ping.mockRejectedValue(new Error('down'));
     expect((await get(503)).body.data).toEqual({ status: 'degraded', db: 'error', queue: 'error' });
+  });
+
+  it('is documented with both status codes', async () => {
+    const { body } = await request(app.getHttpServer()).get('/api/docs-json').expect(200);
+    expect(Object.keys(body.paths['/api/v1/health'].get.responses)).toEqual(['200', '503']);
   });
 
   it('does not hang when a check never answers', async () => {

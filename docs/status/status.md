@@ -10,6 +10,7 @@ Last updated: 2026-12-15
 | 2026-12-15 | Feature001 (GSX-11) | API core: validation, envelope, errors, JSON logs, BaseRepository, health | Shipped |
 | 2026-12-15 | Feature001 (GSX-58) | Health answers 503 when the database or queue is down | Shipped |
 | 2026-12-15 | Feature001 (GSX-12) | LocaleFormatter (rupees, Hindi dates, days left), Hindi slugs, IST dates | Shipped |
+| 2026-12-15 | Feature001 (GSX-56) | Job base class, domain events, closed-by-default routes, translations, API docs | Shipped |
 
 ## Quality
 | Check | Status |
@@ -17,8 +18,8 @@ Last updated: 2026-12-15
 | Lint | passing |
 | Typecheck | passing |
 | Format | passing |
-| Unit tests | 150 (api 147, web 3) |
-| Integration tests | 4 |
+| Unit tests | 207 (api 204, web 3) |
+| Integration tests | 5 |
 | E2E tests | 1 (web; not in CI) |
 | CI | passing (GitHub Actions) |
 

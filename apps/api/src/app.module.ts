@@ -1,9 +1,13 @@
 import { Module } from '@nestjs/common';
 import { ApiCoreModule } from './core/api-core.module';
 import { ConfigModule } from './core/config/config.module';
+import { EventsModule } from './core/events/events.module';
+import { I18nModule } from './core/i18n/i18n.module';
 import { StorageModule } from './core/storage/storage.module';
 import { HealthModule } from './modules/health/health.module';
 
 /** HTTP process. It never runs jobs (ADR-0006). */
-@Module({ imports: [ConfigModule, ApiCoreModule, StorageModule, HealthModule] })
+@Module({
+  imports: [ConfigModule, ApiCoreModule, EventsModule, I18nModule, StorageModule, HealthModule],
+})
 export class AppModule {}

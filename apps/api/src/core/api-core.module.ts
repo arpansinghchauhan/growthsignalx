@@ -1,5 +1,6 @@
 import { Module, ValidationError, ValidationPipe } from '@nestjs/common';
-import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
+import { AuthGuard } from './auth/auth.guard';
 import { AppException } from './exceptions/app.exception';
 import { AllExceptionsFilter } from './filters/all-exceptions.filter';
 import { ResponseEnvelopeInterceptor } from './interceptors/response-envelope.interceptor';
@@ -11,9 +12,10 @@ function messagesOf(errors: ValidationError[]): string[] {
   ]);
 }
 
-/** The response contract of the HTTP process: validation, envelope and errors. */
+/** The contract of the HTTP process: closed by default, validation, envelope and errors. */
 @Module({
   providers: [
+    { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
     { provide: APP_INTERCEPTOR, useClass: ResponseEnvelopeInterceptor },
     {

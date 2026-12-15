@@ -1,6 +1,6 @@
 # Feature001 — Project Foundation
 
-- **Status:** In progress (GSX-10, GSX-57, GSX-11, GSX-58 and GSX-12 done; see Feature001_IMPLEMENTATION_STATUS.md)
+- **Status:** In progress (GSX-10, GSX-57, GSX-11, GSX-58, GSX-12 and GSX-56 done; see Feature001_IMPLEMENTATION_STATUS.md)
 - **Last Updated:** 2026-12-15
 - **Depends on:** nothing
 - **Read first:** this file is the source of the tech stack, commands and repository structure for every later feature (see `docs/Implement.md` Step 1).

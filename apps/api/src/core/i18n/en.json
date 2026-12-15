@@ -1,0 +1,6 @@
+{
+  "countdown": {
+    "daysLeft": "{days} days left",
+    "lastDay": "Last day today"
+  }
+}

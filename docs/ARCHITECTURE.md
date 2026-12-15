@@ -74,6 +74,7 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - Storage with swappable drivers and one contract test for all of them: `apps/api/src/core/storage/`.
 - Typed config and the only environment reader: `apps/api/src/core/config/`.
 - A non-HTTP process: `apps/api/src/worker.ts` + `worker.module.ts` (booted by `bootstrap.ts`).
+- A background job: extend `apps/api/src/core/queue/base-job.ts`; a working example is in `apps/api/test/queue.int-spec.ts`. A domain event: extend `core/events/domain-event.ts`.
 - A feature module (controller → service → repository): `apps/api/src/modules/health/`.
 - Soft delete and pagination: `apps/api/src/core/database/base.repository.ts`.
 - Money, Hindi dates and days left: `apps/api/src/core/i18n/locale-formatter.ts` (words in `hi.json` beside it). Hindi slugs: `apps/api/src/shared/utils/slug.ts`. IST calendar dates: `shared/utils/dates.ts`. Do not reimplement these.
@@ -82,6 +83,10 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 
 ### Patterns
 - Handlers return plain data; `ApiCoreModule` adds the envelope. Failures throw `AppException(code, message, status, details)`. A new code goes into API_SPEC.
+- Routes are closed by default: add `@Public()` (`core/auth`) to open one. Document each with `@ApiOperation` and `@ApiEnvelope(Dto)`; DTO fields need `@ApiProperty`.
+- Jobs: `QueueService.enqueue(job, data)` from any process, `QueueService.consume(job)` in a worker module's `onApplicationBootstrap`. Data holds ids, never documents or personal data, and error messages from `handle` are logged and stored, so keep personal data out of them.
+- Events are published with `EventEmitter2.emit(event.name, event)` and do not cross processes: an API event never reaches a worker listener. Use a job for that.
+- Server-side texts come from `TranslationService.t(key, { lang, params })`; add the key to `core/i18n/hi.json` and `en.json`.
 - HTTP tests call `configureApp(app)` so prefix, request context and access log match `main.ts`.
 - Log with Nest's `Logger`; `JsonLogger` adds requestId, traceId, userId and jobName. Pass an object to add fields. Jobs wrap their work in `RequestContextService.run({ jobName }, …)`.
 - A repository extends `BaseRepository` with its Prisma delegate; extra finders must keep `deletedAt: null`.
@@ -100,6 +105,8 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - Only errors marked `expose` keep their 4xx status in the filter, so an upstream SDK's 401 becomes our 500.
 - Local `signedUrl` returns a link to the dev file route (`core/storage/local-files.controller.ts`), signed with a key kept in `<storage dir>.key`. A binary response (`StreamableFile`) must not be wrapped in the response envelope.
 - pg-boss and mupdf are ES modules: load them with `await import()` (ADR-0012).
+- Jest cannot load pg-boss either: test real queue behaviour from a child process, as `test/queue.int-spec.ts` does.
+- A job queue uses pg-boss's `exclusive` policy. The policy is fixed when the queue is created; retry settings are updated on every start.
 - `process.loadEnvFile` does not reach Jest's `process.env`; `readEnv` parses `.env` itself.
 - `pnpm test -- --coverage` goes through `scripts/test.mjs`, which drops the literal `--`.
 - pnpm holds back releases younger than 3 days (`minimumReleaseAge`). Pin an older release; do not add exclusions.
