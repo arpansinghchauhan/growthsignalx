@@ -19,3 +19,6 @@ apps/web/next-env.d.ts
 apps/api/src/core/database/generated/
 *.tsbuildinfo
 .neon
+
+# created by a VS Code extension, never part of the project
+.github/modernize/

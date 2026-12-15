@@ -11,6 +11,7 @@ export default tseslint.config(
       '**/next-env.d.ts',
       '**/generated/**',
       '**/playwright-report/**',
+      '.github/modernize/**',
       '**/test-results/**',
       '.claude/**',
       '.agents/**',
