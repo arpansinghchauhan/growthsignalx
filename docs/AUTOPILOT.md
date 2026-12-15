@@ -19,7 +19,7 @@ For each open PR (`gh pr list -R arpansinghchauhan/growthsignalx --state open`) 
 6. **If CI or the reviewer still fails after the attempts above: do not stop.** Leave the PR open, label the issue `needs-owner`, comment exactly what fails and what you tried, and continue with the next PR or ticket.
 
 ## 2. Pick the next ticket
-- JQL: `project = GSX AND issuetype = Story AND statusCategory = "To Do" AND labels = v1 AND (labels is EMPTY OR labels != needs-owner) ORDER BY rank ASC`
+- JQL (replace `<label>` with the current label, starting with `v1`): `project = GSX AND issuetype = Story AND statusCategory = "To Do" AND labels = <label> AND (labels is EMPTY OR labels != needs-owner) ORDER BY rank ASC`
 - Take the first one whose blocking **Stories** are all Done. Blocking **Tasks** (owner work such as the India server or the area list) do not block building the code: build everything that can be built and tested without them, and note in the PR and the issue what still needs the owner's task.
 - Work through the labels in this order: `v1`, then `v1.1`, then `v1.5`. Move to the next label only when every story with the current label is Done or `needs-owner`.
 - If none qualifies, write the final report (section 3b), then end with `AUTOPILOT: IDLE`.
