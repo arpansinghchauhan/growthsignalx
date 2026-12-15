@@ -74,12 +74,34 @@ One login. Mutable, never deleted (a revoked row stays as the record). Index on 
 | userAgent, ip | string? | |
 | createdAt | datetime | |
 
+### UserCityRole (Feature002, GSX-16)
+The cities an editor or viewer may work on (ADR-0009). Admins are global and have no rows. Mutable, soft delete: a dropped assignment gets `deletedAt`, and adding it again revives the same row. Unique (`userId`, `cityId`); index on `cityId`.
+
+| Field | Type | Notes |
+|---|---|---|
+| id | uuid | |
+| userId | uuid → User | |
+| cityId | uuid → City | |
+| createdAt, updatedAt, createdBy, updatedBy, deletedAt | | |
+
+### AuditLog (Feature002, GSX-16)
+Append-only: the API has no update or delete, and a database trigger (`AuditLog_append_only`) refuses both. Indexes: (`entityType`, `entityId`), `actorId`, `createdAt`.
+
+| Field | Type | Notes |
+|---|---|---|
+| id | uuid | |
+| actorId | uuid? | null for the system or a job; not a foreign key, so the log never depends on the user row |
+| action | string | `<module>.<entity>.<verb>`, e.g. `identity.user.setCities` |
+| entityType, entityId | string | |
+| before, after | json? | snapshots with credential-like keys replaced by `[redacted]` |
+| requestId | string | the `meta.requestId` of the request that made the change |
+| ip | string? | |
+| createdAt | datetime | |
+
 ## Planned
 
 | Model | Feature | Purpose | Mutability |
 |---|---|---|---|
-| UserCityRole | 002 | Which cities an editor/viewer may work on | mutable |
-| AuditLog | 002 | Who did what, before/after | append-only |
 | Source | 003 | Registry of official sources and adapters (tier, method, schedule, status); `cityId` null for state/national sources | mutable |
 | FetchRun | 003 | One row per adapter run, with error kind | append-only |
 | Document | 003 | Archived original file/page, sha256, page images, PII flag | immutable |

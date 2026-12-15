@@ -39,6 +39,8 @@ Paginated lists: `data: { "items": [], "total": 0, "page": 1, "limit": 20 }`.
 | USER_EMAIL_TAKEN | 409 | Email already used, including by a deleted user |
 | USER_LAST_ADMIN | 409 | Would remove, deactivate or demote the last active admin |
 | USER_SELF_DELETE | 409 | An admin tried to delete their own account |
+| USER_CITIES_NOT_APPLICABLE | 409 | `PUT /admin/users/:id/cities` for an admin: admins work on every city |
+| CITY_FORBIDDEN | 403 | An editor or viewer acted on a city they are not assigned to |
 | INTERNAL | 500 | Unexpected error (the message never carries details) |
 
 Validation failures list their messages in `error.details.errors`.
@@ -66,7 +68,13 @@ Features add their own codes here (Implement.md Step 7).
 | GET | `/admin/users?page&limit` | Required | admin | `UserPageDto` |
 | POST | `/admin/users` | Required | admin | `CreateUserDto` `{ email, name, role, password }` → `UserDto` (201); `mustChangePassword` is true |
 | PATCH | `/admin/users/:id` | Required | admin | `UpdateUserDto` `{ name?, role?, isActive? }` → `UserDto`; deactivating ends the user's sessions |
+| PUT | `/admin/users/:id/cities` | Required | admin | `SetUserCitiesDto` `{ citySlugs }` replaces the set → `UserCitiesDto` `{ userId, citySlugs }`. Unknown slug: 404 `NOT_FOUND` (`details.citySlugs`); an admin target: 409 `USER_CITIES_NOT_APPLICABLE` |
 | DELETE | `/admin/users/:id` | Required | admin | Soft delete; not yourself, not the last admin. `data: null` |
+| GET | `/admin/audit?entityType&entityId&actorId&from&to&page&limit` | Required | admin | `AuditPageDto` of `AuditEntryDto` `{ id, actorId, action, entityType, entityId, before, after, requestId, ip, createdAt }`, newest first |
+
+**Audit.** Every successful POST, PATCH, PUT or DELETE under `/admin/*` writes exactly one `AuditLog` row (actor, action, entity, before/after, requestId). A failed request writes none. Values under keys that look like credentials (`password`, `secret`, `token`, `hash`, `totp`) are stored as `[redacted]`.
+
+**City scope.** A route that takes a city marks it with `@CityScoped('params' | 'query' | 'body', key)`; an editor or viewer naming a city they are not assigned to gets 403 `CITY_FORBIDDEN`. Admins and items with no city (state, national) always pass.
 
 `UserDto` is `{ id, email, name, role, totpEnabled, isActive, mustChangePassword, lastLoginAt, createdAt }`: no hash, no secret, no lockout counters. Access tokens are HS256 JWTs (`sub`, `role`, `sid`, `iat`, `exp`) valid 15 minutes.
 
@@ -74,7 +82,6 @@ Features add their own codes here (Implement.md Step 7).
 | Group | Feature | Prefix |
 |---|---|---|
 | Health/ping | 001 | `/health` |
-| Audit, user cities (the rest of 002 is implemented) | 002 | `/admin/audit`, `/admin/users/:id/cities` |
 | Sources, fetch runs | 003 | `/admin/sources` |
 | Records (internal), processing | 004 | `/admin/records` |
 | Intake, review, corrections, checklist | 005 | `/admin/intake`, `/admin/review`, `/admin/corrections`, `/admin/checklist` |

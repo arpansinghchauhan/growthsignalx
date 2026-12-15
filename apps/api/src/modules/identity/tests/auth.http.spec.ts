@@ -12,7 +12,16 @@ import { IdentityModule } from '../identity.module';
 import { SessionRepository } from '../repositories/session.repository';
 import { UserRepository } from '../repositories/user.repository';
 import { PasswordService } from '../services/password.service';
-import { FakeSessionRepository, FakeUserRepository } from './fakes';
+import { AuditLogRepository } from '../../audit/repositories/audit-log.repository';
+import { CitiesService } from '../../cities/services/cities.service';
+import { UserCityRoleRepository } from '../repositories/user-city-role.repository';
+import {
+  FakeAuditLogRepository,
+  FakeCitiesService,
+  FakeSessionRepository,
+  FakeUserCityRoleRepository,
+  FakeUserRepository,
+} from './fakes';
 
 const PASSWORD = 'correct horse battery';
 const START = new Date('2026-12-20T09:00:00Z');
@@ -57,6 +66,12 @@ describe('identity HTTP API', () => {
       .useValue(users)
       .overrideProvider(SessionRepository)
       .useValue(sessions)
+      .overrideProvider(UserCityRoleRepository)
+      .useValue(new FakeUserCityRoleRepository())
+      .overrideProvider(AuditLogRepository)
+      .useValue(new FakeAuditLogRepository())
+      .overrideProvider(CitiesService)
+      .useValue(new FakeCitiesService())
       .compile();
     app = moduleRef.createNestApplication();
     configureApp(app);

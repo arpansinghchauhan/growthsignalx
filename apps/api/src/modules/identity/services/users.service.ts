@@ -5,7 +5,15 @@ import type { User } from '../../../core/database/generated/client';
 import { AppException } from '../../../core/exceptions/app.exception';
 import { RequestContextService } from '../../../core/context/request-context.service';
 import type { Page } from '../../../core/database/base.repository';
-import type { CreateUserDto, ListUsersQueryDto, UpdateUserDto } from '../dto/user-admin.dto';
+import { CitiesService } from '../../cities/services/cities.service';
+import { AuditService } from '../../audit/services/audit.service';
+import type {
+  CreateUserDto,
+  ListUsersQueryDto,
+  SetUserCitiesDto,
+  UpdateUserDto,
+  UserCitiesDto,
+} from '../dto/user-admin.dto';
 import { toUserDto, UserDto } from '../dto/user.dto';
 import {
   UserCreatedEvent,
@@ -13,6 +21,7 @@ import {
   UserRoleChangedEvent,
 } from '../events/user-events';
 import { SessionRepository } from '../repositories/session.repository';
+import { UserCityRoleRepository } from '../repositories/user-city-role.repository';
 import { UserRepository } from '../repositories/user.repository';
 import { PasswordService } from './password.service';
 
@@ -29,6 +38,9 @@ export class UsersService {
     private readonly passwords: PasswordService,
     private readonly events: EventEmitter2,
     private readonly context: RequestContextService,
+    private readonly cityRoles: UserCityRoleRepository,
+    private readonly cities: CitiesService,
+    private readonly audit: AuditService,
   ) {}
 
   async list(query: ListUsersQueryDto): Promise<Page<UserDto>> {
@@ -57,11 +69,14 @@ export class UsersService {
       throw error;
     }
     this.events.emit('identity.user.created', new UserCreatedEvent(user.id));
-    return toUserDto(user);
+    const created = toUserDto(user);
+    this.audit.capture({ entityType: 'User', entityId: user.id, after: created });
+    return created;
   }
 
   async update(id: string, dto: UpdateUserDto): Promise<UserDto> {
     const user = await this.users.findByIdOrThrow(id);
+    const before = toUserDto(user); // taken now: the row may be updated in place
     const demotes = dto.role !== undefined && dto.role !== 'admin';
     const deactivates = dto.isActive === false;
     if (user.role === 'admin' && user.isActive && (demotes || deactivates)) {
@@ -82,7 +97,9 @@ export class UsersService {
       await this.sessions.revokeAllForUser(id, new Date());
       this.events.emit('identity.user.deactivated', new UserDeactivatedEvent(id));
     }
-    return toUserDto(updated);
+    const after = toUserDto(updated);
+    this.audit.capture({ entityType: 'User', entityId: id, before, after });
+    return after;
   }
 
   async remove(caller: AuthUser, id: string): Promise<void> {
@@ -94,6 +111,43 @@ export class UsersService {
     await this.users.softDelete(id);
     await this.sessions.revokeAllForUser(id, new Date());
     this.events.emit('identity.user.deactivated', new UserDeactivatedEvent(id));
+    this.audit.capture({ entityType: 'User', entityId: id, before: toUserDto(user), after: null });
+  }
+
+  /** Replaces the cities an editor or viewer may work on. Admins are global and take none. */
+  async setCities(id: string, dto: SetUserCitiesDto): Promise<UserCitiesDto> {
+    const user = await this.users.findByIdOrThrow(id);
+    if (user.role === 'admin') {
+      throw new AppException(
+        'USER_CITIES_NOT_APPLICABLE',
+        'An admin works on every city; assign cities to an editor or viewer',
+        409,
+      );
+    }
+    const slugs = [...new Set(dto.citySlugs)].sort();
+    const ids = await this.cities.idsBySlugs(slugs);
+    const unknown = slugs.filter((slug) => !ids.has(slug));
+    if (unknown.length) {
+      throw new AppException('NOT_FOUND', 'City not found', 404, { citySlugs: unknown });
+    }
+    const before = await this.currentSlugs(id);
+    await this.cityRoles.replaceForUser(
+      id,
+      slugs.map((slug) => ids.get(slug) as string),
+    );
+    this.audit.capture({
+      entityType: 'User',
+      entityId: id,
+      before: { citySlugs: before },
+      after: { citySlugs: slugs },
+    });
+    return { userId: id, citySlugs: slugs };
+  }
+
+  private async currentSlugs(userId: string): Promise<string[]> {
+    const cityIds = await this.cityRoles.activeCityIds(userId);
+    const slugs = await this.cities.slugsByIds(cityIds);
+    return [...slugs.values()].sort();
   }
 
   /** The user being changed is an active admin, so at least one other must remain. */
