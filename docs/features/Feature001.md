@@ -239,7 +239,7 @@ Feature001 is the platform skeleton, with no business modules.
      - `LocaleFormatter`: Indian grouping (`₹1,20,000`), dates in Hindi (`15 जनवरी 2027`), countdown (`6 दिन बाकी`, `आज आखिरी दिन`)
    - **shared utils:** NFC normalisation, Hindi→Latin slug transliteration, IST helpers.
    - **auth placeholders:** `@Public()` decorator, and a global guard that allows only `@Public()` routes until Feature002.
-   - **health module:** `GET /api/v1/health`, public; returns DB and queue status.
+   - **health module:** `GET /api/v1/health`, public; returns DB and queue status (200 when all are ok, 503 when any is down).
    - **cities module:** the `City` model, synced on boot from `config/cities/*/city.yaml`.
      - Fields: slug (unique), nameHi, nameEn, stateCode, centreLat, centreLng, status (`live`/`coming_soon`), promiseLineHi, sortOrder, plus audit fields and soft delete.
      - `GET /api/v1/public/cities` (public).
@@ -275,7 +275,7 @@ Feature001 is the platform skeleton, with no business modules.
 
 | Method | Path | Auth | Min role | Description |
 |---|---|---|---|---|
-| GET | /api/v1/health | Public | — | Liveness plus DB and queue status |
+| GET | /api/v1/health | Public | — | Liveness plus DB and queue status; 200 when all are ok, 503 with the same body when any is down |
 | GET | /api/v1/public/cities | Public | — | Cities with status (live / coming soon) and centre points |
 
 ## 8. Events
@@ -284,7 +284,7 @@ None.
 ## 9. Acceptance criteria
 - [x] With only Node, pnpm and a `DATABASE_URL`, `pnpm install && pnpm db:migrate && pnpm dev` starts api, worker, scheduler and web locally with no errors; no Docker is required.
 - [x] `StorageService` passes the same tests with the `local` driver and a mocked `s3` driver.
-- [x] `GET /api/v1/health` returns the success envelope with `db: "ok"` and `queue: "ok"`.
+- [x] `GET /api/v1/health` returns the success envelope with `db: "ok"` and `queue: "ok"`; when either is down it returns the same body with status 503.
 - [x] An unknown route returns the error envelope with code `NOT_FOUND`; a thrown `AppException` returns its code and status.
 - [x] Every log line is JSON and includes the `requestId` of the request that produced it.
 - [x] `BaseRepository` excludes soft-deleted rows in all finders (unit-tested with a fake model).

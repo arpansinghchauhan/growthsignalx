@@ -37,7 +37,7 @@ Features add their own codes here (Implement.md Step 7).
 ## Implemented endpoints
 | Method | Path | Auth | Min role | Description |
 |---|---|---|---|---|
-| GET | `/health` | Public | — | Always 200 while the process is up. `data`: `HealthDto` `{ status: ok\|degraded, db: ok\|error, queue: ok\|error }`; a check that takes over 5 s is an error. |
+| GET | `/health` | Public | — | 200 when all dependencies are ok; **503** when any is down, with the same success-envelope body (read `data` to see which). `data`: `HealthDto` `{ status: ok\|degraded, db: ok\|error, queue: ok\|error }`; a check that takes over 5 s is an error. |
 | GET | `/dev/files/<key>?expires&sig` | Signed link | — | Dev only: a file of the `local` storage driver. 403 bad or expired link, 404 not stored, or `s3` driver, or production. Returns the file, not the envelope; errors use the envelope. |
 
 ## Planned endpoint groups
