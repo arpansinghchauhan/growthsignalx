@@ -6,43 +6,47 @@ This file is the owner's standing instruction for unattended runs started by `sc
 Nobody is watching: never ask a question and wait. Decide, record, continue, or stop as described below.
 
 ## 0. Start clean
-- `git checkout main && git pull`. Check for local changes with `git status --porcelain --untracked-files=no`: if any **tracked** file is modified, stop with `AUTOPILOT: STOP dirty working tree`. Untracked files (build output, generated code, `.neon`) are not a reason to stop; never delete or commit them.
-- Check `gh auth status` and that Jira GSX is reachable. If either fails, stop.
+- `git checkout main && git pull`. Check for local changes with `git status --porcelain --untracked-files=no`: if any **tracked** file is modified, stash it (`git stash push -m "autopilot-<date>"`), note it in the run report, and continue. Untracked files (build output, generated code, `.neon`) are never a reason to stop; never delete or commit them.
+- Check `gh auth status` and that Jira GSX is reachable. If either fails, end with `AUTOPILOT: RETRY <reason>` (the runner waits and tries again).
 
 ## 1. Finish open pull requests first (oldest first)
-For each open PR (`gh pr list -R arpansinghchauhan/growthsignalx --state open`):
+For each open PR (`gh pr list -R arpansinghchauhan/growthsignalx --state open`) that is not labelled `needs-owner` in Jira:
 1. **Stacked PRs:** before merging a PR, find every open PR whose base is that PR's branch and retarget each to `main` first (`gh pr edit <child> --base main`); otherwise deleting the branch on merge makes GitHub close them. If a PR targets a branch whose PR is already merged, retarget it to `main`, rebase onto `main`, resolve conflicts, push. If a stacked PR was closed by GitHub, reopen it (`gh pr reopen <n>`), retarget it to `main`, rebase and push.
-2. Wait for CI (`gh pr checks <n> --watch`). If CI fails, fix it on the branch (at most 2 attempts).
+2. Wait for CI (`gh pr checks <n> --watch`). If CI fails, fix it on the branch (up to 3 attempts).
 3. **Independent review:** start a subagent that has not seen the work. Give it only the PR diff, the Jira issue and the spec section. Ask for `APPROVE` or `BLOCK` with findings (correctness, security, privacy, spec and ADR compliance, tests).
-4. Merge only if CI is green **and** the reviewer says `APPROVE`: `gh pr merge <n> --squash --delete-branch`. Fix `BLOCK` findings first (at most 2 rounds), otherwise stop.
+4. Merge only if CI is green **and** the reviewer says `APPROVE`: `gh pr merge <n> --squash --delete-branch`. Fix `BLOCK` findings first (up to 3 rounds).
 5. Move the issue to **Done**, add the label `auto-merged`, and comment: what was merged (PR link), the CI result, the reviewer's verdict and findings, and any follow-ups (create follow-up issues in GSX for non-blocking findings).
+6. **If CI or the reviewer still fails after the attempts above: do not stop.** Leave the PR open, label the issue `needs-owner`, comment exactly what fails and what you tried, and continue with the next PR or ticket.
 
 ## 2. Pick the next ticket
 - JQL: `project = GSX AND issuetype = Story AND statusCategory = "To Do" AND labels = v1 AND (labels is EMPTY OR labels != needs-owner) ORDER BY rank ASC`
-- Take the first one whose "is blocked by" issues are all Done. Skip Tasks: they are non-code work for the owner.
+- Take the first one whose blocking **Stories** are all Done. Blocking **Tasks** (owner work such as the India server or the area list) do not block building the code: build everything that can be built and tested without them, and note in the PR and the issue what still needs the owner's task.
+- When every `v1` story is Done or `needs-owner`, continue the same way with `v1.5` stories.
 - If none qualifies, end with `AUTOPILOT: IDLE`.
 
 ## 3. Build it
 Execute `docs/Implement.md` for that issue (branch `GSX-<n>-<slug>` from `main`, commits start with `GSX-<n>:`, PR into `main`). Then do step 1 for the new PR: CI, independent review, merge, Done.
 
-One ticket per run. After it is merged and Done, end the run.
+One ticket per run. After it is merged and Done (or labelled `needs-owner`), end the run.
 
-## 4. When to skip or stop
-**Skip and continue** (add label `needs-owner`, comment the exact question or need, pick the next ticket):
+## 4. Skip, never stall
+**Skip and continue** (add label `needs-owner`, comment the exact question or need, pick the next ticket). Use this for everything below; do not stop the autopilot for any of it:
 - a decision only the owner can make: product wording on public pages, legal or brand choices, anything costing money
-- an account, password, API key or other credential
+- an account, password, API key or other credential (use mocks and `.env.example` entries so the code is still built and tested)
 - anything outside the computer (calls, sign-ups, hiring)
-
-**Stop the whole autopilot** (end with `AUTOPILOT: STOP <reason>`):
-- CI or tests still fail after 2 fix attempts, or the reviewer still blocks after 2 rounds
-- the work would change an ADR, ENGINEERING_STANDARDS.md, the public URL scheme, or the publish-gate rules
-- any data deletion, production deploy, DNS change, payment, or change outside this repository, Jira space GSX, and the Neon project `dry-credit-69397119` (dev and test branches only)
-- a secret would have to be printed, committed or pasted
+- CI, tests or the independent reviewer still failing after the attempts in step 1
+- work that would change an ADR, ENGINEERING_STANDARDS.md, the public URL scheme or the publish-gate rules: build what fits the current rules, and propose the change in a comment instead of making it
 - anything surprising you cannot explain
+
+**Stop the whole autopilot** (`AUTOPILOT: STOP <reason>`) only for these, because continuing could cause real harm:
+- `main` itself is broken (CI red on `main`) and you cannot fix it in 3 attempts
+- a secret would have to be printed, committed or pasted, or one has been exposed
+- the work would delete data, deploy to production, change DNS, spend money, or change anything outside this repository, Jira space GSX and the Neon project `dry-credit-69397119` (dev and test branches only)
 
 Never force-push to `main`, never rewrite history on `main`, never disable or skip a test to make CI pass, never lower coverage thresholds.
 
 ## 5. End every run with exactly one line
-- `AUTOPILOT: CONTINUE GSX-<n> merged` after one ticket is merged and Done
+- `AUTOPILOT: CONTINUE GSX-<n> merged` or `AUTOPILOT: CONTINUE GSX-<n> needs-owner`
+- `AUTOPILOT: RETRY <reason>` for a temporary problem (GitHub, Jira or network unreachable)
 - `AUTOPILOT: IDLE` when nothing qualifies
-- `AUTOPILOT: STOP <reason>` otherwise
+- `AUTOPILOT: STOP <reason>` only for the cases listed in section 4
