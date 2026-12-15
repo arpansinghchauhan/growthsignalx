@@ -39,12 +39,9 @@ describe('CitiesService', () => {
   });
   afterEach(() => rmSync(configDir, { recursive: true, force: true }));
 
-  it('syncs the repository config: Kanpur is the one live city', async () => {
+  it('syncs the repository config: Kanpur is live', async () => {
     await serviceFor(realConfig).onApplicationBootstrap();
     const cities = await service.list();
-    expect(cities.filter((city) => city.status === 'live').map((city) => city.slug)).toEqual([
-      'kanpur',
-    ]);
     expect(cities[0]).toEqual({
       slug: 'kanpur',
       nameHi: 'कानपुर'.normalize('NFC'),

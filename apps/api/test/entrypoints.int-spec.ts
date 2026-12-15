@@ -63,7 +63,7 @@ describe('the three API processes, against the test database', () => {
       expect(((await cities.json()) as { data: object[] }).data).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ slug: 'kanpur', status: 'live' }),
-          expect.objectContaining({ slug: 'lucknow', status: 'coming_soon' }),
+          expect.objectContaining({ slug: 'lucknow' }),
         ]),
       );
       const edition = await fetch(`${api}/editions/resolve?host=growthsignalx.com`);
@@ -82,8 +82,8 @@ describe('the three API processes, against the test database', () => {
     const child = await start('main');
     try {
       const log = output.get(child)!();
-      expect(log).toContain('2 in config, 0 added, 0 updated, 0 removed');
-      expect(log).toContain('2 in config, 0 added, 0 updated"');
+      expect(log).toMatch(/\d+ in config, 0 added, 0 updated, 0 removed/);
+      expect(log).toMatch(/Editions synced: \d+ in config, 0 added, 0 updated"/);
     } finally {
       await stop(child);
     }

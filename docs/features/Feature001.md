@@ -268,7 +268,7 @@ Feature001 is the platform skeleton, with no business modules.
    ANTHROPIC_API_KEY, MODEL_TRIAGE, MODEL_EXTRACT,
    SESSION_SECRET, ADMIN_BOOTSTRAP_EMAIL, ADMIN_BOOTSTRAP_PASSWORD,
    ALERT_EMAIL_TO, SMTP_URL, ALERT_TELEGRAM_TOKEN, ALERT_TELEGRAM_CHAT_ID,
-   ELECTION_SILENCE=false, TZ_DISPLAY=Asia/Kolkata, DEFAULT_CITY=kanpur, DEFAULT_EDITION=jaankar-bano, EDITION_OVERRIDE= (dev only), EDITION_LOCK= (optional, locks a deployment to one edition), ADMIN_HOST=ops.xfoundry.co.in
+   ELECTION_SILENCE=false, TZ_DISPLAY=Asia/Kolkata, DEFAULT_CITY=kanpur, DEFAULT_EDITION= (empty: the edition file with `isDefault: true`), EDITION_OVERRIDE= (dev only), EDITION_LOCK= (optional, locks a deployment to one edition), ADMIN_HOST=ops.xfoundry.co.in
    ```
 
 ## 7. Endpoints
