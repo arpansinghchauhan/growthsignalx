@@ -43,13 +43,42 @@ Rows come from `config/editions/<slug>.yaml`, synced when the API boots. Never d
 
 No indexes beyond the unique slugs; no relations yet. `isDefault` stays in the file and is not stored.
 
+### User (Feature002, GSX-15)
+Admin-app accounts. Mutable, soft delete. Migration `users_sessions`.
+
+| Field | Type | Notes |
+|---|---|---|
+| id | uuid | |
+| email | string | unique, stored lower-case; a deleted user keeps the address |
+| name | string | |
+| passwordHash | string | argon2id (19 MiB, 2 passes); never leaves the API |
+| role | enum `admin` \| `editor` \| `viewer` | |
+| totpSecret | string? | AES-256-GCM sealed with a key derived from `SESSION_SECRET`; never leaves the API |
+| totpEnabled | bool | false until a code is verified |
+| isActive | bool | an inactive user cannot log in |
+| mustChangePassword | bool | default true; cleared by `POST /auth/password` (GSX-17 uses it for the bootstrap admin) |
+| lastLoginAt | datetime? | |
+| failedLoginCount, failedWindowStart, lockedUntil | int, datetime?, datetime? | lockout bookkeeping, see Feature002 §4 |
+| createdAt, updatedAt, createdBy, updatedBy, deletedAt | | |
+
+### Session (Feature002, GSX-15)
+One login. Mutable, never deleted (a revoked row stays as the record). Index on `userId`.
+
+| Field | Type | Notes |
+|---|---|---|
+| id | uuid | also the first half of the refresh token `<id>.<secret>` |
+| userId | uuid → User | |
+| refreshTokenHash | string | sha256 of the secret half; replaced on every refresh |
+| expiresAt | datetime | 7 days from the last refresh |
+| revokedAt | datetime? | set by logout, reuse detection, password change elsewhere, deactivation |
+| userAgent, ip | string? | |
+| createdAt | datetime | |
+
 ## Planned
 
 | Model | Feature | Purpose | Mutability |
 |---|---|---|---|
 | UserCityRole | 002 | Which cities an editor/viewer may work on | mutable |
-| User | 002 | Admin/editor/viewer accounts, password hash, optional TOTP | mutable, soft delete |
-| Session | 002 | Server-side sessions / refresh tokens | mutable |
 | AuditLog | 002 | Who did what, before/after | append-only |
 | Source | 003 | Registry of official sources and adapters (tier, method, schedule, status); `cityId` null for state/national sources | mutable |
 | FetchRun | 003 | One row per adapter run, with error kind | append-only |
