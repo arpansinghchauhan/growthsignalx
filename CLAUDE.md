@@ -6,7 +6,7 @@ One system that collects official city information, verifies every fact against 
 - **Every feature or Jira issue is built with `docs/Implement.md`.** Typical requests: "Execute docs/Implement.md for GSX-10" or "… for docs/features/Feature001.md". Follow every step; never skip Step 6 (code quality) or Step 7 (docs).
 - **Specs are the source of truth:** `docs/features/Feature00N.md`. A Jira issue defines the scope of one piece of work and links its spec section; it never replaces the spec.
 - **Stack, commands and folder layout:** `docs/features/Feature001.md` (sections "Tech stack", "Commands", "Repository structure").
-- **Binding rules:** `ENGINEERING_STANDARDS.md` and `docs/ADR/` (0001–0013). If a rule blocks you, stop and report; do not work around it.
+- **Binding rules:** `ENGINEERING_STANDARDS.md` and `docs/ADR/` (0001–0014). If a rule blocks you, stop and report; do not work around it.
 - **Project memory:** `docs/ARCHITECTURE.md` → "Living conventions" (reference files, patterns, gotchas, Jira conventions). Read it before coding; update it after each feature.
 - **Progress log:** `docs/status/status.md`.
 

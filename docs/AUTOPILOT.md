@@ -21,7 +21,7 @@ For each open PR (`gh pr list -R arpansinghchauhan/growthsignalx --state open`) 
 ## 2. Pick the next ticket
 - JQL: `project = GSX AND issuetype = Story AND statusCategory = "To Do" AND labels = v1 AND (labels is EMPTY OR labels != needs-owner) ORDER BY rank ASC`
 - Take the first one whose blocking **Stories** are all Done. Blocking **Tasks** (owner work such as the India server or the area list) do not block building the code: build everything that can be built and tested without them, and note in the PR and the issue what still needs the owner's task.
-- When every `v1` story is Done or `needs-owner`, continue the same way with `v1.5` stories.
+- Work through the labels in this order: `v1`, then `v1.1`, then `v1.5`. Move to the next label only when every story with the current label is Done or `needs-owner`.
 - If none qualifies, write the final report (section 3b), then end with `AUTOPILOT: IDLE`.
 
 ## 3. Build it

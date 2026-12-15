@@ -50,3 +50,5 @@ Features add their own codes here (Implement.md Step 7).
 | Intake, review, corrections, checklist | 005 | `/admin/intake`, `/admin/review`, `/admin/corrections`, `/admin/checklist` |
 | Public read API, tips, cities | 006 / 008 | `/public/cities`, `/public/:city/*`; the edition comes from the `X-Edition` header set by `apps/web` from the host |
 | Health monitoring | 007 | `/admin/health` |
+| Share kit | 010 | `/admin/share`, `/s/:code` |
+| Get involved | 011 | `/public/:city/participation` (list), records via the normal record endpoints |

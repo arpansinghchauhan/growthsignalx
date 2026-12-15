@@ -37,6 +37,8 @@ _(none yet)_
 | PhoneConfirmation | 005 | Tier D confirmation log | append-only |
 | ChecklistItem / ChecklistTick | 005 | Editor's morning checklist and daily ticks | mutable |
 | Tip | 006 | Public tip submissions (contact internal only) | mutable |
+| ShareAsset / DailyPost / ShortLink | 010 | Generated share images per record and edition, daily post drafts, short links with channel tags | mutable |
+| (Record fields for `participation`) | 011 | participationKind, organiser, whatYouDo, startAt/endAt, howToJoin, whoCanJoin, officialContact | mutable |
 | HealthAlert | 007 | Alerts raised for sources and queues | mutable |
 
 Field-level definitions for each planned model are in its feature document.
