@@ -49,16 +49,24 @@ export class AllExceptionsFilter implements ExceptionFilter {
    */
   private safeMessage(exception: unknown): string {
     const error = exception as { name?: string; code?: string; message?: string } | null;
-    if (error?.name?.startsWith('Prisma')) {
-      return `${error.name}${error.code ? ` ${error.code}` : ''}`;
+    if (this.isDatabaseError(error)) {
+      return `${error?.name ?? 'DatabaseError'}${error?.code ? ` ${error.code}` : ''}`;
     }
     return error?.message ?? String(exception);
   }
 
   private safeStack(exception: unknown): string | undefined {
     const error = exception as { name?: string; stack?: string } | null;
-    // A stack starts with the message, so Prisma errors log none.
-    return error?.name?.startsWith('Prisma') ? undefined : error?.stack;
+    // A stack starts with the message, so database errors log none.
+    return this.isDatabaseError(error) ? undefined : error?.stack;
+  }
+
+  /** Prisma, its pg driver adapter and pg itself (a SQLSTATE `code`) can quote row values. */
+  private isDatabaseError(error: { name?: string; code?: string } | null): boolean {
+    return (
+      /^Prisma|^DriverAdapter|^DatabaseError$/.test(error?.name ?? '') ||
+      /^[0-9A-Z]{5}$/.test(error?.code ?? '')
+    );
   }
 
   private describe(exception: unknown): Failure {

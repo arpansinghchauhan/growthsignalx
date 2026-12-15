@@ -86,6 +86,10 @@ describe('BaseRepository', () => {
       limit: 1,
       items: [expect.objectContaining({ id: 'c' })],
     });
+    expect(await repository.findMany({ page: Infinity, limit: NaN })).toMatchObject({
+      page: 1,
+      limit: 20,
+    });
     expect(await repository.findMany({ page: 0.4, limit: 0.5 })).toMatchObject({
       page: 1,
       limit: 20,

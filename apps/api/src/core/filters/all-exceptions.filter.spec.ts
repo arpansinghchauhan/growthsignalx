@@ -29,6 +29,15 @@ describe('AllExceptionsFilter logging', () => {
     expect(JSON.stringify(logged.mock.calls)).not.toContain('9876543210');
   });
 
+  it('also hides messages of pg driver errors, which carry the SQLSTATE code', () => {
+    const error = Object.assign(new Error('Key (phone)=(9876543210) already exists'), {
+      name: 'error',
+      code: '23505',
+    });
+    new AllExceptionsFilter().catch(error, host().args);
+    expect(JSON.stringify(logged.mock.calls)).not.toContain('9876543210');
+  });
+
   it('still logs the message and stack of other unexpected errors', () => {
     const error = new Error('boom');
     new AllExceptionsFilter().catch(error, host().args);

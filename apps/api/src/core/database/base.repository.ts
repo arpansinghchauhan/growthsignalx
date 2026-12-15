@@ -50,8 +50,10 @@ export abstract class BaseRepository<T> {
 
   async findMany(query: PageQuery = {}): Promise<Page<T>> {
     // Whole numbers only: a fractional skip would be a database error.
-    const page = Math.max(1, Math.trunc(query.page ?? 0) || 1);
-    const limit = Math.min(MAX_LIMIT, Math.max(0, Math.trunc(query.limit ?? 0)) || DEFAULT_LIMIT);
+    const whole = (value: number | undefined) =>
+      Number.isFinite(value) ? Math.trunc(value as number) : 0;
+    const page = Math.max(1, whole(query.page) || 1);
+    const limit = Math.min(MAX_LIMIT, Math.max(0, whole(query.limit)) || DEFAULT_LIMIT);
     // AND, so that a caller's filter cannot replace the deletedAt condition.
     const where = { AND: [query.where ?? {}, { deletedAt: null }] };
     const [items, total] = await Promise.all([
