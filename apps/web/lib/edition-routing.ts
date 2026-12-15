@@ -14,12 +14,18 @@ export type HostKind = 'admin' | 'public' | 'refused';
  * and then fails every `/admin` test, which is fine: the router cannot match it either.
  */
 export function canonicalPath(pathname: string): string {
+  // Decode until stable (bounded) so `/%2561dmin` cannot hide an `/admin`; drop `;params`.
   let decoded = pathname;
-  try {
-    decoded = decodeURIComponent(pathname);
-  } catch {
-    // keep the raw path
+  for (let i = 0; i < 3; i++) {
+    try {
+      const next = decodeURIComponent(decoded);
+      if (next === decoded) break;
+      decoded = next;
+    } catch {
+      break;
+    }
   }
+  decoded = decoded.replace(/\0/g, '').replace(/;[^/]*/g, '');
   const parts: string[] = [];
   for (const part of decoded.toLowerCase().split(/[/\\]+/)) {
     if (part === '' || part === '.') continue;

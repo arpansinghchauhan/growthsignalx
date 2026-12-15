@@ -12,7 +12,7 @@ Last updated: 2026-12-15. Covers **GSX-10** (scaffold), **GSX-57** (follow-ups),
 | Controllers / routes | Done for scope | `GET /api/v1/health`, `GET /public/cities`, `GET /public/editions/resolve`, dev-only file route, all `@Public()`; every other route is refused. OpenAPI at `/api/docs` outside production. |
 | Jobs / schedules | Not in scope | `BaseJob` is ready; no job or schedule exists yet. |
 | Frontend | Done | `proxy.ts` (host → edition → `X-Edition`, `ADMIN_HOST`, `EDITION_LOCK`, `EDITION_OVERRIDE`), `styles/tokens.css`, Tailwind 4 reading the tokens, self-hosted Mukta and Noto Sans Devanagari (woff2, Devanagari + Latin), `lang="hi"` layout, token-styled placeholder home page, no-raw-colour lint rule and test. |
-| Unit tests | Passing | 276 api, 34 web |
+| Unit tests | Passing | 276 api, 56 web |
 | Integration tests | Passing | 6 (built api with the config sync, worker, scheduler, and a job round trip on pg-boss, against the test database) |
 | E2E tests | Passing locally | 1 Playwright (home page: `lang`, token colours, fonts); CI does not run it |
 | Lint / typecheck / format | Passing | |

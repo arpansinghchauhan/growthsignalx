@@ -1,6 +1,8 @@
 import { normaliseHost, type ResolvedEdition } from './edition-routing';
 
 const TTL_MS = 60_000;
+/** Hosts are client-controlled, so the cache must not grow without bound. */
+const MAX_ENTRIES = 500;
 
 interface CacheEntry {
   expires: number;
@@ -35,7 +37,11 @@ export class EditionResolver {
     if (typeof slug !== 'string' || !Array.isArray(body.data?.domains)) {
       throw new Error('Edition lookup returned an unexpected body');
     }
-    const edition = { slug, domains: body.data.domains.map(String) };
+    const edition = {
+      slug,
+      domains: body.data.domains.map((domain) => normaliseHost(String(domain))),
+    };
+    if (this.cache.size >= MAX_ENTRIES) this.cache.delete(this.cache.keys().next().value as string);
     this.cache.set(key, { expires: this.now() + TTL_MS, edition });
     return edition;
   }

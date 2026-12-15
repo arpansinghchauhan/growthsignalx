@@ -17,10 +17,9 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   const host = request.headers.get('host') ?? '';
   const kind = classifyRequest(host, request.nextUrl.pathname, webConfig.adminHost);
   if (kind === 'refused') return notFound();
-  if (kind === 'admin') return NextResponse.next();
-
   const headers = new Headers(request.headers);
   headers.delete(EDITION_HEADER); // never trust a browser-supplied edition
+  if (kind === 'admin') return NextResponse.next({ request: { headers } });
   try {
     const override = webConfig.editionOverride;
     const edition = override ? { slug: override, domains: [] } : await resolver.resolve(host);

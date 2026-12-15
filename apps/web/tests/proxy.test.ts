@@ -55,6 +55,32 @@ describe('proxy', () => {
     expect((await call(proxy, 'ops.example.com', '/kanpur')).status).toBe(404);
   });
 
+  it('removes a browser-supplied X-Edition on ADMIN_HOST too', async () => {
+    stubApi();
+    const proxy = await load({ ADMIN_HOST: 'ops.example.com' });
+    const response = await call(proxy, 'ops.example.com', '/admin', {
+      'x-edition': 'growthsignalx',
+    });
+    expect(response.headers.get('x-middleware-request-x-edition')).toBeNull();
+  });
+
+  it('refuses disguised /admin paths on a public domain', async () => {
+    stubApi();
+    const proxy = await load({});
+    for (const path of ['/%61dmin', '/Admin', '//admin', '/admin/', '/admin;x']) {
+      expect((await call(proxy, 'jaankarbano.com', path)).status).toBe(404);
+    }
+  });
+
+  it('the matcher covers /admin and encoded variants but not static assets', async () => {
+    const { config } = await import('../proxy');
+    const re = new RegExp('^' + config.matcher[0] + '$');
+    for (const path of ['/admin', '/%61dmin', '/', '/kanpur']) expect(re.test(path)).toBe(true);
+    for (const path of ['/fonts/a.woff2', '/_next/static/x.js', '/favicon.ico']) {
+      expect(re.test(path)).toBe(false);
+    }
+  });
+
   it('with EDITION_LOCK=growthsignalx refuses jaankarbano.com and unknown hosts', async () => {
     stubApi();
     const proxy = await load({ EDITION_LOCK: 'growthsignalx' });

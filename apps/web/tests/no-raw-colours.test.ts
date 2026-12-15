@@ -19,14 +19,22 @@ function sourceFiles(dir: string): string[] {
 describe('design tokens', () => {
   it('keeps raw colours in styles/tokens.css only', () => {
     const offenders = sourceFiles(root)
-      .filter((file) => path.basename(file) !== 'tokens.css')
+      .filter((file) => path.relative(root, file).replaceAll('\\', '/') !== 'styles/tokens.css')
       .filter((file) => RAW_COLOUR.test(readFileSync(file, 'utf8')))
       .map((file) => path.relative(root, file));
     expect(offenders).toEqual([]);
   });
 
-  it('actually finds the colours in tokens.css (the scan is not blind)', () => {
-    expect(RAW_COLOUR.test(readFileSync(path.join(root, 'styles/tokens.css'), 'utf8'))).toBe(true);
+  it('the scan recognises raw colours (it is not blind)', () => {
+    for (const sample of [
+      '#fff',
+      'color: #0E5C57;',
+      'rgb(1 2 3)',
+      'rgba(0,0,0,.5)',
+      'hsl(10 20% 30%)',
+    ])
+      expect(RAW_COLOUR.test(sample)).toBe(true);
+    expect(RAW_COLOUR.test('var(--ink)')).toBe(false);
   });
 
   it('defines every token of Feature006 §5.2', () => {

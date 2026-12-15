@@ -20,7 +20,7 @@ Last updated: 2026-12-15
 | Lint | passing |
 | Typecheck | passing |
 | Format | passing |
-| Unit tests | 310 (api 276, web 34) |
+| Unit tests | 332 (api 276, web 56) |
 | Integration tests | 6 |
 | E2E tests | 1 (web; not in CI) |
 | CI | passing (GitHub Actions) |

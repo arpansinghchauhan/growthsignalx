@@ -50,6 +50,9 @@ describe('/admin cannot be reached by a disguised path on a public domain', () =
     '/admin%2Fusers',
     '/\\admin',
     '/admin/',
+    '/%2561dmin',
+    '/admin;x=1',
+    '/admin%00',
   ])('refuses %s', (path) => {
     expect(classifyRequest('jaankarbano.com', path, ADMIN)).toBe('refused');
   });
@@ -131,6 +134,18 @@ describe('EditionResolver', () => {
     await expect(resolver.resolve('jaankarbano.com')).resolves.toMatchObject({
       slug: 'jaankar-bano',
     });
+  });
+
+  it('normalises the domains it gets and bounds its cache', async () => {
+    const fetcher = vi.fn<(url: string) => Promise<Response>>(() =>
+      Promise.resolve(Response.json({ data: { slug: 's', domains: ['JaankarBano.com.'] } })),
+    );
+    const resolver = new EditionResolver('http://api', fetcher, () => 0);
+    expect((await resolver.resolve('a.com')).domains).toEqual(['jaankarbano.com']);
+    for (let i = 0; i < 600; i++) await resolver.resolve(`h${i}.com`);
+    expect(fetcher.mock.calls.length).toBe(601);
+    await resolver.resolve('h599.com');
+    expect(fetcher.mock.calls.length).toBe(601);
   });
 
   it('throws on an unexpected body', async () => {
