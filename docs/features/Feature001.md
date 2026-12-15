@@ -1,6 +1,6 @@
 # Feature001 — Project Foundation
 
-- **Status:** In progress (GSX-10, GSX-57, GSX-11 in review; see Feature001_IMPLEMENTATION_STATUS.md)
+- **Status:** In progress (GSX-10, GSX-57, GSX-11, GSX-58 and GSX-12 done; see Feature001_IMPLEMENTATION_STATUS.md)
 - **Last Updated:** 2026-12-15
 - **Depends on:** nothing
 - **Read first:** this file is the source of the tech stack, commands and repository structure for every later feature (see `docs/Implement.md` Step 1).
@@ -289,8 +289,8 @@ None.
 - [x] Every log line is JSON and includes the `requestId` of the request that produced it.
 - [x] `BaseRepository` excludes soft-deleted rows in all finders (unit-tested with a fake model).
 - [x] The app refuses to boot when a required environment variable is missing, and names the variable.
-- [ ] `LocaleFormatter` formats `120000` as `₹1,20,000`, `2027-01-15` as `15 जनवरी 2027`, and gives `6 दिन बाकी` and `आज आखिरी दिन` correctly (unit tests).
-- [ ] The slug transliteration produces stable ASCII slugs for Hindi titles (unit tests with 5 examples).
+- [x] `LocaleFormatter` formats `120000` as `₹1,20,000`, `2027-01-15` as `15 जनवरी 2027`, and gives `6 दिन बाकी` and `आज आखिरी दिन` correctly (unit tests).
+- [x] The slug transliteration produces stable ASCII slugs for Hindi titles (unit tests with 5 examples).
 - [ ] The web home page renders with `lang="hi"`, the token colours and the self-hosted fonts; there are no raw hex colours outside `tokens.css` (enforced by a lint rule or test).
 - [x] CI is green on the first push: lint, typecheck, format-check, tests and build.
 - [ ] `/admin` on `jaankarbano.com` and `growthsignalx.com` returns 404 and works on `ADMIN_HOST`; with `EDITION_LOCK=growthsignalx`, `jaankarbano.com` is refused (tests).
