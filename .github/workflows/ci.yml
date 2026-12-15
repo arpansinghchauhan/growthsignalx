@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: gsx
+          POSTGRES_PASSWORD: gsx
+          POSTGRES_DB: gsx_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gsx -d gsx_dev"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # Throwaway service database that exists only for this job.
+      DATABASE_URL: postgresql://gsx:gsx@localhost:5432/gsx_dev
+      TEST_DATABASE_URL: postgresql://gsx:gsx@localhost:5432/gsx_test
+      STORAGE_DRIVER: local
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.20.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm format:check
+      - run: pnpm test
+      - run: pnpm build
+      - name: Create the test database
+        run: psql "$DATABASE_URL" -c 'CREATE DATABASE gsx_test'
+      - run: pnpm db:migrate
+      - run: pnpm test:integration

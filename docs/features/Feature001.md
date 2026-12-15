@@ -1,6 +1,6 @@
 # Feature001 — Project Foundation
 
-- **Status:** Planned
+- **Status:** In progress (scaffold, GSX-10, in review; see Feature001_IMPLEMENTATION_STATUS.md)
 - **Last Updated:** 2026-12-15
 - **Depends on:** nothing
 - **Read first:** this file is the source of the tech stack, commands and repository structure for every later feature (see `docs/Implement.md` Step 1).
@@ -88,15 +88,17 @@
 
 | Package | Version |
 |---|---|
-| node | |
-| pnpm | |
-| @nestjs/core | |
-| prisma | |
-| next | |
-| pg-boss | |
-| playwright | |
-| mupdf | |
-| @anthropic-ai/sdk | |
+| node | 22.20.0 |
+| pnpm | 12.29.0 |
+| @nestjs/core | 11.2.12 (ADR-0012) |
+| prisma | 7.10.1 |
+| next | 16.5.1 |
+| pg-boss | 12.41.0 |
+| playwright | 1.66.0 |
+| mupdf | 1.28.6 |
+| @anthropic-ai/sdk | 1.20.0 |
+
+TypeScript is 5.9.3 (typescript-eslint and ts-jest do not support 7). CI uses PostgreSQL 16; the Neon dev project runs PostgreSQL 18.
 
 ## 4. Commands (Implement.md uses these names)
 
@@ -280,8 +282,8 @@ Feature001 is the platform skeleton, with no business modules.
 None.
 
 ## 9. Acceptance criteria
-- [ ] With only Node, pnpm and a `DATABASE_URL`, `pnpm install && pnpm db:migrate && pnpm dev` starts api, worker, scheduler and web locally with no errors; no Docker is required.
-- [ ] `StorageService` passes the same tests with the `local` driver and a mocked `s3` driver.
+- [x] With only Node, pnpm and a `DATABASE_URL`, `pnpm install && pnpm db:migrate && pnpm dev` starts api, worker, scheduler and web locally with no errors; no Docker is required.
+- [x] `StorageService` passes the same tests with the `local` driver and a mocked `s3` driver.
 - [ ] `GET /api/v1/health` returns the success envelope with `db: "ok"` and `queue: "ok"`.
 - [ ] An unknown route returns the error envelope with code `NOT_FOUND`; a thrown `AppException` returns its code and status.
 - [ ] Every log line is JSON and includes the `requestId` of the request that produced it.
@@ -290,11 +292,11 @@ None.
 - [ ] `LocaleFormatter` formats `120000` as `₹1,20,000`, `2027-01-15` as `15 जनवरी 2027`, and gives `6 दिन बाकी` and `आज आखिरी दिन` correctly (unit tests).
 - [ ] The slug transliteration produces stable ASCII slugs for Hindi titles (unit tests with 5 examples).
 - [ ] The web home page renders with `lang="hi"`, the token colours and the self-hosted fonts; there are no raw hex colours outside `tokens.css` (enforced by a lint rule or test).
-- [ ] CI is green on the first push: lint, typecheck, format-check, tests and build.
+- [x] CI is green on the first push: lint, typecheck, format-check, tests and build.
 - [ ] `/admin` on `jaankarbano.com` and `growthsignalx.com` returns 404 and works on `ADMIN_HOST`; with `EDITION_LOCK=growthsignalx`, `jaankarbano.com` is refused (tests).
 - [ ] Both edition files sync into Edition rows; `jaankarbano.com` resolves to jaankar-bano and `growthsignalx.com` to growthsignalx; an unknown host gets the default.
 - [ ] `config/cities/kanpur/city.yaml` syncs into one live City row; adding a second folder adds a second city with no code change (test with a fixture city).
-- [ ] The pinned versions table (section 3) is filled.
+- [x] The pinned versions table (section 3) is filled.
 
 ## 10. Tests required
 - Unit tests: config validation, exception filter mapping, response interceptor, BaseRepository, LocaleFormatter, slug.

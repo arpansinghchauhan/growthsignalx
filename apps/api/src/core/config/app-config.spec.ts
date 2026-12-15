@@ -1,0 +1,88 @@
+import { resolve } from 'node:path';
+import { assertSafeTestDatabase, loadConfig, migrationUrl } from './app-config';
+
+const base = { DATABASE_URL: 'postgresql://u:p@db.example/dev' };
+
+describe('loadConfig', () => {
+  it('defaults to the local storage driver under the repository root', () => {
+    const config = loadConfig(base, '/repo');
+    expect(config.storage).toEqual({ driver: 'local', localDir: resolve('/repo', '.data/storage') });
+    expect(config.port).toBe(3001);
+    expect(config.databaseUrl).toBe(base.DATABASE_URL);
+  });
+
+  it('names a missing DATABASE_URL', () => {
+    expect(() => loadConfig({}, '/repo')).toThrow('DATABASE_URL');
+  });
+
+  it('reads the s3 settings when the s3 driver is chosen', () => {
+    const config = loadConfig(
+      {
+        ...base,
+        STORAGE_DRIVER: 's3',
+        S3_REGION: 'ap-south-1',
+        S3_BUCKET: 'docs',
+        S3_ACCESS_KEY: 'key',
+        S3_SECRET_KEY: 'secret',
+      },
+      '/repo',
+    );
+    expect(config.storage).toEqual({
+      driver: 's3',
+      region: 'ap-south-1',
+      bucket: 'docs',
+      accessKey: 'key',
+      secretKey: 'secret',
+      endpoint: undefined,
+    });
+  });
+
+  it('names a missing s3 setting', () => {
+    expect(() => loadConfig({ ...base, STORAGE_DRIVER: 's3' }, '/repo')).toThrow('S3_REGION');
+  });
+
+  it.each([
+    ['STORAGE_DRIVER', 'ftp'],
+    ['PORT', 'abc'],
+  ])('rejects an invalid %s', (name, value) => {
+    expect(() => loadConfig({ ...base, [name]: value }, '/repo')).toThrow(name);
+  });
+});
+
+describe('assertSafeTestDatabase', () => {
+  const dev = 'postgresql://u:p@ep-dev.example.neon.tech/app';
+
+  it('returns a test database that differs from the dev database', () => {
+    const test = 'postgresql://u:p@ep-test.example.neon.tech/app';
+    expect(assertSafeTestDatabase({ DATABASE_URL: dev, TEST_DATABASE_URL: test })).toBe(test);
+  });
+
+  it('refuses when TEST_DATABASE_URL is missing', () => {
+    expect(() => assertSafeTestDatabase({ DATABASE_URL: dev })).toThrow('TEST_DATABASE_URL');
+  });
+
+  it('refuses the dev database, including through its pooled host', () => {
+    const pooled = 'postgresql://other:x@ep-dev-pooler.example.neon.tech/app?sslmode=require';
+    expect(() =>
+      assertSafeTestDatabase({ DATABASE_URL: dev, TEST_DATABASE_URL: pooled }),
+    ).toThrow('same database');
+  });
+});
+
+describe('migrationUrl', () => {
+  const pooled = 'postgresql://u:p@ep-dev-pooler.example.neon.tech/app';
+  const direct = 'postgresql://u:p@ep-dev.example.neon.tech/app';
+
+  it('prefers the direct URL of the same database', () => {
+    expect(migrationUrl({ DATABASE_URL: pooled, DATABASE_URL_UNPOOLED: direct })).toBe(direct);
+  });
+
+  it('ignores a direct URL that points somewhere else', () => {
+    const local = 'postgresql://u:p@localhost:5432/app';
+    expect(migrationUrl({ DATABASE_URL: local, DATABASE_URL_UNPOOLED: direct })).toBe(local);
+  });
+
+  it('uses DATABASE_URL when there is no direct URL', () => {
+    expect(migrationUrl({ DATABASE_URL: pooled })).toBe(pooled);
+  });
+});

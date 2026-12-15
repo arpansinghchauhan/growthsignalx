@@ -1,0 +1,11 @@
+// Models arrive with the features that own them (see docs/DATA_MODEL.md).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/core/database/generated"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}

@@ -1,0 +1,1 @@
+-- Baseline: no tables yet. It proves the migration path in dev, tests and CI.

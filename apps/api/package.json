@@ -1,0 +1,39 @@
+{
+  "name": "api",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm run build && concurrently -k -n tsc,api,worker,scheduler \"tsc -p tsconfig.build.json --watch --preserveWatchOutput\" \"node --watch dist/main.js\" \"node --watch dist/worker.js\" \"node --watch dist/scheduler.js\"",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "jest",
+    "test:integration": "pnpm run build && jest -c jest.integration.config.js --runInBand",
+    "prisma:generate": "prisma generate",
+    "prisma:format": "prisma format",
+    "prisma:migrate:dev": "prisma migrate dev",
+    "prisma:deploy": "prisma migrate deploy"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.20.0",
+    "@aws-sdk/client-s3": "3.1189.0",
+    "@aws-sdk/s3-request-presigner": "3.1189.0",
+    "@nestjs/common": "11.2.12",
+    "@nestjs/core": "11.2.12",
+    "@nestjs/platform-express": "11.2.12",
+    "@prisma/client": "7.10.1",
+    "mupdf": "1.28.6",
+    "pg-boss": "12.41.0",
+    "playwright": "1.66.0",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2"
+  },
+  "devDependencies": {
+    "@nestjs/testing": "11.2.12",
+    "@types/jest": "30.0.0",
+    "@types/node": "22.20.8",
+    "concurrently": "10.1.0",
+    "jest": "30.5.2",
+    "prisma": "7.10.1",
+    "ts-jest": "29.4.15",
+    "typescript": "5.9.3"
+  }
+}

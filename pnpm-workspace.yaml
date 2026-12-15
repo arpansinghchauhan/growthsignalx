@@ -1,0 +1,13 @@
+packages:
+  - apps/*
+
+# Do not install releases younger than 3 days (supply-chain protection).
+minimumReleaseAge: 4320
+
+# Packages allowed to run install scripts.
+allowBuilds:
+  '@parcel/watcher': true
+  '@prisma/engines': true
+  prisma: true
+  sharp: true
+  unrs-resolver: true
