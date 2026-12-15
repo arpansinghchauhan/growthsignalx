@@ -57,3 +57,19 @@ Acceptance criteria met by this story: no duplicate Documents on re-run; TLS err
 | Known gaps | | The fixtures are small hand-written pages that follow Feature003 §6 (the tests never call live sites); they have not been compared with the live pages. The first run from the India server (`pnpm reach`, GSX-22) is the real check. `up_info_*`, UPSSSC, UPPSC, UPBOCW, MSME, RBI, PIB are GSX-21 |
 
 Acceptance criteria met by this story: the fixture test for the 6 Kanpur parser modules (the criterion stays open until GSX-21 adds the other 5), the past-notice crawl stops at the first known item.
+
+## GSX-21 — UP state and national parsers (2026-12-17)
+
+| Item | Status | Notes |
+|---|---|---|
+| Schema / migration | None | No model change |
+| DTOs / Repositories / Controllers / Frontend | Not in this story | Backend-only. No frontend changes |
+| Services | Done | `upNationalAdapters()` (registered in `FetchingModule`): `up_info_cabinet`, `up_info_cm_press`, `upbocw_home` use the dated-links parser; `parseNoticeBoard` (`upsssc_notices`, `uppsc_notices`, `extra.visibleUpto`); `parseMsmeSchemes` (scheme pages marked `refetch`); `RssAdapter` + `parseRssFeed` (`rbi_press`, with `extraUrls`), `pibAdapter` + `parsePibFeedLinks` (`pib_rss`) |
+| Jobs / schedules | No change | Schedules come from the source config |
+| Unit tests | 18 new (`adapters/tests/up-national-parsers.spec.ts`), api collection suite 133 | Fixture per parser; Visible-upto, IST date from a UTC timestamp, Atom, repeated item across feeds, one feed failing, all feeds failing, PIB feed discovery; a config test that every state and national adapter source has an adapter |
+| Integration / E2E tests | 0 / 0 | |
+| Lint / typecheck / format | Clean | |
+| Docs updated | Done | Feature003 criteria, status, ARCHITECTURE, AUTOPILOT_LOG |
+| Known gaps | | Fixtures are hand-written from §6, not saved live pages. The PIB feed links are picked by link text (Lucknow, All Ministries, Press Release) and the notice-board and MSME parsers are generic: `pnpm reach` from the India server (GSX-22) is the real check. Only the first page of the cabinet and CM press lists (30 PDFs) is read |
+
+All Feature003 §11 parser-fixture and `listingExtra` criteria are now met.
