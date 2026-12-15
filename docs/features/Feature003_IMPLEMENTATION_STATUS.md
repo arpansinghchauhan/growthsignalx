@@ -73,3 +73,18 @@ Acceptance criteria met by this story: the fixture test for the 6 Kanpur parser 
 | Known gaps | | Fixtures are hand-written from §6, not saved live pages. The PIB feed links are picked by link text (Lucknow, All Ministries, Press Release) and the notice-board and MSME parsers are generic: `pnpm reach` from the India server (GSX-22) is the real check. Only the first page of the cabinet and CM press lists (30 PDFs) is read |
 
 All Feature003 §11 parser-fixture and `listingExtra` criteria are now met.
+
+## GSX-22 — Manual sources and `pnpm reach` (2026-12-16)
+
+| Item | Status | Notes |
+|---|---|---|
+| Schema / migration | None | No model change |
+| DTOs / Repositories / Controllers / Frontend | Not in this story | Backend-only. No frontend changes |
+| Services | Done | `ReachabilityProbe` (`modules/collection/reach/reach.ts`): per URL status, TLS, response time, captcha/login, robots.txt; `renderReachability` (`report.ts`); CLI `src/scripts/reach.ts`; `pnpm reach` at the root and in `apps/api` |
+| Manual sources | Already done | The 12 manual and offline sources of §6 were synced from `config/cities/kanpur/sources.yaml` since GSX-18; a test now proves they are listed and never probed |
+| Jobs / schedules | None | |
+| Unit tests | 14 new (`reach/tests/reach.spec.ts`), api collection suite 147 | Probe outcomes (ok, robots disallow/unreadable, TLS, captcha, login, redirect, 4xx, 3 s gap, one robots read per host, bad URL), the real source config gives one row per adapter key, report text |
+| Integration / E2E tests | 0 / 0 | The script is not run in CI: it would call live sites |
+| Lint / typecheck / format | Clean | |
+| Docs updated | Done | Feature003 criterion, status, ARCHITECTURE, AUTOPILOT_LOG |
+| Known gaps | | `docs/REACHABILITY.md` does not exist yet: it must be generated from the India server (GSX-49) with `BRAND_NAME` and `BOT_CONTACT_URL` set. The script refuses to run without them (no placeholder identity on real sites). Still open for Feature003: scheduler enqueueing, admin sources endpoints (§8) and sources page (§10) |
