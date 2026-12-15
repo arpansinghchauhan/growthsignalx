@@ -21,3 +21,24 @@ Feature003 is built story by story. This file records what exists so far.
 | Known gaps | | The scheduler process does not run the sync yet (it has no database module; scheduler wiring is a later story). A key that returns after removal stays paused. Two config fixes: `stateCode: UP` on the six UP sources, quoted three manual names that broke the YAML. |
 
 Acceptance criterion 1 (sync with the right `cityId`/`stateCode`, manual pause survives) is met; the rest of Feature003 is open.
+
+## GSX-19 — Polite fetcher and adapter framework (2026-12-17)
+
+| Item | Status | Notes |
+|---|---|---|
+| Schema / migration | Done | `FetchRun` (append-only trigger), `Document`, enum `FetchErrorKind`; migration `20261217000000_fetch_runs_documents` |
+| DTOs | Not in this story | No endpoint yet, so no public DTO |
+| Repositories | Done | `FetchRunRepository` (create only), `DocumentRepository` (`latestByOriginUrl`, `createIfNew`), `SourceRepository.findByKey` and `recordRun` |
+| Services | Done | `PoliteHttpClient`, `FetchService`, `ArchiveService`, `AdapterRegistry` |
+| Controllers / routes | Not in this story | Admin sources endpoints and the sources page are not part of GSX-19 |
+| Jobs / schedules | Job done, schedule not | `collection.fetch` (consumed by the worker, idempotency key source + IST hour, manual runs apart). The scheduler does not enqueue it yet |
+| Frontend | Not in this story | Backend-only. No frontend changes |
+| Unit tests | 497 api in total, about 85 new (collection services 97% lines) | `http/tests/*` (robots, blocked detection, host gate, client), `tests/fetch.service.spec.ts`, `fetch.job.spec.ts`, `adapter-registry.spec.ts`, config and dates, `core/network-block.spec.ts` |
+| Integration tests | 1 | `test/fetch.int-spec.ts`: real database and storage folder, scripted adapter |
+| E2E tests | 0 | |
+| Lint / typecheck / format | Clean | |
+| Docs updated | Done | DATA_MODEL, ARCHITECTURE, status, Feature003 criteria |
+| Known gaps | | No concrete adapter yet (GSX-20, GSX-21). No Playwright helper (no `needsJs` source is in v1). No scheduler wiring, admin endpoints or sources page. `Crawl-delay` in robots.txt is not read (the 3 s gap applies). Connect timeout is "time to first byte of the answer" because `fetch` has no separate connect phase |
+
+Acceptance criteria met by this story: no duplicate Documents on re-run; TLS error → `tls`, source `unavailable`, never retried with verification off; captcha/login → `blocked` and the run stops; ≥3 s per-host gap with a fake clock and a User-Agent with brand and contact URL; every run writes a FetchRun and updates the counters; archive path and sha256; no live site in tests. Still open for the feature: parser fixtures (GSX-20/21), `listingExtra` for UPSSSC/UPPSC (GSX-21), `pnpm reach` (GSX-22).
+

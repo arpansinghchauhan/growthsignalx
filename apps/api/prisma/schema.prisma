@@ -208,6 +208,61 @@ model Source {
   createdBy           String?
   updatedBy           String?
   deletedAt           DateTime?      @db.Timestamptz(3)
+  fetchRuns           FetchRun[]
+  documents           Document[]
 
   @@index([cityId])
+}
+
+enum FetchErrorKind {
+  network
+  tls
+  http_4xx
+  http_5xx
+  parse
+  blocked
+  timeout
+}
+
+/// One run of one source's fetch job (Feature003 §3). Append-only: a row is never changed.
+model FetchRun {
+  id         String          @id @default(uuid()) @db.Uuid
+  sourceId   String          @db.Uuid
+  source     Source          @relation(fields: [sourceId], references: [id])
+  startedAt  DateTime        @db.Timestamptz(3)
+  finishedAt DateTime        @db.Timestamptz(3)
+  httpStatus Int?
+  itemsSeen  Int
+  itemsNew   Int
+  errorKind  FetchErrorKind?
+  error      String?
+  jobId      String
+  createdAt  DateTime        @default(now()) @db.Timestamptz(3)
+
+  @@index([sourceId, startedAt])
+}
+
+/// An archived original (Feature003 §3, ADR-0004). Immutable: Feature004 sets pageCount,
+/// pageImageKeys and containsPersonalData once, through one repository method.
+model Document {
+  id                   String    @id @default(uuid()) @db.Uuid
+  sourceId             String    @db.Uuid
+  source               Source    @relation(fields: [sourceId], references: [id])
+  originUrl            String
+  fetchedAt            DateTime  @db.Timestamptz(3)
+  sha256               String
+  mimeType             String
+  storageKey           String
+  sizeBytes            Int
+  titleRaw             String?
+  listedDate           DateTime? @db.Date
+  listingExtra         Json?
+  pageCount            Int?
+  pageImageKeys        String[]
+  containsPersonalData Boolean   @default(false)
+  createdAt            DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@unique([originUrl, sha256])
+  @@index([sourceId, fetchedAt])
+  @@index([sha256])
 }

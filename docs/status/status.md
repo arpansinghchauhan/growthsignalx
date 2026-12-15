@@ -17,6 +17,7 @@ Last updated: 2026-12-15
 | 2026-12-15 | Feature002 (GSX-16) | Audit log (append-only, one row per admin mutation, `GET /admin/audit`), city-scoped access (`UserCityRole`, `CITY_FORBIDDEN`, `PUT /admin/users/:id/cities`) | Shipped |
 | 2026-12-16 | Feature002 (GSX-17) | Bootstrap admin from `ADMIN_BOOTSTRAP_*` (only when no admin exists, forced password change), `/admin/login` with TOTP step and forced change, admin shell, in-memory access token with single-flight refresh | Shipped |
 | 2026-12-16 | Feature003 (GSX-18) | Source model and config sync: shared + per-city `sources.yaml` into `Source` on boot, manual pause survives | Shipped |
+| 2026-12-17 | Feature003 (GSX-19) | Polite fetcher and adapter framework: `PoliteHttpClient` (3 s per host, robots.txt, retries, TLS and captcha/login handling), `FetchRun` and `Document`, the `collection.fetch` job with archive step, adapter registry | Shipped |
 
 ## Quality
 | Check | Status |
@@ -24,8 +25,8 @@ Last updated: 2026-12-15
 | Lint | passing |
 | Typecheck | passing |
 | Format | passing |
-| Unit tests | 455 (api 399, web 56) |
-| Integration tests | 13 |
+| Unit tests | api 497, web 56 (unit tests block non-local network connections) |
+| Integration tests | 15 |
 | E2E tests | 1 (web; not in CI) |
 | CI | passing (GitHub Actions) |
 

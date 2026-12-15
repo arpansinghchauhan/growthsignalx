@@ -187,15 +187,15 @@ These are listed in YAML so they appear in the checklist (Feature005) and health
 ## 11. Acceptance criteria
 - [x] Shared and per-city source files sync into Source rows on boot with the right `cityId`/`stateCode`; a manual pause survives a re-sync.
 - [ ] Each of the 11 parser modules has a fixture test (saved HTML/RSS under `tests/fixtures/<key>/`) that produces the expected items, including the empty-table cases.
-- [ ] Running a fetch twice creates no duplicate Documents.
-- [ ] A TLS error records `errorKind=tls`, sets the source `unavailable`, and never retries with verification off (test with a mocked TLS failure).
-- [ ] A captcha or login page records `errorKind=blocked` and stops the run.
-- [ ] The per-host gap of ≥3 s is enforced (test with a fake clock); the User-Agent contains `BRAND_NAME` and the contact URL.
-- [ ] Every run writes a FetchRun row; Source counters update.
+- [x] Running a fetch twice creates no duplicate Documents.
+- [x] A TLS error records `errorKind=tls`, sets the source `unavailable`, and never retries with verification off (test with a mocked TLS failure).
+- [x] A captcha or login page records `errorKind=blocked` and stops the run.
+- [x] The per-host gap of ≥3 s is enforced (test with a fake clock); the User-Agent contains `BRAND_NAME` and the contact URL.
+- [x] Every run writes a FetchRun row; Source counters update.
 - [ ] UPSSSC/UPPSC store the "visible upto" date in `listingExtra`.
-- [ ] Archived files land at the documented storage path, and sha256 matches the bytes.
+- [x] Archived files land at the documented storage path, and sha256 matches the bytes.
 - [ ] `pnpm reach` writes `docs/REACHABILITY.md` with one row per adapter.
-- [ ] CI never calls a live site (network is blocked in tests).
+- [x] CI never calls a live site (network is blocked in tests).
 
 ## 12. Tests required
 - Unit: HTTP client (gap, retries, TLS, blocked detection), registry sync, each parser.

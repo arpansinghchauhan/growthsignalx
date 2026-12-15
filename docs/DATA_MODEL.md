@@ -122,12 +122,46 @@ Rows come from `config/shared/sources.yaml` (`cityId` null) and `config/cities/<
 | notes | string? | manual sources: the YAML `reason` plus "Checked by hand: <frequency>" |
 | createdAt, updatedAt, createdBy, updatedBy, deletedAt | | |
 
+### FetchRun (Feature003, GSX-19)
+One row per run of a source's fetch job, written even when the run failed. Append-only: a database trigger (`FetchRun_append_only`) refuses UPDATE and DELETE, and the model has no `updatedAt` or `deletedAt`. Index on (`sourceId`, `startedAt`).
+
+| Field | Type | Notes |
+|---|---|---|
+| id | uuid | |
+| sourceId | uuid → Source | |
+| startedAt, finishedAt | datetime | |
+| httpStatus | int? | status of the last answer (or error answer) the run saw |
+| itemsSeen | int | items the listing showed |
+| itemsNew | int | Documents added by this run |
+| errorKind | enum? `network` `tls` `http_4xx` `http_5xx` `parse` `blocked` `timeout` | null = success. A robots.txt refusal is `blocked` |
+| error | string? | cut to 500 characters |
+| jobId | string | the queue job id |
+| createdAt | datetime | |
+
+### Document (Feature003, GSX-19)
+An archived original. Immutable: nothing changes a row except Feature004, once, for `pageCount`, `pageImageKeys` and `containsPersonalData`. No `updatedAt`, no `deletedAt`. Unique on (`originUrl`, `sha256`), so the same bytes at the same address are never stored twice; indexes on (`sourceId`, `fetchedAt`) and `sha256`.
+
+| Field | Type | Notes |
+|---|---|---|
+| id | uuid | |
+| sourceId | uuid → Source | |
+| originUrl | string | the address it was fetched from |
+| fetchedAt | datetime | start of the run that fetched it |
+| sha256 | string | of the stored bytes |
+| mimeType | string | without parameters, lower case |
+| storageKey | string | `documents/<sourceKey>/<yyyy>/<mm>/<sha256>.<ext>`, month in IST |
+| sizeBytes | int | |
+| titleRaw | string? | the title as the listing showed it |
+| listedDate | date? | the date the listing showed |
+| listingExtra | json? | e.g. `{ "visibleUpto": "2026-12-31" }` |
+| pageCount, pageImageKeys | int?, string[] | filled in Feature004 |
+| containsPersonalData | boolean | default false; set in Feature004 |
+| createdAt | datetime | |
+
 ## Planned
 
 | Model | Feature | Purpose | Mutability |
 |---|---|---|---|
-| FetchRun | 003 | One row per adapter run, with error kind | append-only |
-| Document | 003 | Archived original file/page, sha256, page images, PII flag | immutable |
 | IntakeItem | 004 | Every item entering the pipeline (scraper, manual link, upload, press note, tip, feed) | mutable |
 | Record | 004 | One actionable update: content, opportunity fields, lifecycle, availability, score | mutable, soft delete |
 | RecordFieldEvidence | 004 | Value + document + page + quote for each extracted field; verification state | mutable |

@@ -18,7 +18,7 @@ describe('loadConfig', () => {
 
   it('does not serve local files in production', () => {
     const config = loadConfig(
-      { ...base, NODE_ENV: 'production', SESSION_SECRET: 's'.repeat(40) },
+      { ...base, ...brand, NODE_ENV: 'production', SESSION_SECRET: 's'.repeat(40) },
       '/repo',
     );
     expect(config.storage).toMatchObject({ serveFiles: false });
@@ -146,12 +146,47 @@ describe('loadConfig validation', () => {
   });
 });
 
+const brand = { BRAND_NAME: 'Acme', BOT_CONTACT_URL: 'https://acme.example/bot' };
+
+describe('loadConfig collection identity (ADR-0004)', () => {
+  const production = { ...base, SESSION_SECRET: 's'.repeat(40), NODE_ENV: 'production' };
+
+  it('reads the brand and the contact URL for the User-Agent', () => {
+    expect(loadConfig({ ...base, ...brand }, '/repo').collection).toEqual({
+      botName: 'Acme',
+      botContactUrl: 'https://acme.example/bot',
+    });
+  });
+
+  it('uses a placeholder identity in development and tests', () => {
+    expect(loadConfig(base, '/repo').collection).toEqual({
+      botName: 'dev-collector',
+      botContactUrl: 'http://localhost/bot',
+    });
+  });
+
+  it('refuses to start in production without both values', () => {
+    expect(() => loadConfig(production, '/repo')).toThrow('BRAND_NAME');
+    expect(() => loadConfig({ ...production, BRAND_NAME: 'Acme' }, '/repo')).toThrow(
+      'BOT_CONTACT_URL',
+    );
+    expect(loadConfig({ ...production, ...brand }, '/repo').collection.botName).toBe('Acme');
+  });
+
+  it('refuses a contact URL that is not a URL', () => {
+    expect(() => loadConfig({ ...base, BOT_CONTACT_URL: 'contact us' }, '/repo')).toThrow(
+      'BOT_CONTACT_URL',
+    );
+  });
+});
+
 describe('loadConfig auth', () => {
   const secret = 's'.repeat(40);
 
   it('uses SESSION_SECRET and marks cookies Secure only in production', () => {
     expect(
-      loadConfig({ ...base, SESSION_SECRET: secret, NODE_ENV: 'production' }, '/repo').auth,
+      loadConfig({ ...base, ...brand, SESSION_SECRET: secret, NODE_ENV: 'production' }, '/repo')
+        .auth,
     ).toEqual({
       sessionSecret: secret,
       secureCookies: true,

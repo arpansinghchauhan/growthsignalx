@@ -78,6 +78,7 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - A feature module (controller → service → repository): `apps/api/src/modules/health/`.
 - Config files synced into tables: `apps/api/src/modules/cities/` (soft delete) and `editions/` (cached in memory); files are read with `core/config/yaml-config.ts`.
 - Source registry: `apps/api/src/modules/collection/` (`source-config.ts` reads shared + city `sources.yaml`, `SourcesService.syncFromConfig` plans create/update/pause). The sync writes config fields only; `status` and counters belong to the running system.
+- Collection (worker side): `apps/api/src/modules/collection/fetching.module.ts` wires `PoliteHttpClient` (`http/`: `host-gate.ts`, `robots.ts`, `blocked-detection.ts`, `transport.ts`), `AdapterRegistry` (`adapters/`), `FetchService` + `ArchiveService` and the `collection.fetch` job (`jobs/fetch.job.ts`). A new adapter implements `Adapter` (`adapters/adapter.ts`), is listed in the `ADAPTERS` provider of `FetchingModule`, and its key is the key of its `Source`. Test it with `tests/collection-fakes.ts` (`harness()`, `ScriptedAdapter`) and `http/tests/fakes.ts` (`FakeTransport`, `FakeClock`, `tlsError`); the real-database run is `test/fetch.int-spec.ts`.
 - Admin web auth: `apps/web/components/admin/auth-provider.tsx` (access token in memory only, one refresh at a time because the API treats a reused refresh token as theft) and `lib/admin-api.ts`. The admin pages call `/api/v1` on their own origin; `next.config.ts` rewrites it to the API on `ADMIN_HOST` only. Admin e2e tests stub the API with `page.route` and run on `127.0.0.1:3100`, which `playwright.config.ts` sets as `ADMIN_HOST` (`allowedDevOrigins` lets `next dev` serve it).
 - Bootstrap admin: `modules/identity/services/bootstrap-admin.service.ts` runs on API boot, never throws, never logs the password.
 - Soft delete and pagination: `apps/api/src/core/database/base.repository.ts`.
@@ -121,10 +122,17 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - `AuditLog` rejects UPDATE and DELETE in the database (trigger), so tests cannot clean it up: filter by fresh ids, and only TRUNCATE resets it.
 - In tests that boot `IdentityModule` with a stubbed database, also override `UserCityRoleRepository`, `AuditLogRepository` and `CitiesService` (its boot sync reads `config/cities`): see `identity/tests/fakes.ts`.
 
+- Adapters never open a connection: they call `context.http.get(url)` (the polite client, which handles gap, robots.txt, retries, TLS and captcha/login). Throwing a `FetchError` from an adapter sets the run's `errorKind`; any other error is recorded as `parse`. `ListedItem.url` is the item's identity: a URL with a Document is not fetched again unless the adapter sets `refetch: true` (pages whose content changes), in which case it is fetched each run and archived only when its sha256 differs.
+- `FetchRun` and `Document` have no soft delete: FetchRun is append-only (a trigger refuses UPDATE/DELETE, so tests leave rows behind; use a fixed probe source key), Document is written only through `DocumentRepository.createIfNew` (`createMany skipDuplicates`, so a race cannot make a duplicate).
+- A fetch run records collection problems and does not throw; only our own database or storage errors fail the job (pg-boss then retries it). `FetchRun.jobId` is the pg-boss job id (the request id of the job context).
+- `BRAND_NAME` and `BOT_CONTACT_URL` (`config.collection`) make the User-Agent `<BRAND_NAME>-bot/1.0 (+<BOT_CONTACT_URL>)`. Production refuses to start without them; dev and tests get a placeholder identity.
+
 ### Local setup (Neon)
 - Neon project `growthsignalx` (`dry-credit-69397119`). Dev = default branch, tests = branch `test`. Details and new-machine steps: ADR-0011.
 
 ### Gotchas
+- The `collection.fetch` job runs one source for up to 15 minutes (pg-boss limit); a run archives at most 150 new items (`MAX_NEW_ITEMS_PER_RUN`) and the next run continues, because the 3 s per-host gap makes a long list slow.
+- The gap is counted from the end of one request to the start of the next on the same host (`host.port`), robots.txt and redirect hops included. The gate lives in one `PoliteHttpClient` per process, so two workers would not share it: run one worker per host list.
 - In a sources.yaml flow-style row (`{ key: x, name: ... }`) a name with a comma or brackets must be quoted, or YAML splits it.
 - A source key that leaves the config is paused and stays paused if it returns: the row does not record who paused it, so an admin resumes it.
 - A deadline is a calendar date (`YYYY-MM-DD`), and "today" is the date in IST (`istDate`), never the server's UTC date.

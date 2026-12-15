@@ -16,6 +16,17 @@ export interface SourceSyncPlan {
   pause: string[];
 }
 
+export interface RunOutcome {
+  sourceId: string;
+  at: Date;
+  succeeded: boolean;
+  newItems: number;
+  /** Sets the status to `unavailable` (never over a manual pause). */
+  markUnavailable: boolean;
+  /** Sets the status back to `active` (never over a manual pause). */
+  reactivate: boolean;
+}
+
 @Injectable()
 export class SourceRepository extends BaseRepository<Source> {
   constructor(
@@ -41,6 +52,34 @@ export class SourceRepository extends BaseRepository<Source> {
         where: { key: { in: pause }, status: { not: 'paused' } },
         data: { status: 'paused' },
       }),
+    ]);
+  }
+
+  findByKey(key: string): Promise<Source | null> {
+    return this.prisma.source.findFirst({ where: { key, deletedAt: null } });
+  }
+
+  /** Counters and status after a fetch run. A manual pause is never overwritten. */
+  async recordRun(outcome: RunOutcome): Promise<void> {
+    const { sourceId, at, succeeded, newItems } = outcome;
+    const counters = succeeded
+      ? {
+          consecutiveFailures: 0,
+          lastSuccessAt: at,
+          ...(newItems > 0 ? { lastNewItemAt: at } : {}),
+        }
+      : { consecutiveFailures: { increment: 1 } };
+    const status = outcome.markUnavailable ? 'unavailable' : outcome.reactivate ? 'active' : null;
+    await this.prisma.$transaction([
+      this.prisma.source.update({ where: { id: sourceId }, data: counters }),
+      ...(status
+        ? [
+            this.prisma.source.updateMany({
+              where: { id: sourceId, status: { not: 'paused' } },
+              data: { status },
+            }),
+          ]
+        : []),
     ]);
   }
 }

@@ -1,9 +1,15 @@
-import { daysBetween, istDate } from './dates';
+import { daysBetween, istDate, istHour } from './dates';
 
 describe('IST dates', () => {
   it('takes the calendar date in Asia/Kolkata, not in UTC', () => {
     expect(istDate(new Date('2027-01-14T18:29:59Z'))).toBe('2027-01-14');
     expect(istDate(new Date('2027-01-14T18:30:00Z'))).toBe('2027-01-15');
+  });
+
+  it('takes the hour in Asia/Kolkata', () => {
+    expect(istHour(new Date('2027-01-14T18:29:59Z'))).toBe(23);
+    expect(istHour(new Date('2027-01-14T18:30:00Z'))).toBe(0);
+    expect(istHour(new Date('2027-01-14T06:00:00Z'))).toBe(11);
   });
 
   it('counts whole calendar days, forward and backward', () => {
