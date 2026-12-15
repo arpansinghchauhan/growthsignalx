@@ -6,7 +6,7 @@ This file is the owner's standing instruction for unattended runs started by `sc
 Nobody is watching: never ask a question and wait. Decide, record, continue, or stop as described below.
 
 ## 0. Start clean
-- `git checkout main && git pull`. If the working tree is dirty, stop with `AUTOPILOT: STOP dirty working tree`.
+- `git checkout main && git pull`. Check for local changes with `git status --porcelain --untracked-files=no`: if any **tracked** file is modified, stop with `AUTOPILOT: STOP dirty working tree`. Untracked files (build output, generated code, `.neon`) are not a reason to stop; never delete or commit them.
 - Check `gh auth status` and that Jira GSX is reachable. If either fails, stop.
 
 ## 1. Finish open pull requests first (oldest first)
