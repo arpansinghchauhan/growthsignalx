@@ -78,6 +78,8 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - A feature module (controller → service → repository): `apps/api/src/modules/health/`.
 - Config files synced into tables: `apps/api/src/modules/cities/` (soft delete) and `editions/` (cached in memory); files are read with `core/config/yaml-config.ts`.
 - Source registry: `apps/api/src/modules/collection/` (`source-config.ts` reads shared + city `sources.yaml`, `SourcesService.syncFromConfig` plans create/update/pause). The sync writes config fields only; `status` and counters belong to the running system.
+- Admin web auth: `apps/web/components/admin/auth-provider.tsx` (access token in memory only, one refresh at a time because the API treats a reused refresh token as theft) and `lib/admin-api.ts`. The admin pages call `/api/v1` on their own origin; `next.config.ts` rewrites it to the API on `ADMIN_HOST` only. Admin e2e tests stub the API with `page.route` and run on `127.0.0.1:3100`, which `playwright.config.ts` sets as `ADMIN_HOST` (`allowedDevOrigins` lets `next dev` serve it).
+- Bootstrap admin: `modules/identity/services/bootstrap-admin.service.ts` runs on API boot, never throws, never logs the password.
 - Soft delete and pagination: `apps/api/src/core/database/base.repository.ts`.
 - Money, Hindi dates and days left: `apps/api/src/core/i18n/locale-formatter.ts` (words in `hi.json` beside it). Hindi slugs: `apps/api/src/shared/utils/slug.ts`. IST calendar dates: `shared/utils/dates.ts`. Do not reimplement these.
 - HTTP tests on a real module graph with only the clients stubbed: `apps/api/src/modules/health/tests/health.spec.ts`.

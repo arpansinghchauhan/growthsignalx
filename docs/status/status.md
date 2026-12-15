@@ -15,6 +15,7 @@ Last updated: 2026-12-15
 | 2026-12-15 | Feature001 (GSX-14) | Web shell: host → edition proxy, ADMIN_HOST, EDITION_LOCK, design tokens, self-hosted fonts, no-raw-colour lint. Feature001 complete | Shipped |
 | 2026-12-15 | Feature002 (GSX-15) | Users, sessions, login with optional TOTP, lockout, refresh rotation with reuse detection, roles, user admin | Shipped |
 | 2026-12-15 | Feature002 (GSX-16) | Audit log (append-only, one row per admin mutation, `GET /admin/audit`), city-scoped access (`UserCityRole`, `CITY_FORBIDDEN`, `PUT /admin/users/:id/cities`) | Shipped |
+| 2026-12-16 | Feature002 (GSX-17) | Bootstrap admin from `ADMIN_BOOTSTRAP_*` (only when no admin exists, forced password change), `/admin/login` with TOTP step and forced change, admin shell, in-memory access token with single-flight refresh | Shipped |
 | 2026-12-16 | Feature003 (GSX-18) | Source model and config sync: shared + per-city `sources.yaml` into `Source` on boot, manual pause survives | Shipped |
 
 ## Quality

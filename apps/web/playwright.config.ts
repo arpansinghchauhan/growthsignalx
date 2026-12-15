@@ -6,7 +6,7 @@ export default defineConfig({
   webServer: {
     command: 'pnpm exec next dev --port 3100',
     // Development only: there is no API to resolve the host, so force an edition.
-    env: { EDITION_OVERRIDE: 'jaankar-bano' },
+    env: { EDITION_OVERRIDE: 'jaankar-bano', ADMIN_HOST: '127.0.0.1:3100' },
     url: 'http://localhost:3100',
     timeout: 180_000,
   },
