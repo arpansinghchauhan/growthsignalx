@@ -66,10 +66,10 @@ manual:
   - { key: sspy_pensions, name: सामाजिक पेंशन, category: state_schemes, tier: A, url: https://sspy-up.gov.in, reason: TLS certificate error (14 Dec 2026), frequency: weekly }
   - { key: kesco, name: KESCO बिजली, category: utilities, tier: A, url: https://kesco.co.in, reason: TLS certificate error; use 1912 and official social, frequency: daily }
   - { key: dio_press_notes, name: जिला सूचना कार्यालय प्रेस नोट, category: city_district, tier: A, reason: distributed to press, frequency: daily }
-  - { key: official_social, name: Official social accounts (DM, Police, KDA, Nagar Nigam, KESCO, Metro, Smart City, UPEIDA, UPSIDA), category: official_social, tier: B, reason: platform terms; handles listed in checklist.yaml, frequency: daily }
-  - { key: notice_boards, name: Notice boards (collectorate, tehsils, zonal offices, KDA, substations, cantonment), category: offline, tier: A, frequency: weekly }
+  - { key: official_social, name: "Official social accounts (DM, Police, KDA, Nagar Nigam, KESCO, Metro, Smart City, UPEIDA, UPSIDA)", category: official_social, tier: B, reason: platform terms; handles listed in checklist.yaml, frequency: daily }
+  - { key: notice_boards, name: "Notice boards (collectorate, tehsils, zonal offices, KDA, substations, cantonment)", category: offline, tier: A, frequency: weekly }
   - { key: newspaper_legal_notices, name: Hindi newspaper legal notices, category: offline, tier: A, frequency: daily }
   - { key: ibja_rates, name: IBJA gold/silver, category: national_money, tier: A, url: https://www.ibjarates.com, reason: paid API; terms to check, frequency: daily }
   - { key: iocl_lpg, name: IOCL LPG prices, category: national_money, tier: A, url: https://iocl.com/prices-of-petroleum-products, reason: Kanpur price not listed; confirm on the 1st, frequency: monthly }
-  - { key: fuel_prices, name: Petrol/diesel (OMCs, PPAC), category: national_money, tier: A, reason: no official Kanpur feed found, frequency: on_change }
+  - { key: fuel_prices, name: "Petrol/diesel (OMCs, PPAC)", category: national_money, tier: A, reason: no official Kanpur feed found, frequency: on_change }
   - { key: cugl_cng, name: Central UP Gas (CNG/PNG), category: national_money, tier: A, url: https://www.cugl.co.in, reason: price authority unresolved, frequency: on_change }

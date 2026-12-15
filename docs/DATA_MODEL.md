@@ -98,11 +98,34 @@ Append-only: the API has no update or delete, and a database trigger (`AuditLog_
 | ip | string? | |
 | createdAt | datetime | |
 
+### Source (Feature003, GSX-18)
+Rows come from `config/shared/sources.yaml` (`cityId` null) and `config/cities/<slug>/sources.yaml`, synced when the API boots. Mutable, soft-delete column present but unused: a key that leaves the config is set to `paused`, never deleted. Index on `cityId`.
+
+| Field | Type | Notes |
+|---|---|---|
+| id | uuid | |
+| key | string | unique, permanent, e.g. `district_office_notices` |
+| name, category | string | |
+| cityId | uuid? → City | null for state and national sources |
+| stateCode | string? | `UP` for state sources (set in the YAML) |
+| tier | enum `A` `B` `C` `D` | |
+| priority | enum `daily_core` `daily` `weekly` `event_driven` `later` `internal_only` | manual sources get it from their `frequency` |
+| method | enum `html_list` `html_js` `rss` `api` `manual` `offline` | `offline` = category `offline` in the YAML |
+| url | string? | |
+| extraUrls | string[] | further feeds of the same source (RBI notifications) |
+| schedule | string? | cron, IST; null for manual sources |
+| expectedMaxGapHours | int? | |
+| needsJs | boolean | default false; true when method is `html_js` unless the YAML says otherwise |
+| status | enum `active` `paused` `unavailable` | owned by the running system and admins; the sync never writes it, except to pause a removed key |
+| consecutiveFailures | int | |
+| lastSuccessAt, lastNewItemAt | datetime? | |
+| notes | string? | manual sources: the YAML `reason` plus "Checked by hand: <frequency>" |
+| createdAt, updatedAt, createdBy, updatedBy, deletedAt | | |
+
 ## Planned
 
 | Model | Feature | Purpose | Mutability |
 |---|---|---|---|
-| Source | 003 | Registry of official sources and adapters (tier, method, schedule, status); `cityId` null for state/national sources | mutable |
 | FetchRun | 003 | One row per adapter run, with error kind | append-only |
 | Document | 003 | Archived original file/page, sha256, page images, PII flag | immutable |
 | IntakeItem | 004 | Every item entering the pipeline (scraper, manual link, upload, press note, tip, feed) | mutable |

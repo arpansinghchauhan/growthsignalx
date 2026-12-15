@@ -77,6 +77,7 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - A background job: extend `apps/api/src/core/queue/base-job.ts`; a working example is in `apps/api/test/queue.int-spec.ts`. A domain event: extend `core/events/domain-event.ts`.
 - A feature module (controller → service → repository): `apps/api/src/modules/health/`.
 - Config files synced into tables: `apps/api/src/modules/cities/` (soft delete) and `editions/` (cached in memory); files are read with `core/config/yaml-config.ts`.
+- Source registry: `apps/api/src/modules/collection/` (`source-config.ts` reads shared + city `sources.yaml`, `SourcesService.syncFromConfig` plans create/update/pause). The sync writes config fields only; `status` and counters belong to the running system.
 - Soft delete and pagination: `apps/api/src/core/database/base.repository.ts`.
 - Money, Hindi dates and days left: `apps/api/src/core/i18n/locale-formatter.ts` (words in `hi.json` beside it). Hindi slugs: `apps/api/src/shared/utils/slug.ts`. IST calendar dates: `shared/utils/dates.ts`. Do not reimplement these.
 - HTTP tests on a real module graph with only the clients stubbed: `apps/api/src/modules/health/tests/health.spec.ts`.
@@ -122,6 +123,8 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - Neon project `growthsignalx` (`dry-credit-69397119`). Dev = default branch, tests = branch `test`. Details and new-machine steps: ADR-0011.
 
 ### Gotchas
+- In a sources.yaml flow-style row (`{ key: x, name: ... }`) a name with a comma or brackets must be quoted, or YAML splits it.
+- A source key that leaves the config is paused and stays paused if it returns: the row does not record who paused it, so an admin resumes it.
 - A deadline is a calendar date (`YYYY-MM-DD`), and "today" is the date in IST (`istDate`), never the server's UTC date.
 - The API syncs cities and editions on boot and will not start without the database or with a bad config file. The worker and scheduler do not sync: a job that needs cities depends on the API having booted once.
 - `slugify` output ends up in public URLs: store the slug when the record is created and never recompute it, so a later spelling-rule change cannot break a link.
