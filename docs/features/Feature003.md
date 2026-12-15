@@ -185,7 +185,7 @@ These are listed in YAML so they appear in the checklist (Feature005) and health
 `/admin/sources`: a table with key, name, tier, priority, status badge, last success, last new item, failures, and buttons for "Run now" and "Pause/Resume".
 
 ## 11. Acceptance criteria
-- [ ] Shared and per-city source files sync into Source rows on boot with the right `cityId`/`stateCode`; a manual pause survives a re-sync.
+- [x] Shared and per-city source files sync into Source rows on boot with the right `cityId`/`stateCode`; a manual pause survives a re-sync.
 - [ ] Each of the 11 parser modules has a fixture test (saved HTML/RSS under `tests/fixtures/<key>/`) that produces the expected items, including the empty-table cases.
 - [ ] Running a fetch twice creates no duplicate Documents.
 - [ ] A TLS error records `errorKind=tls`, sets the source `unavailable`, and never retries with verification off (test with a mocked TLS failure).

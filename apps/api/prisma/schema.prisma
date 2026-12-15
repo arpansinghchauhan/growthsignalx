@@ -34,6 +34,7 @@ model City {
   updatedBy     String?
   deletedAt     DateTime?      @db.Timestamptz(3)
   userRoles     UserCityRole[]
+  sources       Source[]
 }
 
 enum EditionStatus {
@@ -146,4 +147,67 @@ model AuditLog {
   @@index([entityType, entityId])
   @@index([actorId])
   @@index([createdAt])
+}
+
+enum SourceTier {
+  A
+  B
+  C
+  D
+}
+
+enum SourcePriority {
+  daily_core
+  daily
+  weekly
+  event_driven
+  later
+  internal_only
+}
+
+enum SourceMethod {
+  html_list
+  html_js
+  rss
+  api
+  manual
+  offline
+}
+
+enum SourceStatus {
+  active
+  paused
+  unavailable
+}
+
+/// A place official information is collected from (Feature003, ADR-0009). Rows come from
+/// config/shared/sources.yaml and config/cities/<slug>/sources.yaml; keys are permanent.
+model Source {
+  id                  String         @id @default(uuid()) @db.Uuid
+  key                 String         @unique
+  name                String
+  cityId              String?        @db.Uuid
+  city                City?          @relation(fields: [cityId], references: [id])
+  stateCode           String?
+  category            String
+  tier                SourceTier
+  priority            SourcePriority
+  method              SourceMethod
+  url                 String?
+  extraUrls           String[]
+  schedule            String?
+  expectedMaxGapHours Int?
+  needsJs             Boolean        @default(false)
+  status              SourceStatus   @default(active)
+  consecutiveFailures Int            @default(0)
+  lastSuccessAt       DateTime?      @db.Timestamptz(3)
+  lastNewItemAt       DateTime?      @db.Timestamptz(3)
+  notes               String?
+  createdAt           DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime       @updatedAt @db.Timestamptz(3)
+  createdBy           String?
+  updatedBy           String?
+  deletedAt           DateTime?      @db.Timestamptz(3)
+
+  @@index([cityId])
 }

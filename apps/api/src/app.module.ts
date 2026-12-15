@@ -6,6 +6,7 @@ import { I18nModule } from './core/i18n/i18n.module';
 import { StorageModule } from './core/storage/storage.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { CitiesModule } from './modules/cities/cities.module';
+import { CollectionModule } from './modules/collection/collection.module';
 import { EditionsModule } from './modules/editions/editions.module';
 import { HealthModule } from './modules/health/health.module';
 import { IdentityModule } from './modules/identity/identity.module';
@@ -20,6 +21,7 @@ import { IdentityModule } from './modules/identity/identity.module';
     StorageModule,
     HealthModule,
     CitiesModule,
+    CollectionModule,
     EditionsModule,
     IdentityModule,
     AuditModule,

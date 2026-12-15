@@ -112,3 +112,14 @@ One entry per ticket, newest at the bottom (docs/AUTOPILOT.md §3a).
 - **Independent review:** round 1 BLOCK: audit bypass by URL case (`/ADMIN/...`); fixed by matching the declared route, with a test. Also fixed: `@CityScoped` on a class, over-broad redaction (`totpEnabled`), unbounded `page`. Non-blocking left: audit write not in the change's transaction; guard passes a request with no city; a demoted admin keeps admin rights until the access token expires (15 min); `setCities` read-then-replace not one transaction; TRUNCATE not blocked by the trigger; `entityId` empty when neither captured nor in the URL
 - **Owner to check:** that a failed audit write must not fail the request; slugs instead of ids in `PUT /cities`; the 15-minute window in which a demoted admin still passes city and admin checks
 - **Follow-ups created:** see Jira (audit hardening)
+
+
+### GSX-18 — Source model and config sync  (2026-12-16, PR #PR, PENDING)
+- **Built:** `Source` model + enums and migration; `modules/collection` with `loadSourceConfigs` (shared + per-city `sources.yaml`, validated, duplicate keys refused), `SourcesService.syncFromConfig` on boot, `SourceRepository`; 14 adapter sources and 12 manual sources load
+- **Spec coverage:** Feature003 criterion 1 met; `FetchRun`, `Document`, adapters, scheduler and admin endpoints are later stories ([status](../features/Feature003_IMPLEMENTATION_STATUS.md))
+- **Decisions I made:** the sync never writes `status` (so manual pause and `unavailable` survive), except pausing removed keys; a removed-then-returned key stays paused because the row cannot tell who paused it; manual sources get `method manual` (`offline` for category offline), priority from `frequency` (daily, weekly; monthly and on_change become `event_driven`), notes from `reason` + frequency; `needsJs` defaults to true only for `html_js`; added optional `extraUrls`, `stateCode` to the YAML shape (RBI second feed already used `extraUrls`); added `stateCode: UP` to the six UP shared sources; quoted three manual names that were invalid YAML
+- **Deviations from the spec or ADRs:** scheduler does not sync yet (no DB module there); spec says "api and scheduler" on boot
+- **Tests:** 12 unit, 1 integration added; lint/format clean for this story's files
+- **Independent review:** pending
+- **Owner to check:** that a returning key staying paused is acceptable; the manual-source priority mapping
+- **Follow-ups created:** none

@@ -4,6 +4,7 @@
 
 adapters:
   - key: up_info_cabinet
+    stateCode: UP
     name: सूचना एवं जनसम्पर्क विभाग — कैबिनेट निर्णय
     category: state_schemes
     tier: A
@@ -13,6 +14,7 @@ adapters:
     schedule: "0 9,15,21 * * *"
     expectedMaxGapHours: 720
   - key: up_info_cm_press
+    stateCode: UP
     name: सूचना एवं जनसम्पर्क विभाग — मुख्यमंत्री प्रेस वार्ता
     category: state_schemes
     tier: A
@@ -22,6 +24,7 @@ adapters:
     schedule: "10 9,21 * * *"
     expectedMaxGapHours: 720
   - key: upsssc_notices
+    stateCode: UP
     name: UPSSSC — सूचनाएं
     category: jobs
     tier: A
@@ -32,6 +35,7 @@ adapters:
     expectedMaxGapHours: 168
     notes: Notices expire after their "Visible upto" date; must run daily.
   - key: uppsc_notices
+    stateCode: UP
     name: UPPSC — सूचनाएं
     category: jobs
     tier: A
@@ -42,6 +46,7 @@ adapters:
     expectedMaxGapHours: 168
     notes: Notices expire after their "Visible upto" date; must run daily.
   - key: upbocw_home
+    stateCode: UP
     name: निर्माण श्रमिक कल्याण बोर्ड
     category: state_schemes
     tier: A
@@ -51,6 +56,7 @@ adapters:
     schedule: "30 8 * * *"
     expectedMaxGapHours: 720
   - key: up_msme_schemes
+    stateCode: UP
     name: MSME एवं निर्यात प्रोत्साहन विभाग, उ.प्र.
     category: state_schemes
     tier: A
