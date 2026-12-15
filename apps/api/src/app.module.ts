@@ -7,6 +7,7 @@ import { StorageModule } from './core/storage/storage.module';
 import { CitiesModule } from './modules/cities/cities.module';
 import { EditionsModule } from './modules/editions/editions.module';
 import { HealthModule } from './modules/health/health.module';
+import { IdentityModule } from './modules/identity/identity.module';
 
 /** HTTP process. It never runs jobs (ADR-0006). */
 @Module({
@@ -19,6 +20,7 @@ import { HealthModule } from './modules/health/health.module';
     HealthModule,
     CitiesModule,
     EditionsModule,
+    IdentityModule,
   ],
 })
 export class AppModule {}

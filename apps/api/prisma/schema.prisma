@@ -62,3 +62,49 @@ model Edition {
   createdBy          String?
   updatedBy          String?
 }
+
+enum UserRole {
+  admin
+  editor
+  viewer
+}
+
+/// An admin-app account (Feature002). Email is stored lower-case.
+model User {
+  id                 String    @id @default(uuid()) @db.Uuid
+  email              String    @unique
+  name               String
+  passwordHash       String
+  role               UserRole
+  /// AES-256-GCM sealed (core/auth/secret-box.ts); never leaves the API.
+  totpSecret         String?
+  totpEnabled        Boolean   @default(false)
+  isActive           Boolean   @default(true)
+  /// Set for a new or bootstrap account until its owner chooses a password.
+  mustChangePassword Boolean   @default(true)
+  lastLoginAt        DateTime? @db.Timestamptz(3)
+  failedLoginCount   Int       @default(0)
+  failedWindowStart  DateTime? @db.Timestamptz(3)
+  lockedUntil        DateTime? @db.Timestamptz(3)
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
+  createdBy          String?
+  updatedBy          String?
+  deletedAt          DateTime? @db.Timestamptz(3)
+  sessions           Session[]
+}
+
+/// A login. The refresh token is `<id>.<secret>`; only the hash of the secret is stored.
+model Session {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @db.Uuid
+  user             User      @relation(fields: [userId], references: [id])
+  refreshTokenHash String
+  expiresAt        DateTime  @db.Timestamptz(3)
+  revokedAt        DateTime? @db.Timestamptz(3)
+  userAgent        String?
+  ip               String?
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([userId])
+}

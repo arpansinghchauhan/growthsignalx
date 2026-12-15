@@ -1,6 +1,6 @@
 # Feature002 — Identity, Access and Audit
 
-- **Status:** Planned
+- **Status:** In progress (GSX-15 done: users, sessions, login, TOTP, roles; audit, city scope and the login page follow in GSX-16 and GSX-17)
 - **Last Updated:** 2026-12-15
 - **Depends on:** Feature001
 
@@ -120,13 +120,13 @@ Unique (userId, cityId). Admins are global and need no rows. Editors and viewers
 - The access token is kept in memory; refresh runs on 401.
 
 ## 9. Acceptance criteria
-- [ ] Unauthenticated calls to any non-public route return 401 `UNAUTHENTICATED`; a viewer calling an editor route gets 403 `FORBIDDEN`.
-- [ ] Login works with and without TOTP; a wrong TOTP returns `AUTH_TOTP_INVALID`.
-- [ ] 5 bad passwords lock the account for 15 minutes (`AUTH_LOCKED`).
-- [ ] The refresh token rotates; reusing an old refresh token revokes the session.
-- [ ] No response ever contains `passwordHash` or `totpSecret` (test serialises every user DTO).
+- [x] Unauthenticated calls to any non-public route return 401 `UNAUTHENTICATED`; a viewer calling an editor route gets 403 `FORBIDDEN`.
+- [x] Login works with and without TOTP; a wrong TOTP returns `AUTH_TOTP_INVALID`.
+- [x] 5 bad passwords lock the account for 15 minutes (`AUTH_LOCKED`).
+- [x] The refresh token rotates; reusing an old refresh token revokes the session.
+- [x] No response ever contains `passwordHash` or `totpSecret` (test serialises every user DTO).
 - [ ] Every admin mutation writes exactly one AuditLog row with actor, action, entity and requestId.
-- [ ] The last admin cannot be deleted or demoted (`USER_LAST_ADMIN`).
+- [x] The last admin cannot be deleted or demoted (`USER_LAST_ADMIN`).
 - [ ] An editor assigned only to Kanpur gets 403 `CITY_FORBIDDEN` on another city's records (guard + service test).
 - [ ] The bootstrap admin is created only when no admin exists and must change password on first login.
 - [ ] `/admin/login` works end to end (Playwright).

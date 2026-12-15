@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 
 export type StorageConfig =
@@ -18,6 +19,15 @@ export type StorageConfig =
       endpoint: string | undefined;
     };
 
+export interface AuthConfig {
+  /** Signs access tokens and, through HKDF, seals TOTP secrets. */
+  sessionSecret: string;
+  /** Refresh cookie `Secure` flag: on everywhere except local development and tests. */
+  secureCookies: boolean;
+  /** Name shown in the authenticator app. */
+  totpIssuer: string;
+}
+
 const NODE_ENVS = ['development', 'test', 'production'] as const;
 export type NodeEnv = (typeof NODE_ENVS)[number];
 
@@ -30,6 +40,7 @@ export interface AppConfig {
   configDir: string;
   /** Edition served to unknown hosts; unset means the one config/editions marks as default. */
   defaultEdition: string | undefined;
+  auth: AuthConfig;
 }
 
 type Env = Record<string, string | undefined>;
@@ -56,12 +67,7 @@ function loadNodeEnv(env: Env): NodeEnv {
   return known;
 }
 
-function loadStorage(
-  env: Env,
-  rootDir: string,
-  port: number,
-  nodeEnv: NodeEnv,
-): StorageConfig {
+function loadStorage(env: Env, rootDir: string, port: number, nodeEnv: NodeEnv): StorageConfig {
   const driver = env.STORAGE_DRIVER || 'local';
   if (driver === 'local') {
     return {
@@ -82,6 +88,25 @@ function loadStorage(
   };
 }
 
+const MIN_SECRET_LENGTH = 32;
+
+function loadAuth(env: Env, nodeEnv: NodeEnv): AuthConfig {
+  let sessionSecret = env.SESSION_SECRET;
+  if (!sessionSecret) {
+    if (nodeEnv === 'production')
+      throw new Error('Missing required environment variable SESSION_SECRET');
+    // Dev and tests: a secret that lives only as long as this process, so sessions end on restart.
+    sessionSecret = randomBytes(32).toString('hex');
+  } else if (sessionSecret.length < MIN_SECRET_LENGTH) {
+    throw new Error(`SESSION_SECRET must be at least ${MIN_SECRET_LENGTH} characters`);
+  }
+  return {
+    sessionSecret,
+    secureCookies: nodeEnv === 'production',
+    totpIssuer: env.TOTP_ISSUER || 'GrowthSignalX Admin',
+  };
+}
+
 export function loadConfig(env: Env, rootDir: string): AppConfig {
   const port = Number(env.PORT || 3001);
   if (!Number.isInteger(port) || port <= 0) throw new Error('PORT must be a positive integer');
@@ -93,6 +118,7 @@ export function loadConfig(env: Env, rootDir: string): AppConfig {
     storage: loadStorage(env, rootDir, port, nodeEnv),
     configDir: resolve(rootDir, 'config'),
     defaultEdition: env.DEFAULT_EDITION || undefined,
+    auth: loadAuth(env, nodeEnv),
   };
 }
 

@@ -84,6 +84,8 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - Host → edition, `ADMIN_HOST`, `EDITION_LOCK`: `apps/web/proxy.ts` (thin) over `lib/edition-routing.ts` (pure rules), `lib/edition-resolver.ts` (API lookup with a 60 s cache) and `lib/config.ts` (the web app's only environment reader). Tests: `tests/edition-routing.test.ts`, `tests/proxy.test.ts`.
 - Design tokens: `apps/web/styles/tokens.css` (the only file with raw colours), `tailwind.config.ts` maps Tailwind names to the variables, `styles/fonts.css` declares the self-hosted fonts in `public/fonts/`.
 
+- Auth: guard, `@Roles`, `@CurrentUser`, JWT, TOTP and the sealed-secret box are in `apps/api/src/core/auth/`; accounts, sessions and the `/auth` and `/admin/users` routes in `apps/api/src/modules/identity/` (fakes for HTTP tests: `tests/fakes.ts`, flow tests: `tests/auth.http.spec.ts`, real-database test: `test/identity.int-spec.ts`).
+
 ### Patterns
 - Handlers return plain data; `ApiCoreModule` adds the envelope. Failures throw `AppException(code, message, status, details)`. A new code goes into API_SPEC.
 - Routes are closed by default: add `@Public()` (`core/auth`) to open one. Document each with `@ApiOperation` and `@ApiEnvelope(Dto)`; DTO fields need `@ApiProperty`.
@@ -99,7 +101,15 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - A repository extends `BaseRepository` with its Prisma delegate; extra finders must keep `deletedAt: null`.
 - Core modules build their service in a `useFactory` from `APP_CONFIG`; the service itself is a plain class that takes its dependency in the constructor, so unit tests pass a fake.
 - Anything that writes to a test database takes its URL from `assertSafeTestDatabase`.
+- Node 22 has no `crypto.argon2`, so passwords use `@node-rs/argon2` (prebuilt binary, no install script).
 - Dev runs compiled output (`tsc --watch` + `node --watch`): NestJS needs decorator metadata, which esbuild-based runners do not emit.
+
+- Auth: `AuthGuard` (core) asks an optional `TOKEN_VERIFIER` provider; `IdentityModule` is `@Global` and provides it. A test module that wants signed-in callers imports `IdentityModule` or supplies a global module that provides `TOKEN_VERIFIER`. Without one every non-public route is 401.
+- A route needs `@Roles('editor')` (or `'admin'`) to raise the minimum; the default is viewer. The guard puts the user on `request.user` (read it with `@CurrentUser()`) and the id into the request context, so logs and events carry it.
+- Access tokens are stateless: a role change, deactivation or logout takes effect on refresh, so for up to 15 minutes an old access token still works. Anything that must be immediate has to check the user row.
+- The refresh token is `<sessionId>.<secret>`; rotation is one conditional UPDATE on the old hash, so two requests with one token cannot both win, and a live session presented with a stale token is revoked (reuse).
+- `SESSION_SECRET` (32+ characters) is required in production; elsewhere an unset one is random per process. TOTP seeds are sealed with a key derived from it, so changing it locks out every TOTP user.
+- Tests that need time to pass fake only `Date` (`jest.useFakeTimers({ now, doNotFake: [...] })`, see `auth.http.spec.ts`); faking timers wholesale hangs supertest.
 
 ### Local setup (Neon)
 - Neon project `growthsignalx` (`dry-credit-69397119`). Dev = default branch, tests = branch `test`. Details and new-machine steps: ADR-0011.

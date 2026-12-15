@@ -17,7 +17,10 @@ describe('loadConfig', () => {
   });
 
   it('does not serve local files in production', () => {
-    const config = loadConfig({ ...base, NODE_ENV: 'production' }, '/repo');
+    const config = loadConfig(
+      { ...base, NODE_ENV: 'production', SESSION_SECRET: 's'.repeat(40) },
+      '/repo',
+    );
     expect(config.storage).toMatchObject({ serveFiles: false });
   });
 
@@ -81,9 +84,9 @@ describe('assertSafeTestDatabase', () => {
 
   it('refuses the dev database, including through its pooled host', () => {
     const pooled = 'postgresql://other:x@ep-dev-pooler.example.neon.tech/app?sslmode=require';
-    expect(() =>
-      assertSafeTestDatabase({ DATABASE_URL: dev, TEST_DATABASE_URL: pooled }),
-    ).toThrow('same database');
+    expect(() => assertSafeTestDatabase({ DATABASE_URL: dev, TEST_DATABASE_URL: pooled })).toThrow(
+      'same database',
+    );
   });
 
   it('ignores host case and treats loopback names as the same host', () => {
@@ -140,5 +143,44 @@ describe('loadConfig validation', () => {
     }
     expect(message).toContain(name);
     expect(message).not.toContain('u:p');
+  });
+});
+
+describe('loadConfig auth', () => {
+  const secret = 's'.repeat(40);
+
+  it('uses SESSION_SECRET and marks cookies Secure only in production', () => {
+    expect(
+      loadConfig({ ...base, SESSION_SECRET: secret, NODE_ENV: 'production' }, '/repo').auth,
+    ).toEqual({
+      sessionSecret: secret,
+      secureCookies: true,
+      totpIssuer: 'GrowthSignalX Admin',
+    });
+    expect(
+      loadConfig({ ...base, SESSION_SECRET: secret, TOTP_ISSUER: 'Ops' }, '/repo').auth,
+    ).toMatchObject({
+      secureCookies: false,
+      totpIssuer: 'Ops',
+    });
+  });
+
+  it('refuses to start in production without a SESSION_SECRET', () => {
+    expect(() => loadConfig({ ...base, NODE_ENV: 'production' }, '/repo')).toThrow(
+      'SESSION_SECRET',
+    );
+  });
+
+  it('refuses a short secret, without repeating it', () => {
+    expect(() => loadConfig({ ...base, SESSION_SECRET: 'hunter2' }, '/repo')).toThrow(
+      expect.objectContaining({ message: expect.not.stringContaining('hunter2') }),
+    );
+  });
+
+  it('makes a different throwaway secret per load in development and tests', () => {
+    const a = loadConfig(base, '/repo').auth.sessionSecret;
+    const b = loadConfig(base, '/repo').auth.sessionSecret;
+    expect(a).toHaveLength(64);
+    expect(a).not.toBe(b);
   });
 });

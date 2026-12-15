@@ -16,7 +16,7 @@ Paginated lists: `data: { "items": [], "total": 0, "page": 1, "limit": 20 }`.
 ## Auth
 - **Admin app:** session-based. Login returns a short-lived access token plus an httpOnly refresh cookie (details in Feature002).
 - **Public endpoints:** no auth, marked `@Public()`, rate-limited.
-- **Closed by default:** an endpoint without `@Public()` answers 401 `UNAUTHENTICATED`. Until Feature002 adds sessions, that is every caller.
+- **Closed by default:** an endpoint without `@Public()` answers 401 `UNAUTHENTICATED`. A valid access token (`Authorization: Bearer`) is needed, and its role must be at least the route's `@Roles()` (viewer when absent), else 403 `FORBIDDEN`.
 - **Roles:** `admin` > `editor` > `viewer`.
 
 ## Error codes
@@ -30,6 +30,15 @@ Paginated lists: `data: { "items": [], "total": 0, "page": 1, "limit": 20 }`.
 | RATE_LIMITED | 429 | Too many requests |
 | BAD_REQUEST | other 4xx | Any other client error (for example 413) |
 | EDITION_REQUIRED | 400 | A `/public/*` route without an `X-Edition` header naming a known edition |
+| AUTH_INVALID_CREDENTIALS | 401 | Wrong email or password (same answer for an unknown email and an inactive account) |
+| AUTH_LOCKED | 423 | 5 failed logins in 15 minutes; locked for 15 minutes (`details.lockedUntil`) |
+| AUTH_TOTP_REQUIRED | 401 | The password was right but the account has TOTP and no code was sent |
+| AUTH_TOTP_INVALID | 401 | Wrong TOTP code (at login it counts toward the lockout) |
+| TOTP_ALREADY_ENABLED | 409 | `totp/setup` or `totp/verify` on an account that already has TOTP |
+| TOTP_NOT_SET_UP | 409 | `totp/verify` before `totp/setup` |
+| USER_EMAIL_TAKEN | 409 | Email already used, including by a deleted user |
+| USER_LAST_ADMIN | 409 | Would remove, deactivate or demote the last active admin |
+| USER_SELF_DELETE | 409 | An admin tried to delete their own account |
 | INTERNAL | 500 | Unexpected error (the message never carries details) |
 
 Validation failures list their messages in `error.details.errors`.
@@ -47,11 +56,25 @@ Features add their own codes here (Implement.md Step 7).
 | GET | `/public/editions/resolve?host=` | Public | — | The edition that claims the host (port, case and trailing dot ignored), else the default edition. No `X-Edition` needed. `ResolveEditionQueryDto` → `EditionDto` `{ slug, name, nameLatin, domains, defaultLanguage, languages, theme, tagline, footerLine, parentLine, status: live\|planned }` |
 | GET | `/dev/files/<key>?expires&sig` | Signed link | — | Dev only: a file of the `local` storage driver. 403 bad or expired link, 404 not stored, or `s3` driver, or production. Returns the file, not the envelope; errors use the envelope. |
 
+| POST | `/auth/login` | Public | — | `LoginDto` `{ email, password, totpCode? }` → `LoginResponseDto` `{ accessToken, expiresIn: 900, user: UserDto }`; sets the refresh cookie `gsx_refresh` (httpOnly, SameSite=Strict, Secure outside dev, path `/api/v1/auth`, 7 days). The refresh token is never in the body. |
+| POST | `/auth/refresh` | Public (cookie) | — | Rotates the cookie and returns a new `LoginResponseDto`. An old token used again ends the session. 401 clears the cookie. |
+| POST | `/auth/logout` | Required | viewer | Revokes the current session, clears the cookie. `data: null` |
+| GET | `/auth/me` | Required | viewer | `UserDto` |
+| POST | `/auth/password` | Required | viewer | `ChangePasswordDto` `{ currentPassword, newPassword (12–128) }`; ends the other sessions; clears `mustChangePassword` |
+| POST | `/auth/totp/setup` | Required | viewer | `TotpSetupDto` `{ otpauthUri }` (holds the secret; shown only here) |
+| POST | `/auth/totp/verify` | Required | viewer | `TotpVerifyDto` `{ code }` → `UserDto` with `totpEnabled: true` |
+| GET | `/admin/users?page&limit` | Required | admin | `UserPageDto` |
+| POST | `/admin/users` | Required | admin | `CreateUserDto` `{ email, name, role, password }` → `UserDto` (201); `mustChangePassword` is true |
+| PATCH | `/admin/users/:id` | Required | admin | `UpdateUserDto` `{ name?, role?, isActive? }` → `UserDto`; deactivating ends the user's sessions |
+| DELETE | `/admin/users/:id` | Required | admin | Soft delete; not yourself, not the last admin. `data: null` |
+
+`UserDto` is `{ id, email, name, role, totpEnabled, isActive, mustChangePassword, lastLoginAt, createdAt }`: no hash, no secret, no lockout counters. Access tokens are HS256 JWTs (`sub`, `role`, `sid`, `iat`, `exp`) valid 15 minutes.
+
 ## Planned endpoint groups
 | Group | Feature | Prefix |
 |---|---|---|
 | Health/ping | 001 | `/health` |
-| Auth, users, audit | 002 | `/auth`, `/admin/users`, `/admin/audit` |
+| Audit, user cities (the rest of 002 is implemented) | 002 | `/admin/audit`, `/admin/users/:id/cities` |
 | Sources, fetch runs | 003 | `/admin/sources` |
 | Records (internal), processing | 004 | `/admin/records` |
 | Intake, review, corrections, checklist | 005 | `/admin/intake`, `/admin/review`, `/admin/corrections`, `/admin/checklist` |
