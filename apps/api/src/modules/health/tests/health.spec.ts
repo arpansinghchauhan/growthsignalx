@@ -37,10 +37,10 @@ describe('GET /api/v1/health', () => {
     ping.mockReset().mockResolvedValue(true);
   });
 
-  const get = () => request(app.getHttpServer()).get('/api/v1/health').expect(200);
+  const get = (status: number) => request(app.getHttpServer()).get('/api/v1/health').expect(status);
 
-  it('returns the success envelope with db and queue ok', async () => {
-    const response = await get();
+  it('returns 200 and the success envelope with db and queue ok', async () => {
+    const response = await get(200);
     expect(response.body).toMatchObject({
       success: true,
       data: { status: 'ok', db: 'ok', queue: 'ok' },
@@ -48,14 +48,25 @@ describe('GET /api/v1/health', () => {
     });
   });
 
-  it('stays alive and reports a database error', async () => {
+  it('answers 503 with the same envelope body when the database is down', async () => {
     query.mockRejectedValue(new Error('down'));
-    expect((await get()).body.data).toEqual({ status: 'degraded', db: 'error', queue: 'ok' });
+    expect((await get(503)).body).toMatchObject({
+      success: true,
+      message: 'OK',
+      data: { status: 'degraded', db: 'error', queue: 'ok' },
+      meta: { requestId: expect.any(String), traceId: expect.any(String) },
+    });
   });
 
-  it('reports a queue error', async () => {
+  it('answers 503 when the queue is down', async () => {
     ping.mockResolvedValue(false);
-    expect((await get()).body.data).toEqual({ status: 'degraded', db: 'ok', queue: 'error' });
+    expect((await get(503)).body.data).toEqual({ status: 'degraded', db: 'ok', queue: 'error' });
+  });
+
+  it('answers 503 when both are down', async () => {
+    query.mockRejectedValue(new Error('down'));
+    ping.mockRejectedValue(new Error('down'));
+    expect((await get(503)).body.data).toEqual({ status: 'degraded', db: 'error', queue: 'error' });
   });
 
   it('does not hang when a check never answers', async () => {

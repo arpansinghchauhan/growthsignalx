@@ -1,6 +1,6 @@
 # Feature001 — Implementation status
 
-Last updated: 2026-12-15. Covers **GSX-10** (scaffold), **GSX-57** (follow-ups) and **GSX-11** (API core); the rest of Feature001 is GSX-12 to GSX-14 and GSX-56.
+Last updated: 2026-12-15. Covers **GSX-10** (scaffold), **GSX-57** (follow-ups), **GSX-11** (API core) and **GSX-58** (health answers 503 when a dependency is down); the rest of Feature001 is GSX-12 to GSX-14 and GSX-56.
 
 | Item | Status | Notes |
 |---|---|---|
@@ -11,7 +11,7 @@ Last updated: 2026-12-15. Covers **GSX-10** (scaffold), **GSX-57** (follow-ups) 
 | Controllers / routes | Done for scope | `GET /api/v1/health`, dev-only file route. |
 | Jobs / schedules | Not in scope | Worker and scheduler connect to the queue; no handlers or schedules. |
 | Frontend | Skeleton | Placeholder home page, `lang="hi"`, hi/en catalogues. Tokens, fonts, Tailwind, edition middleware are GSX-14. |
-| Unit tests | Passing | 102 api, 3 web |
+| Unit tests | Passing | 103 api, 3 web |
 | Integration tests | Passing | 4 (built api, worker, scheduler against the test database) |
 | E2E tests | Passing locally | 1 Playwright (home page); CI does not run it |
 | Lint / typecheck / format | Passing | |
