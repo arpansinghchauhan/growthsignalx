@@ -113,6 +113,11 @@ export class PoliteHttpClient {
     this.gate = new HostGate(this.clock, this.options.minGapMs);
   }
 
+  /** The name robots.txt groups address: the User-Agent's product, lower case, no spaces. */
+  get productToken(): string {
+    return `${this.options.botName}-bot`.toLowerCase().replace(/\s+/g, '-');
+  }
+
   get userAgent(): string {
     return `${this.options.botName}-bot/1.0 (+${this.options.botContactUrl})`;
   }
@@ -147,16 +152,21 @@ export class PoliteHttpClient {
 
   private finish(url: URL, response: Awaited<ReturnType<HttpTransport>>): HttpResponse {
     const status = response.status;
+    const blocked = this.blockedReason(url, response);
+    if (blocked) throw new FetchError('blocked', `${blocked}: ${url.host}`, status);
     if (status >= 500) throw new FetchError('http_5xx', `HTTP ${status}`, status);
     if (status >= 400 || status >= 300) throw new FetchError('http_4xx', `HTTP ${status}`, status);
     const contentType = response.contentType;
-    const reason = detectBlocked({
-      url: url.toString(),
-      contentType,
-      html: /html/i.test(contentType) ? response.body.toString('utf8') : '',
-    });
-    if (reason) throw new FetchError('blocked', `${reason}: ${url.host}`, status);
     return { url: url.toString(), status, contentType, body: response.body };
+  }
+
+  /** A captcha or login wall is recognised whatever the status: challenge pages are often 403/503. */
+  private blockedReason(url: URL, response: Awaited<ReturnType<HttpTransport>>): string | null {
+    return detectBlocked({
+      url: url.toString(),
+      contentType: response.contentType,
+      html: /html/i.test(response.contentType) ? response.body.toString('utf8') : '',
+    });
   }
 
   private async assertAllowed(url: URL): Promise<void> {
@@ -175,13 +185,22 @@ export class PoliteHttpClient {
     let rules: RobotsRules;
     let ttl = this.options.robotsTtlMs;
     try {
-      const response = await this.requestWithRetries(robotsUrl);
+      let response = await this.requestWithRetries(robotsUrl);
+      for (let hop = 0; response.status >= 300 && response.status < 400; hop++) {
+        // RFC 9309: follow up to five redirects; a robots.txt that never resolves is unreadable.
+        if (!response.location || hop >= this.options.maxRedirects) {
+          throw new FetchError('network', 'robots.txt redirect did not resolve');
+        }
+        response = await this.requestWithRetries(
+          this.parse(new URL(response.location, robotsUrl).toString()),
+        );
+      }
       if (response.status >= 500) throw new FetchError('http_5xx', `HTTP ${response.status}`);
       if (response.status >= 400) {
         // No robots.txt: everything is allowed (RFC 9309).
         rules = ALLOW_ALL;
       } else {
-        rules = parseRobots(response.body.toString('utf8'), this.options.botName);
+        rules = parseRobots(response.body.toString('utf8'), this.productToken);
       }
     } catch (error) {
       const failure = classify(error);
@@ -202,7 +221,7 @@ export class PoliteHttpClient {
       let failure: FetchError;
       try {
         const response = await this.once(url);
-        if (response.status < 500) return response;
+        if (response.status < 500 || this.blockedReason(url, response)) return response;
         failure = new FetchError('http_5xx', `HTTP ${response.status}`, response.status);
         if (attempt >= retries) return response;
       } catch (error) {

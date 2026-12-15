@@ -82,6 +82,25 @@ describe('PoliteHttpClient', () => {
       expect(net.urls().filter((url) => url === ROBOTS)).toHaveLength(2);
     });
 
+    it('follows a redirect of robots.txt and obeys the rules it finds', async () => {
+      net.on(ROBOTS, { status: 301, location: 'https://www.site.gov.in/robots.txt' });
+      net.on('https://www.site.gov.in/robots.txt', {
+        contentType: 'text/plain',
+        body: Buffer.from('User-agent: *\nDisallow: /'),
+      });
+      net.on(PAGE, {});
+      expect((await failureOf(PAGE)).kind).toBe('blocked');
+    });
+
+    it('obeys a group that names the bot by the product in its User-Agent', async () => {
+      net.on(ROBOTS, {
+        contentType: 'text/plain',
+        body: Buffer.from('User-agent: ExampleBrand-bot\nDisallow: /\n\nUser-agent: *\nAllow: /'),
+      });
+      net.on(PAGE, {});
+      expect((await failureOf(PAGE)).kind).toBe('blocked');
+    });
+
     it('treats an unreadable robots.txt (5xx) as "do not crawl"', async () => {
       net.on(ROBOTS, { status: 503 });
       net.on(PAGE, {});
@@ -175,6 +194,12 @@ describe('PoliteHttpClient', () => {
       net.on(PAGE, { status: 302, location: '/user/login' });
       net.on('https://site.gov.in/user/login', { body: Buffer.from('<p>sign in</p>') });
       expect((await failureOf(PAGE)).kind).toBe('blocked');
+    });
+
+    it('recognises a captcha wall served as 403, without retrying', async () => {
+      net.on(PAGE, { status: 403, body: Buffer.from('<div class="g-recaptcha"></div>') });
+      expect((await failureOf(PAGE)).kind).toBe('blocked');
+      expect(net.urls().filter((url) => url === PAGE)).toHaveLength(1);
     });
 
     it('does not look inside a PDF', async () => {
