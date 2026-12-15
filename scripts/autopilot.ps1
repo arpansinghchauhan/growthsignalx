@@ -6,8 +6,8 @@
 #>
 param(
   [int]$MaxTickets = 500,        # safety cap on runs; autopilot normally ends with IDLE when the backlog is done
-  [int]$LimitWaitMinutes = 30,   # wait after a usage-limit message, then retry
-  [int]$MaxLimitWaits = 12       # give up after this many waits in a row
+  [int]$LimitWaitMinutes = 30,   # wait when a limit message gives no reset time
+  [int]$MaxLimitWaits = 60       # give up after this many limit waits in a row (each waits until the stated reset)
 )
 $ErrorActionPreference = 'Continue'
 Set-Location (Split-Path $PSScriptRoot -Parent)
@@ -32,12 +32,34 @@ while ($done -lt $MaxTickets) {
   if ($text -match 'AUTOPILOT: RETRY')    { $retries++; if ($retries -gt 12) { Write-Host 'Still failing after 12 retries. Stopping.'; break }; Write-Host 'Temporary problem. Retrying in 15 minutes.'; Start-Sleep -Seconds 900; continue }
   if ($text -match 'AUTOPILOT: IDLE')     { Write-Host 'Nothing left that autopilot may do.'; break }
   if ($text -match 'AUTOPILOT: STOP')     { Write-Host "Autopilot stopped itself. See $log"; break }
-  # No result line: treat as a Claude usage limit only if the output says so.
-  if ($text -match "(?i)(usage limit|you've hit your limit|limit reached|limit will reset|resets at)") {
+  # No result line: is it a Claude usage limit? Match any wording that mentions a limit or credits.
+  if ($text -match "(?i)(hit your .{0,30}limit|usage limit|limit reached|limit will reset|out of (usage )?credits|resets? (at )?\d{1,2}(:\d{2})?\s*(am|pm))") {
     $waits++
     if ($waits -gt $MaxLimitWaits) { Write-Host 'Usage limit persists. Stopping.'; break }
-    Write-Host "Usage limit. Waiting $LimitWaitMinutes minutes ($waits/$MaxLimitWaits)."
-    Start-Sleep -Seconds ($LimitWaitMinutes * 60); continue
+    $sleepSeconds = $LimitWaitMinutes * 60
+    # If the message names the reset time ("resets 10:40am"), sleep until 5 minutes after it.
+    $reset = $null
+    # Weekly limits name a date: "resets Dec 18, 10am".
+    if ($text -match '(?i)resets?\s+(on\s+)?([A-Z][a-z]{2,8})\s+(\d{1,2}),?\s+(at\s+)?(\d{1,2})(:(\d{2}))?\s*(am|pm)') {
+      $stamp = "{0} {1} {2} {3}:{4} {5}" -f $Matches[2], $Matches[3], (Get-Date).Year, $Matches[5], $(if ($Matches[7]) { $Matches[7] } else { '00' }), $Matches[8]
+      try {
+        $reset = [datetime]::Parse($stamp, [Globalization.CultureInfo]::InvariantCulture).AddMinutes(5)
+        if ($reset -lt (Get-Date).AddDays(-1)) { $reset = $reset.AddYears(1) }
+        $wait = ($reset - (Get-Date)).TotalSeconds
+        if ($wait -gt 60 -and $wait -lt 8 * 24 * 3600) { $sleepSeconds = [int]$wait }
+      } catch { $reset = $null }
+    }
+    if (-not $reset -and $text -match '(?i)resets?\s+(at\s+)?(\d{1,2})(:(\d{2}))?\s*(am|pm)') {
+      $h = [int]$Matches[2] % 12; if ($Matches[5] -ieq 'pm') { $h += 12 }
+      $m = if ($Matches[4]) { [int]$Matches[4] } else { 0 }
+      $reset = (Get-Date).Date.AddHours($h).AddMinutes($m + 5)
+      if ($reset -le (Get-Date)) { $reset = $reset.AddDays(1) }
+      $wait = ($reset - (Get-Date)).TotalSeconds
+      if ($wait -gt 60 -and $wait -lt 8 * 24 * 3600) { $sleepSeconds = [int]$wait }
+    }
+    Write-Host ("Usage limit. Waiting until {0:HH:mm} ({1}/{2})." -f (Get-Date).AddSeconds($sleepSeconds), $waits, $MaxLimitWaits)
+    $crashes = 0
+    Start-Sleep -Seconds $sleepSeconds; continue
   }
   # No result line and no limit message: the run crashed or was cut off. Retry a few times.
   $crashes++
