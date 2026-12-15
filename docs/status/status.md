@@ -21,6 +21,7 @@ Last updated: 2026-12-15
 | 2026-12-17 | Feature003 (GSX-20) | Kanpur parsers: district office notices, tenders, recruitment, past notices (paged crawl), Nagar Nigam tenders, KDA home; generic `HtmlListAdapter` | Shipped |
 | 2026-12-17 | Feature003 (GSX-21) | UP state and national parsers: cabinet and CM press, UPSSSC and UPPSC (visible-upto in `listingExtra`), UPBOCW, MSME schemes, RBI RSS, PIB RSS (feed discovery incl. Lucknow); generic `RssAdapter` | Shipped |
 | 2026-12-16 | Feature003 (GSX-22) | `pnpm reach`: reachability probe of every adapter URL (status, TLS, time, captcha/login, robots) writing `docs/REACHABILITY.md`; manual sources verified in config | Shipped (report to be generated on the India server) |
+| 2026-12-16 | Feature004 (GSX-23) | Intake model and render step: `IntakeItem`, `processing.render` job (PDF → page images via mupdf only, images pass through, HTML → screenshot + main text), intake opened for every archived document | Shipped |
 
 ## Quality
 | Check | Status |

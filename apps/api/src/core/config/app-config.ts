@@ -37,6 +37,13 @@ export interface CollectionConfig {
   botContactUrl: string;
 }
 
+export interface ProcessingConfig {
+  /** Resolution of PDF page images (`RENDER_DPI`, 150–200, ADR-0005). */
+  renderDpi: number;
+  /** Pages rendered per document (`RENDER_MAX_PAGES`, default 30). */
+  renderMaxPages: number;
+}
+
 const NODE_ENVS = ['development', 'test', 'production'] as const;
 export type NodeEnv = (typeof NODE_ENVS)[number];
 
@@ -51,6 +58,7 @@ export interface AppConfig {
   defaultEdition: string | undefined;
   auth: AuthConfig;
   collection: CollectionConfig;
+  processing: ProcessingConfig;
 }
 
 type Env = Record<string, string | undefined>;
@@ -141,6 +149,23 @@ function loadCollection(env: Env, nodeEnv: NodeEnv): CollectionConfig {
   };
 }
 
+function intInRange(env: Env, name: string, fallback: number, min: number, max: number): number {
+  const raw = env[name]?.trim();
+  if (!raw) return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new Error(`${name} must be a whole number from ${min} to ${max}`);
+  }
+  return value;
+}
+
+function loadProcessing(env: Env): ProcessingConfig {
+  return {
+    renderDpi: intInRange(env, 'RENDER_DPI', 170, 150, 200),
+    renderMaxPages: intInRange(env, 'RENDER_MAX_PAGES', 30, 1, 100),
+  };
+}
+
 export function loadConfig(env: Env, rootDir: string): AppConfig {
   const port = Number(env.PORT || 3001);
   if (!Number.isInteger(port) || port <= 0) throw new Error('PORT must be a positive integer');
@@ -154,6 +179,7 @@ export function loadConfig(env: Env, rootDir: string): AppConfig {
     defaultEdition: env.DEFAULT_EDITION || undefined,
     auth: loadAuth(env, nodeEnv),
     collection: loadCollection(env, nodeEnv),
+    processing: loadProcessing(env),
   };
 }
 

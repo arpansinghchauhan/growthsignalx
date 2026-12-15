@@ -16,10 +16,22 @@ export interface NewDocument {
   listingExtra: Prisma.InputJsonObject | null;
 }
 
-/** Documents are immutable: this repository can add one and read, nothing else. */
+/** Documents are immutable: this repository can add one, read, and record its rendered pages. */
 @Injectable()
 export class DocumentRepository {
   constructor(private readonly prisma: PrismaService) {}
+
+  findById(id: string): Promise<Document | null> {
+    return this.prisma.document.findUnique({ where: { id } });
+  }
+
+  /**
+   * The only change a stored document gets: where its page images are (Feature004 render step).
+   * The original bytes and their hash are never touched.
+   */
+  async setPages(id: string, pageCount: number, pageImageKeys: string[]): Promise<void> {
+    await this.prisma.document.update({ where: { id }, data: { pageCount, pageImageKeys } });
+  }
 
   /** The newest stored version of a document address. */
   latestByOriginUrl(originUrl: string): Promise<Document | null> {
