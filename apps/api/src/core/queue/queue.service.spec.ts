@@ -5,6 +5,7 @@ function fakeClient() {
   const listeners: ((error: Error) => void)[] = [];
   return {
     start: jest.fn(async () => {}),
+    getQueues: jest.fn(async () => [] as unknown[]),
     stop: jest.fn(async () => {}),
     on: jest.fn((_event: 'error', listener: (error: Error) => void) => listeners.push(listener)),
     emit: (error: Error) => listeners.forEach((listener) => listener(error)),
@@ -33,5 +34,40 @@ describe('QueueService', () => {
   it('shutting down before start does nothing', async () => {
     const queue = new QueueService(async () => fakeClient() as QueueClient);
     await expect(queue.onApplicationShutdown()).resolves.toBeUndefined();
+  });
+});
+
+describe('QueueService.ping', () => {
+  const healthy = fakeClient;
+
+  it('a lazy queue connects on the first ping, not at module init', async () => {
+    const client = healthy();
+    const queue = new QueueService(async () => client as QueueClient, { lazy: true });
+    await queue.onModuleInit();
+    expect(client.start).not.toHaveBeenCalled();
+    expect(await queue.ping()).toBe(true);
+    expect(await queue.ping()).toBe(true);
+    expect(client.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports false when the queue cannot start, releases it and tries again next time', async () => {
+    const log = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+    const broken = healthy();
+    broken.start.mockRejectedValue(new Error('refused'));
+    const create = jest.fn(async () => broken as QueueClient);
+    const queue = new QueueService(create, { lazy: true });
+    expect(await queue.ping()).toBe(false);
+    expect(broken.stop).toHaveBeenCalled();
+    expect(await queue.ping()).toBe(false);
+    expect(create).toHaveBeenCalledTimes(2);
+    log.mockRestore();
+  });
+
+  it('reports false when the query fails', async () => {
+    const log = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+    const client = healthy();
+    client.getQueues.mockRejectedValue(new Error('gone'));
+    expect(await new QueueService(async () => client as QueueClient).ping()).toBe(false);
+    log.mockRestore();
   });
 });

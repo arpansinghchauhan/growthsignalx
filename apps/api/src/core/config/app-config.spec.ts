@@ -96,3 +96,25 @@ describe('migrationUrl', () => {
     expect(migrationUrl({ DATABASE_URL: pooled })).toBe(pooled);
   });
 });
+
+describe('loadConfig validation', () => {
+  it('reads NODE_ENV, defaulting to development', () => {
+    expect(loadConfig(base, '/repo').nodeEnv).toBe('development');
+    expect(loadConfig({ ...base, NODE_ENV: 'test' }, '/repo').nodeEnv).toBe('test');
+  });
+
+  it.each([
+    ['NODE_ENV', 'prod'],
+    ['DATABASE_URL', 'mysql://u:p@h/db'],
+    ['DATABASE_URL', 'not a url'],
+  ])('rejects %s=%s by name, without printing the value', (name, value) => {
+    let message = '';
+    try {
+      loadConfig({ ...base, [name]: value }, '/repo');
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain(name);
+    expect(message).not.toContain('u:p');
+  });
+});

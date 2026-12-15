@@ -1,9 +1,10 @@
 // Models arrive with the features that own them (see docs/DATA_MODEL.md).
 
 generator client {
-  provider     = "prisma-client"
-  output       = "../src/core/database/generated"
-  moduleFormat = "cjs"
+  provider            = "prisma-client"
+  output              = "../src/core/database/generated"
+  moduleFormat        = "cjs"
+  importFileExtension = ""
 }
 
 datasource db {

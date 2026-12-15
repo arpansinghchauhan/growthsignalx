@@ -9,7 +9,7 @@ Base path: `/api/v1`. JSON. OpenAPI generated at `/api/docs` (non-production onl
 Errors:
 ```json
 { "success": false, "message": "Human-readable message", "data": null,
-  "meta": { "requestId": "…" }, "error": { "code": "RECORD_PUBLISH_GATE_FAILED", "details": {} } }
+  "meta": { "requestId": "…", "traceId": "…" }, "error": { "code": "RECORD_PUBLISH_GATE_FAILED", "details": {} } }
 ```
 Paginated lists: `data: { "items": [], "total": 0, "page": 1, "limit": 20 }`.
 
@@ -27,14 +27,18 @@ Paginated lists: `data: { "items": [], "total": 0, "page": 1, "limit": 20 }`.
 | NOT_FOUND | 404 | Entity not found |
 | CONFLICT | 409 | Unique/version conflict |
 | RATE_LIMITED | 429 | Too many requests |
-| INTERNAL | 500 | Unexpected error |
+| BAD_REQUEST | other 4xx | Any other client error (for example 413) |
+| INTERNAL | 500 | Unexpected error (the message never carries details) |
+
+Validation failures list their messages in `error.details.errors`.
 
 Features add their own codes here (Implement.md Step 7).
 
 ## Implemented endpoints
 | Method | Path | Auth | Min role | Description |
 |---|---|---|---|---|
-| GET | `/dev/files/<key>?expires&sig` | Signed link | — | Dev only: a file of the `local` storage driver. 403 bad or expired link, 404 not stored, or `s3` driver, or production. Returns the file, not the envelope. |
+| GET | `/health` | Public | — | Always 200 while the process is up. `data`: `HealthDto` `{ status: ok\|degraded, db: ok\|error, queue: ok\|error }`; a check that takes over 5 s is an error. |
+| GET | `/dev/files/<key>?expires&sig` | Signed link | — | Dev only: a file of the `local` storage driver. 403 bad or expired link, 404 not stored, or `s3` driver, or production. Returns the file, not the envelope; errors use the envelope. |
 
 ## Planned endpoint groups
 | Group | Feature | Prefix |
