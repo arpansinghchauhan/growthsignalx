@@ -3,10 +3,12 @@
 // Tests set GSX_ALLOW_FIXTURES=1 and GSX_JIRA_FIXTURE=<json file keyed by issue key>; without both it is ignored.
 import { Buffer } from 'node:buffer';
 import fs from 'node:fs';
-import { normaliseIssue } from './jira.lib.mjs';
+import { allComments, normaliseIssue } from './jira.lib.mjs';
 
+export const fixturesEnabled = () =>
+  process.env.GSX_ALLOW_FIXTURES === '1' && Boolean(process.env.GSX_JIRA_FIXTURE);
 const fixture = () =>
-  process.env.GSX_ALLOW_FIXTURES === '1' && process.env.GSX_JIRA_FIXTURE
+  fixturesEnabled()
     ? JSON.parse(fs.readFileSync(process.env.GSX_JIRA_FIXTURE, 'utf8').replace(/^\uFEFF/, ''))
     : null;
 
@@ -42,9 +44,21 @@ export async function getIssue(key) {
     if (!fx[key]) throw new Error(`fixture has no ${key}`);
     return fx[key];
   }
-  return normaliseIssue(
-    await call('GET', `/rest/api/3/issue/${key}?fields=status,labels,comment,issuelinks`),
+  const id = encodeURIComponent(key);
+  const issue = await call('GET', `/rest/api/3/issue/${id}?fields=status,labels,issuelinks`);
+  const comments = await allComments((startAt) =>
+    call('GET', `/rest/api/3/issue/${id}/comment?startAt=${startAt}&maxResults=100`),
   );
+  const result = normaliseIssue({ ...issue, fields: { ...issue.fields, comment: { comments } } });
+  if (!result || result.key !== key) throw new Error('Jira returned the wrong issue');
+  return { ...result, commentsComplete: true };
+}
+
+export async function getActorAccountId() {
+  if (fixturesEnabled()) return 'fixture-executor';
+  const actor = await call('GET', '/rest/api/3/myself');
+  if (!actor?.accountId) throw new Error('Jira execution account ID is unavailable');
+  return actor.accountId;
 }
 
 export async function applyActions(key, acts) {

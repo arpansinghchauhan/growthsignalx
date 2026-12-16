@@ -65,19 +65,29 @@ export function validateAuthorization(a, now = new Date()) {
       'deploymentEffect "none" and deploymentBehavior.autoDeployOnMerge false are required: production-affecting work is not autonomous',
     );
   const L = a.limits ?? {};
-  if (!(L.maxRuntimeMinutes > 0) || !(L.maxBudgetUsd > 0))
+  if (
+    !Number.isFinite(L.maxRuntimeMinutes) ||
+    L.maxRuntimeMinutes <= 0 ||
+    !Number.isFinite(L.maxBudgetUsd) ||
+    L.maxBudgetUsd <= 0
+  )
     return bad(
       'limits.maxRuntimeMinutes and limits.maxBudgetUsd must be positive (cost/effort ceiling)',
     );
+  if (
+    typeof a.deploymentBehavior?.evidenceRef !== 'string' ||
+    !a.deploymentBehavior.evidenceRef.trim()
+  )
+    return bad('deploymentBehavior.evidenceRef must identify owner-verified provider evidence');
   if (typeof a.recoveryPath !== 'string' || a.recoveryPath.trim().length < 10)
     return bad('recoveryPath (how a bad merge is reverted) is required');
   return { ok: true, reason: '' };
 }
 
 /** Live authority: schema, expiry and the Jira approval. `ws` is the workstream issue read just now. */
-export const authorityNow = (auth, ws, now = new Date()) => {
+export const authorityNow = (auth, ws, now = new Date(), identity = {}) => {
   const v = validateAuthorization(auth, now);
-  return v.ok ? verifyGrant(auth, ws) : v;
+  return v.ok ? verifyGrant(auth, ws, identity.ownerAccountId, identity.actorAccountId) : v;
 };
 
 export const authorizationSummary = (a) =>
@@ -87,7 +97,7 @@ export const authorizationSummary = (a) =>
     `Repository ${a.repo}, base ${a.baseBranch}. Approval: Jira ${a.jira.issue} comment ${a.jira.approvalCommentId}. Autonomous merge of low-risk PRs: allowed after the merge gate passes. Migrations: never autonomous.`,
     `Limits: ${a.limits.maxRuntimeMinutes} min, USD ${a.limits.maxBudgetUsd}. Excluded paths: ${a.excludedPaths.join(', ') || 'none beyond the protected list'}.`,
     `Excluded actions: ${[...new Set([...ALWAYS_EXCLUDED, ...a.excludedActions])].join('; ')}.`,
-    'Before starting an issue run `node scripts/autopilot/gate.mjs start <GSX-n>`; before merging run `node scripts/autopilot/gate.mjs merge <pr>`. If either refuses, do not proceed.',
+    'Before starting an issue run `node scripts/autopilot/gate.mjs start <GSX-n>`; before merging run `node scripts/autopilot/gate.mjs check-merge <pr>`. If either refuses, do not proceed.',
   ].join('\n');
 
 /** merged = verified merges only [{pr, head, mergeCommit, ticket, ci}]; approvedMerges = gate passes awaiting a merge. */
@@ -104,6 +114,8 @@ export const emptyLedger = (authId) => ({
 export function evaluateAction(auth, kind, { openPrs = [], pr } = {}) {
   const refuse = (reason) => ({ ok: false, reason });
   const excluded = [...ALWAYS_EXCLUDED, ...auth.excludedActions].join(' ').toLowerCase();
+  if (auth.excludedActions.some((a) => a.toLowerCase() === kind.toLowerCase()))
+    return refuse(`action "${kind}" is excluded`);
   if (kind === 'retarget-pr') {
     if (!openPrs.some((p) => p.number === Number(pr)))
       return refuse(`PR #${pr} is not an authorized PR: it must not be edited`);
@@ -166,9 +178,10 @@ export function evaluateMerge({
   requiredContexts,
   threads,
   now = new Date(),
+  identity,
 }) {
   const reasons = [];
-  const v = authorityNow(auth, ws, now);
+  const v = authorityNow(auth, ws, now, identity);
   if (!v.ok) return { ok: false, reasons: [v.reason] };
   const ticket = ticketOfBranch(pr.headRefName);
   if (!ticket || !auth.tickets.includes(ticket))
@@ -176,7 +189,8 @@ export function evaluateMerge({
   else {
     if (!ledger.started.includes(ticket))
       reasons.push(`${ticket} was never started through the gate`);
-    else if (ledger.completed.includes(ticket)) reasons.push(`${ticket} is already completed`);
+    else if (ledger.completed.includes(ticket) || ledger.needsOwner.includes(ticket))
+      reasons.push(`${ticket} is already finished in this batch`);
     const e = ticketEligible(auth, ledger, ticket, jira?.issue, jira?.deps);
     if (!e.ok) reasons.push(e.reason);
   }
@@ -184,8 +198,7 @@ export function evaluateMerge({
     reasons.push('batch merge limit reached');
   if (pr.baseRefName !== auth.baseBranch)
     reasons.push(`PR targets ${pr.baseRefName}, not the granted ${auth.baseBranch}`);
-  if (pr.repo && pr.repo !== auth.repo)
-    reasons.push(`PR is in ${pr.repo}, not the granted ${auth.repo}`);
+  if (pr.repo !== auth.repo) reasons.push(`PR is in ${pr.repo}, not the granted ${auth.repo}`);
   if (pr.state !== 'OPEN' || pr.isDraft) reasons.push('PR is not open and ready');
   if (pr.mergeable !== 'MERGEABLE' || !['CLEAN', 'HAS_HOOKS'].includes(pr.mergeStateStatus))
     reasons.push(

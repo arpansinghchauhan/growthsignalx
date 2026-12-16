@@ -24,8 +24,8 @@ import {
   ticketOfBranch,
   validateAuthorization,
 } from './gate.lib.mjs';
-import { planJiraSync } from './jira.lib.mjs';
-import { applyActions, getIssue } from './jira.mjs';
+import { grantDigest, grantLine, planJiraSync, ticketEligible } from './jira.lib.mjs';
+import { applyActions, fixturesEnabled, getActorAccountId, getIssue } from './jira.mjs';
 
 const args = process.argv.slice(2);
 const [cmd, arg, arg2] = args;
@@ -39,7 +39,7 @@ const out = (o, code = 0) => (
   process.exit(code)
 );
 const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, ''));
-const fixturesAllowed = process.env.GSX_ALLOW_FIXTURES === '1';
+const fixturesAllowed = fixturesEnabled();
 
 let auth = null;
 try {
@@ -48,17 +48,22 @@ try {
   /* reported by validateAuthorization */
 }
 const needLive =
-  !['status', 'summary'].includes(cmd) && !(cmd === 'auth-check' && !args.includes('--live'));
+  !['status', 'summary', 'grant-line'].includes(cmd) &&
+  !(cmd === 'auth-check' && !args.includes('--live'));
 let ws = null;
 let wsError = '';
+const identity = { ownerAccountId: process.env.GSX_OWNER_ACCOUNT_ID };
 if (needLive && validateAuthorization(auth).ok) {
   try {
+    if (!fixturesAllowed && gh.repoSlug() !== auth.repo)
+      throw new Error('working repository does not match grant');
+    identity.actorAccountId = await getActorAccountId();
     ws = await getIssue(auth.jira.issue);
   } catch (e) {
     wsError = String(e.message).slice(0, 160);
   }
 }
-const valid = needLive ? authorityNow(auth, ws) : validateAuthorization(auth);
+const valid = needLive ? authorityNow(auth, ws, new Date(), identity) : validateAuthorization(auth);
 if (!valid.ok && wsError) valid.reason += ` (${wsError})`;
 if (cmd === 'auth-check')
   out(
@@ -68,22 +73,75 @@ if (cmd === 'auth-check')
       maxTickets: auth?.maxTickets ?? 0,
       tickets: auth?.tickets ?? [],
       limits: auth?.limits ?? null,
+      grantDigest: valid.ok ? grantDigest(auth) : null,
     },
     valid.ok ? 0 : 1,
   );
 if (!valid.ok) out({ ok: false, reasons: [valid.reason] }, 1);
+if (cmd === 'grant-line') out(grantLine(auth));
 
-let ledger = fs.existsSync(ledgerFile) ? readJson(ledgerFile) : emptyLedger(auth.id);
-if (ledger.authId !== auth.id) ledger = emptyLedger(auth.id); // a new authorization starts a new batch
+let ledger;
+try {
+  ledger = fs.existsSync(ledgerFile)
+    ? readJson(ledgerFile)
+    : {
+        ...emptyLedger(auth.id),
+        grantDigest: grantDigest(auth),
+        fixtureOnly: Boolean(fixturesAllowed),
+      };
+  if (
+    ledger.authId !== auth.id ||
+    ledger.grantDigest !== grantDigest(auth) ||
+    ledger.fixtureOnly !== Boolean(fixturesAllowed) ||
+    ['started', 'completed', 'needsOwner', 'merged', 'approvedMerges'].some(
+      (k) => !Array.isArray(ledger[k]),
+    )
+  )
+    throw new Error('batch ledger is damaged or does not match the grant; preserve it');
+} catch (e) {
+  out({ ok: false, reasons: [String(e.message)] }, 1);
+}
 ledger.approvedMerges ??= [];
 const save = () => fs.writeFileSync(ledgerFile, JSON.stringify(ledger, null, 2));
 
 /** Jira evidence for one ticket and its approved dependencies, read now. Throws if unreadable. */
 async function jiraFor(ticket) {
+  if (!auth.tickets.includes(ticket)) throw new Error('ticket is outside the authorized scope');
   const issue = await getIssue(ticket);
   const deps = {};
   for (const d of auth.dependencies[ticket] ?? []) deps[d] = await getIssue(d);
   return { issue, deps };
+}
+
+async function eligiblePrs() {
+  if (fixturesAllowed) throw new Error('live PR reads disabled in fixture mode');
+  const prs = JSON.parse(
+    gh.run('gh', [
+      'pr',
+      'list',
+      '--state',
+      'open',
+      '--json',
+      'number,headRefName,title,baseRefName',
+    ]),
+  );
+  const mine = [];
+  for (const p of prs.map((p) => ({ ...p, ticket: ticketOfBranch(p.headRefName) }))) {
+    if (
+      !p.ticket ||
+      !auth.tickets.includes(p.ticket) ||
+      ledger.completed.includes(p.ticket) ||
+      ledger.needsOwner.includes(p.ticket)
+    )
+      continue;
+    const j = await jiraFor(p.ticket);
+    if (
+      ticketEligible(auth, ledger, p.ticket, j.issue, j.deps).ok &&
+      (ledger.started.includes(p.ticket) || ledger.started.length < auth.maxTickets)
+    )
+      mine.push(p);
+  }
+  return mine;
 }
 
 try {
@@ -111,7 +169,8 @@ try {
     case 'complete':
     case 'needs-owner': {
       const key = cmd === 'complete' ? 'completed' : 'needsOwner';
-      if (!ledger.started.includes(arg)) out({ ok: false, reason: `${arg} was never started` }, 1);
+      if (!auth.tickets.includes(arg) || !ledger.started.includes(arg))
+        out({ ok: false, reason: `${arg} was never started` }, 1);
       if (cmd === 'complete' && !ledger.merged.some((m) => m.ticket === arg && m.ci === 'green'))
         out({ ok: false, reason: `${arg} has no verified merge with green post-merge CI` }, 1);
       if (!ledger[key].includes(arg)) ledger[key].push(arg);
@@ -120,28 +179,19 @@ try {
       break;
     }
     case 'open-prs': {
-      const prs = JSON.parse(
-        gh.run('gh', ['pr', 'list', '--state', 'open', '--json', 'number,headRefName,title']),
-      );
-      const mine = [];
-      for (const p of prs.map((p) => ({ ...p, ticket: ticketOfBranch(p.headRefName) }))) {
-        if (!p.ticket || !auth.tickets.includes(p.ticket)) continue;
-        const issue = await getIssue(p.ticket);
-        if (!issue.labels.includes('needs-owner')) mine.push(p);
-      }
-      out(mine);
+      out(await eligiblePrs());
       break;
     }
     case 'action': {
-      const prs = JSON.parse(
-        gh.run('gh', ['pr', 'list', '--state', 'open', '--json', 'number,headRefName']),
-      ).filter((p) => auth.tickets.includes(ticketOfBranch(p.headRefName)));
+      const prs = (await eligiblePrs()).filter((p) => ledger.started.includes(p.ticket));
       const r = evaluateAction(auth, String(arg), { openPrs: prs, pr: arg2 });
       out(r, r.ok ? 0 : 1);
       break;
     }
     case 'check-merge': {
-      const fx = fixturesAllowed && opt('--fixture') ? readJson(opt('--fixture')) : null;
+      if (Boolean(opt('--fixture')) !== Boolean(fixturesAllowed))
+        throw new Error('fixture mode requires both explicit test settings and a PR fixture');
+      const fx = fixturesAllowed ? readJson(opt('--fixture')) : null;
       let ctx = fx;
       if (!ctx) {
         const slug = gh.repoSlug();
@@ -168,20 +218,24 @@ try {
       }
       const t = ticketOfBranch(ctx.pr.headRefName);
       const jira = t && auth.tickets.includes(t) ? await jiraFor(t).catch(() => null) : null;
-      const r = evaluateMerge({ auth, ledger, ws, jira, ...ctx });
+      const r = evaluateMerge({ ...ctx, auth, ledger, ws, jira, identity });
       if (r.ok) {
         ledger.approvedMerges = ledger.approvedMerges.filter((a) => a.pr !== ctx.pr.number);
         ledger.approvedMerges.push({
           pr: ctx.pr.number,
           head: r.head,
           ticket: r.ticket,
+          base: auth.baseBranch,
+          required: [...new Set([...(auth.requiredChecks ?? ['build']), ...ctx.requiredContexts])],
           at: new Date().toISOString(),
         });
         save();
       }
       out(
         r.ok
-          ? `MERGE-GATE-PASSED (nothing merged yet) ${r.head} review=${r.reviewUrl} trust="${r.reviewTrust}". Merge with: gh pr merge ${arg} --squash --delete-branch --match-head-commit ${r.head} ; then run: gate.mjs confirm-merge ${arg}`
+          ? fixturesAllowed
+            ? 'FIXTURE-ONLY-GATE-PASSED (no live merge authorized)'
+            : `MERGE-GATE-PASSED (nothing merged yet) ${r.head} review=${r.reviewUrl} trust="${r.reviewTrust}". Merge with: gh pr merge ${arg} --squash --delete-branch --match-head-commit ${r.head} ; then run: gate.mjs confirm-merge ${arg}`
           : {
               ok: false,
               reasons: r.reasons,
@@ -192,12 +246,38 @@ try {
       break;
     }
     case 'confirm-merge': {
-      const fx = fixturesAllowed && opt('--fixture') ? readJson(opt('--fixture')) : null;
+      if (Boolean(opt('--fixture')) !== Boolean(fixturesAllowed))
+        throw new Error('fixture mode requires both explicit test settings and a PR fixture');
+      const fx = fixturesAllowed ? readJson(opt('--fixture')) : null;
       const slug = fx ? null : gh.repoSlug();
-      const pr = fx?.pr ?? gh.prView(arg, 'number,state,headRefOid,mergeCommit');
+      const pr =
+        fx?.pr ?? gh.prView(arg, 'number,state,headRefOid,headRefName,baseRefName,mergeCommit');
       let postRuns = fx?.postRuns;
+      if (fx && !Array.isArray(postRuns)) throw new Error('fixture post-merge checks missing');
       if (!postRuns) postRuns = pr.mergeCommit?.oid ? gh.checkRuns(slug, pr.mergeCommit.oid) : [];
-      const r = confirmMerge({ ledger, pr, postRuns, required: auth.requiredChecks ?? ['build'] });
+      const ap = ledger.approvedMerges.find((a) => a.pr === pr.number);
+      if (
+        !ap ||
+        !auth.tickets.includes(ap.ticket) ||
+        !ledger.started.includes(ap.ticket) ||
+        ap.base !== auth.baseBranch ||
+        pr.baseRefName !== auth.baseBranch ||
+        ticketOfBranch(pr.headRefName) !== ap.ticket ||
+        !Array.isArray(ap.required)
+      )
+        out(
+          { ok: false, reason: 'merged PR does not match the grant and approved gate evidence' },
+          1,
+        );
+      const current = fx ? ap.required : gh.requiredContexts(slug, auth.baseBranch);
+      if (!Array.isArray(current) || !current.length)
+        out({ ok: false, reason: 'current required checks are unknown' }, 1);
+      const r = confirmMerge({
+        ledger,
+        pr,
+        postRuns,
+        required: [...new Set([...ap.required, ...current])],
+      });
       if (!r.ok) out({ ok: false, reason: r.reason }, 1);
       ledger.merged = ledger.merged.filter((m) => m.pr !== r.entry.pr);
       ledger.merged.push(r.entry);
@@ -216,10 +296,14 @@ try {
       break;
     }
     case 'jira-sync': {
+      if (!auth.tickets.includes(arg) || !ledger.started.includes(arg))
+        out({ ok: false, reason: 'Jira sync is outside the authorized started tickets' }, 1);
       const m = ledger.merged.find((x) => x.ticket === arg && x.ci === 'green');
       if (!m)
         out({ ok: false, reason: `${arg} has no verified merge with green post-merge CI` }, 1);
       const issue = await getIssue(arg);
+      if (/^done$/i.test(issue.status) || issue.labels.includes('needs-owner'))
+        out({ ok: false, reason: 'owner changed the Jira workflow; do not overwrite it' }, 1);
       const acts = planJiraSync(
         issue,
         m,

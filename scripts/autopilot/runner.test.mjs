@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { grantLine, mergeMarker } from './jira.lib.mjs';
+import { grantDigest, grantLine, mergeMarker } from './jira.lib.mjs';
+import { initialUsage } from './usage-state.mjs';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 const mock = path.join(import.meta.dirname, 'fixtures', 'mock-claude.ps1');
@@ -19,6 +20,7 @@ const result = (text, extra = {}) =>
     is_error: false,
     session_id: 'sess-1',
     num_turns: 3,
+    total_cost_usd: 0,
     result: text,
     usage: {
       input_tokens: 1,
@@ -62,12 +64,13 @@ const AUTH = {
   excludedPaths: [],
   autoMerge: true,
   deploymentEffect: 'none',
-  deploymentBehavior: { autoDeployOnMerge: false },
+  deploymentBehavior: { autoDeployOnMerge: false, evidenceRef: 'synthetic-owner-check' },
   limits: { maxRuntimeMinutes: 120, maxBudgetUsd: 20 },
   recoveryPath: 'revert the merge commit through a new PR',
 };
 const workstream = (a, extra = []) => ({
   key: 'GSX-100',
+  commentsComplete: true,
   status: 'In Progress',
   labels: [],
   blockedBy: [],
@@ -110,10 +113,13 @@ function scenario(
     fs.writeFileSync(path.join(dir, `exit${i}`), String(code));
   if (auth) {
     fs.writeFileSync(path.join(state, 'AUTHORIZATION.json'), JSON.stringify(auth));
+    fs.writeFileSync(path.join(state, 'usage.json'), JSON.stringify(initialUsage(auth)));
     fs.writeFileSync(
       path.join(state, 'batch.json'),
       JSON.stringify({
         authId: auth.id,
+        grantDigest: grantDigest(auth),
+        fixtureOnly: true,
         started,
         completed,
         needsOwner: [],
@@ -152,6 +158,7 @@ function scenario(
         GSX_MOCK_DIR: dir,
         GSX_RECONCILE_GITHUB_FIXTURE: path.join(dir, 'github.json'),
         GSX_ALLOW_FIXTURES: '1',
+        GSX_OWNER_ACCOUNT_ID: 'owner-acct',
         GSX_JIRA_FIXTURE: path.join(dir, 'jira.json'),
         GSX_MOCK_JIRA_AFTER_FIRST: path.join(dir, 'jira-after.json'),
         ...env,
@@ -306,6 +313,7 @@ test('usage limit resumes the same session instead of starting over', opts, () =
     subtype: 'success',
     is_error: true,
     session_id: 'sess-limit',
+    total_cost_usd: 0,
     result: "You've hit your limit",
   });
   const s = scenario(
@@ -517,7 +525,12 @@ test('restart does not reset the batch: ticket, runtime and cost bounds carry ov
     prepare: (st) =>
       fs.writeFileSync(
         path.join(st, 'usage.json'),
-        JSON.stringify({ authId: 't1', minutes: 500, usd: 0 }),
+        JSON.stringify({
+          ...initialUsage(AUTH),
+          grantDigest: grantDigest(AUTH),
+          minutes: 500,
+          usd: 0,
+        }),
       ),
   });
   assert.equal(time.final.terminal, 'runtime-limit');
@@ -526,7 +539,7 @@ test('restart does not reset the batch: ticket, runtime and cost bounds carry ov
     prepare: (st) =>
       fs.writeFileSync(
         path.join(st, 'usage.json'),
-        JSON.stringify({ authId: 't1', minutes: 1, usd: 25 }),
+        JSON.stringify({ ...initialUsage(AUTH), minutes: 1, usd: 25 }),
       ),
   });
   assert.equal(cost.final.terminal, 'budget-limit');
@@ -608,4 +621,15 @@ test('work lost by a run that was killed mid-flight is checked on the next start
   });
   assert.equal(s.final.terminal, 'recovery-restored');
   assert.match(g.git('branch', '--list', 'GSX-9-wip'), /GSX-9-wip/);
+});
+
+test('missing cost or damaged usage state cannot reset the batch', opts, () => {
+  const unknown = scenario([result('AUTOPILOT: IDLE x', { total_cost_usd: null })]);
+  assert.equal(unknown.final.terminal, 'usage-unknown');
+  assert.equal(unknown.calls.length, 1);
+  const damaged = scenario([result('AUTOPILOT: IDLE x')], {
+    prepare: (st) => fs.writeFileSync(path.join(st, 'usage.json'), '{broken'),
+  });
+  assert.equal(damaged.final.terminal, 'usage-unknown');
+  assert.equal(damaged.calls.length, 0);
 });

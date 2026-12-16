@@ -9,10 +9,19 @@ import {
   ticketOfBranch,
   validateAuthorization,
 } from './gate.lib.mjs';
-import { grantLine, mergeMarker, normaliseIssue, planJiraSync } from './jira.lib.mjs';
+import {
+  allComments,
+  grantDigest,
+  grantLine,
+  mergeMarker,
+  normaliseIssue,
+  planJiraSync,
+} from './jira.lib.mjs';
 import { evaluateEffects, evaluateFiles } from './policy.mjs';
 import { reconcile } from './reconcile.lib.mjs';
 
+const identity = { ownerAccountId: 'owner-acct', actorAccountId: 'executor-acct' };
+const authority = (a, ws, now) => authorityNow(a, ws, now, identity);
 const NOW = new Date('2026-12-16T10:00:00Z');
 const H = 'a'.repeat(40);
 const M = 'c'.repeat(40);
@@ -31,13 +40,14 @@ const auth = (o = {}) => ({
   excludedPaths: ['apps/web/secret/**'],
   autoMerge: true,
   deploymentEffect: 'none',
-  deploymentBehavior: { autoDeployOnMerge: false },
+  deploymentBehavior: { autoDeployOnMerge: false, evidenceRef: 'synthetic-owner-check' },
   limits: { maxRuntimeMinutes: 120, maxBudgetUsd: 20 },
   recoveryPath: 'revert the merge commit through a new PR',
   ...o,
 });
 const ws = (a = auth(), o = {}) => ({
   key: 'GSX-100',
+  commentsComplete: true,
   status: 'In Progress',
   labels: [],
   blockedBy: [],
@@ -46,7 +56,7 @@ const ws = (a = auth(), o = {}) => ({
       id: '9',
       author: ['owner-acct'],
       created: '2026-12-15T10:00:00Z',
-      body: `ok ${grantLine(a)}`,
+      body: `ok\n${grantLine(a)}`,
     },
   ],
   ...o,
@@ -70,6 +80,7 @@ const ledger = (o = {}) => ({
 });
 const pr = (o = {}) => ({
   number: 40,
+  repo: 'o/r',
   headRefName: 'GSX-30-thing',
   headRefOid: H,
   baseRefName: 'main',
@@ -103,6 +114,7 @@ const ctx = (o = {}) => ({
   requiredContexts: ['build'],
   threads: 0,
   now: NOW,
+  identity,
   ...o,
 });
 const why = (o) => evaluateMerge(ctx(o)).reasons.join(' | ');
@@ -136,15 +148,15 @@ test('authorization is explicit opt-in, bound to repo/branch/Jira, bounded and e
 });
 
 test('live authority: the local file is only a cache of the Jira approval', () => {
-  assert.equal(authorityNow(auth(), ws(), NOW).ok, true);
-  assert.match(authorityNow(auth(), null, NOW).reason, /no direct evidence/);
-  assert.match(authorityNow(auth(), ws(auth(), { key: 'GSX-1' }), NOW).reason, /not GSX-100/);
-  assert.match(authorityNow(auth(), ws(auth(), { comments: [] }), NOW).reason, /not found/);
+  assert.equal(authority(auth(), ws(), NOW).ok, true);
+  assert.match(authority(auth(), null, NOW).reason, /no direct evidence/);
+  assert.match(authority(auth(), ws(auth(), { key: 'GSX-1' }), NOW).reason, /not GSX-100/);
+  assert.match(authority(auth(), ws(auth(), { comments: [] }), NOW).reason, /not found/);
   const other = ws(auth(), { comments: [{ ...ws().comments[0], author: ['intruder'] }] });
-  assert.match(authorityNow(auth(), other, NOW).reason, /named approver/);
+  assert.match(authority(auth(), other, NOW).reason, /named approver/);
   // the owner approved fewer tickets than the local file claims: no grant for the extra scope
   const narrow = ws(auth({ tickets: ['GSX-30', 'GSX-31'] }));
-  assert.match(authorityNow(auth(), narrow, NOW).reason, /does not match/);
+  assert.match(authority(auth(), narrow, NOW).reason, /does not match/);
   const revoked = ws(auth(), {
     comments: [
       ...ws().comments,
@@ -156,7 +168,7 @@ test('live authority: the local file is only a cache of the Jira approval', () =
       },
     ],
   });
-  assert.match(authorityNow(auth(), revoked, NOW).reason, /revoked/);
+  assert.match(authority(auth(), revoked, NOW).reason, /revoked/);
   // a revoke by somebody else does not count
   const rogue = ws(auth(), {
     comments: [
@@ -169,7 +181,7 @@ test('live authority: the local file is only a cache of the Jira approval', () =
       },
     ],
   });
-  assert.equal(authorityNow(auth(), rogue, NOW).ok, true);
+  assert.equal(authority(auth(), rogue, NOW).ok, true);
 });
 
 test('start: no grant, wrong ticket, needs-owner, undeclared or unfinished dependency are refused', () => {
@@ -352,7 +364,8 @@ test('merge gate: protected, deployment, migration and grant-excluded paths; all
   assert.match(why({ files: ['apps/web/secret/x.ts'] }), /excluded by the authorization/);
   const mig = ['apps/api/prisma/migrations/1_x/migration.sql'];
   assert.match(why({ files: mig }), /never autonomous/);
-  assert.match(why({ auth: auth({ allowMigrations: true }), files: mig }), /never autonomous/);
+  const a = auth({ allowMigrations: true });
+  assert.match(why({ auth: a, ws: ws(a), files: mig }), /never autonomous/);
   assert.equal(evaluateFiles(['apps/web/app/page.tsx', 'docs/features/Feature005.md']).ok, true);
 });
 
@@ -362,7 +375,8 @@ test('merge gate: review provenance is required; trial/high-risk tickets need an
     why({ comments: [{ ...rec(), user: { login: 'someone' } }] }),
     /no approving review record/,
   );
-  const sep = { auth: auth({ separateReviewTickets: ['GSX-30'] }) };
+  const a = auth({ separateReviewTickets: ['GSX-30'] });
+  const sep = { auth: a, ws: ws(a) };
   assert.match(why(sep), /other than the PR author/);
   assert.equal(evaluateMerge(ctx({ ...sep, comments: [rec('reviewer2')] })).ok, true);
 });
@@ -535,4 +549,60 @@ test('normaliseIssue reads status, labels, ADF comments and blocking links', () 
   assert.match(n.comments[0].body, /hi/);
   assert.deepEqual(n.blockedBy, [{ key: 'GSX-1', status: 'Done' }]);
   assert.equal(normaliseIssue(null), null);
+});
+
+test('full grant digest binds every material scope field and the owner identity', () => {
+  const a = auth();
+  const variants = [
+    { limits: { maxRuntimeMinutes: 480, maxBudgetUsd: 100 } },
+    { excludedPaths: [] },
+    { excludedActions: ['something else'] },
+    { separateReviewTickets: ['GSX-30'] },
+    { requiredChecks: ['other'] },
+    { acceptanceCriteria: ['different'] },
+    { dependencies: { ...a.dependencies, 'GSX-31': [] } },
+    { recoveryPath: 'different recovery path' },
+    { deploymentBehavior: { autoDeployOnMerge: false, evidenceRef: 'different' } },
+    { jira: { ...a.jira, issue: 'GSX-101' } },
+  ];
+  for (const fields of variants) {
+    const changed = { ...a, ...fields };
+    assert.notEqual(grantDigest(changed), grantDigest(a));
+    assert.equal(authority(changed, ws(a), NOW).ok, false);
+  }
+  assert.equal(
+    grantDigest({ ...a, jira: { ...a.jira, approvalCommentId: 'pending' } }),
+    grantDigest(a),
+  );
+  assert.equal(grantDigest(Object.fromEntries(Object.entries(a).reverse())), grantDigest(a));
+  assert.equal(
+    authorityNow(a, ws(a), NOW, { ...identity, actorAccountId: 'owner-acct' }).ok,
+    false,
+  );
+  assert.equal(authorityNow(a, ws(a), NOW, { ...identity, ownerAccountId: 'another' }).ok, false);
+  assert.equal(authority(a, { ...ws(a), commentsComplete: false }, NOW).ok, false);
+  assert.equal(
+    authority(
+      a,
+      ws(a, { comments: [{ ...ws(a).comments[0], body: 'quoted ' + grantLine(a) }] }),
+      NOW,
+    ).ok,
+    false,
+  );
+});
+
+test('Jira comment pagination reads revocations beyond the first page and refuses incomplete pages', async () => {
+  const all = await allComments(async (startAt) => ({
+    startAt,
+    total: 2,
+    comments: [{ id: String(startAt + 1) }],
+  }));
+  assert.deepEqual(
+    all.map((c) => c.id),
+    ['1', '2'],
+  );
+  await assert.rejects(allComments(async (startAt) => ({ startAt, total: 2, comments: [] })));
+  await assert.rejects(
+    allComments(async (startAt) => ({ startAt, total: 2, comments: [{ id: '1' }] })),
+  );
 });

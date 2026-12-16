@@ -40,7 +40,7 @@ $stopFile  = Join-Path $StateDir 'STOP'
 $lockFile  = Join-Path $StateDir 'LOCK'
 $stateFile = Join-Path $StateDir 'state.json'
 $recoveryFile = Join-Path $StateDir 'recovery.json'
-$usageFile = Join-Path $StateDir 'usage.json'
+$usageTool = Join-Path $PSScriptRoot 'autopilot\usage.mjs'
 $telemetry = Join-Path $StateDir 'telemetry'
 $classify  = Join-Path $PSScriptRoot 'autopilot\classify.mjs'
 $gate      = Join-Path $PSScriptRoot 'autopilot\gate.mjs'
@@ -90,8 +90,10 @@ function Test-Grant {
   try { $g = (& node $gate auth-check --live --state-dir $StateDir) | ConvertFrom-Json; return $g } catch { return [pscustomobject]@{ ok = $false; reason = 'authority could not be verified' } }
 }
 # Cumulative usage per authorization survives runner restarts.
-function Get-Usage { if (Test-Path $usageFile) { try { $u = Get-Content $usageFile -Raw | ConvertFrom-Json; if ($u.authId -eq $authId) { return $u } } catch {} }; return [pscustomobject]@{ authId = $authId; minutes = 0.0; usd = 0.0 } }
-function Add-Usage([double]$minutes, [double]$usd) { $u = Get-Usage; $u.minutes = [double]$u.minutes + $minutes; $u.usd = [double]$u.usd + $usd; [IO.File]::WriteAllText($usageFile, ($u | ConvertTo-Json), $utf8) }
+function Usage-Command([string]$command, [string[]]$extra = @()) {
+  try { return (& node $usageTool $command $StateDir @extra) | ConvertFrom-Json }
+  catch { return [pscustomobject]@{ ok = $false; reason = 'usage state unavailable' } }
+}
 # One claude run with a hard wall-clock cap; the whole process tree is killed on timeout.
 function Get-Descendants([int]$parent) { $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue); $ids = @($parent); $seen = @(); while ($ids.Count) { $next = @($all | Where-Object { $ids -contains $_.ParentProcessId } | ForEach-Object { [int]$_.ProcessId }); $next = @($next | Where-Object { $seen -notcontains $_ }); $seen += $next; $ids = $next }; return $seen }
 function Invoke-Claude($cliArgs, $stdin, [double]$timeoutSec) {
@@ -160,15 +162,14 @@ try {
   if ($cfg.effort) { if ($can['--effort']) { $baseArgs += @('--effort', $cfg.effort) } else { Write-Host 'Warning: --effort unsupported, ignored.' } }
   if ($cfg.fallbackModel -and $can['--fallback-model']) { $baseArgs += @('--fallback-model', $cfg.fallbackModel) }
   if ($cfg.disableSlashCommands -and $can['--disable-slash-commands']) { $baseArgs += '--disable-slash-commands' }
-  if ($cfg.maxBudgetUsd -gt 0 -and $can['--max-budget-usd']) { $baseArgs += @('--max-budget-usd', [string]$cfg.maxBudgetUsd) }
 
-  if ($terminal -eq 'unknown' -and -not $can['--max-budget-usd']) { $terminal = 'unsupported-limit'; Write-Host 'The installed CLI cannot enforce --max-budget-usd, but the grant has a cost ceiling. Stopping.' }
+  if ($terminal -eq 'unknown' -and (-not $can['--max-budget-usd'] -or -not $can['--output-format'])) { $terminal = 'unsupported-limit'; Write-Host 'The installed CLI cannot enforce the budget or return structured usage. Stopping.' }
   $prompt = Get-Content (Join-Path $repo 'docs\AUTOPILOT.md') -Raw
   if ($terminal -eq 'unknown') { $prompt += "`n`n## Authorization for this batch`n" + ((& node $gate summary --state-dir $StateDir) -join "`n") }
   $resumePrompt = 'You were interrupted by a usage limit. Continue exactly where you stopped: check git status, the open PR and the Jira issue first, do not redo finished steps, and end with the single AUTOPILOT result line.'
   $started = Get-Date
   # Batch progress comes from the ledger so a restart cannot reset the ticket count.
-  if ($terminal -eq 'unknown') { try { $st = (& node $gate status --state-dir $StateDir) | ConvertFrom-Json; $done = @($st.completed).Count + @($st.needsOwner).Count } catch { $terminal = 'not-authorized' } }
+  if ($terminal -eq 'unknown') { try { $st = (& node $gate status --state-dir $StateDir) | ConvertFrom-Json; if ($LASTEXITCODE -ne 0) { throw 'batch ledger unreadable' }; $done = @($st.completed).Count + @($st.needsOwner).Count } catch { $terminal = 'not-authorized' } }
   # A crash during a run leaves recovery.json in-run: verify nothing was lost before doing anything else.
   if ($terminal -eq 'unknown' -and (Test-Path $recoveryFile)) {
     $rc = $null; try { $rc = Get-Content $recoveryFile -Raw | ConvertFrom-Json } catch {}
@@ -178,7 +179,7 @@ try {
       elseif ($rr.Restored) { $terminal = 'recovery-restored'; Write-Host 'Work lost by an interrupted run was restored. Stopping for the owner.' }
     }
   }
-  $waits = 0; $retries = 0; $crashes = 0; $resumes = 0; $resumeId = $null; $seq = 0
+  $waits = 0; $retries = 0; $crashes = 0; $resumes = 0; $resumeId = $null
 
   # ---- Persisted checkpoint: continue an interrupted batch after a runner restart ---------------
   if (Test-Path $stateFile) {
@@ -194,16 +195,19 @@ try {
     if (Stop-Requested) { $terminal = 'stopped'; Write-Host 'STOP file found. Stopping.'; break }
     # Authority, runtime and cost are re-checked before every claim or resume, from Jira and usage.json.
     $g0 = Test-Grant
-    if (-not $g0.ok) { $terminal = 'authority-lost'; Write-Host "Authority is no longer valid: $($g0.reason). Stopping; work stays on its branch."; break }
-    $use = Get-Usage
+    if (-not $g0.ok -or $g0.grantDigest -ne $auth.grantDigest) { $terminal = 'authority-lost'; Write-Host "Authority is no longer valid: $($g0.reason). Stopping; work stays on its branch."; break }
+    $use = Usage-Command 'get'
+    if (-not $use.ok) { $terminal = 'usage-unknown'; Write-Host "Usage evidence unavailable: $($use.reason). Stopping."; break }
     if ([double]$use.minutes -ge $MaxRuntimeMinutes) { $terminal = 'runtime-limit'; Write-Host "Runtime limit of $MaxRuntimeMinutes minutes (cumulative across restarts) reached. Stopping."; break }
     if ([double]$use.usd -ge $budgetCap) { $terminal = 'budget-limit'; Write-Host "Cost ceiling of USD $budgetCap reached. Stopping."; break }
 
-    $seq++
-    $runId = 'run-{0}-{1}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $seq
+    $runId = 'run-{0}-{1}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), ([guid]::NewGuid().ToString('N'))
     $log = Join-Path $StateDir "$runId.json"
     $cliArgs = @() + $baseArgs
-    $cliArgs += @('--max-budget-usd', ([string][Math]::Round($budgetCap - [double]$use.usd, 4)))
+    $remainingBudget = [Math]::Floor(($budgetCap - [double]$use.usd) * 10000) / 10000
+    if ($cfg.maxBudgetUsd -gt 0) { $remainingBudget = [Math]::Min($remainingBudget, [double]$cfg.maxBudgetUsd) }
+    if ($remainingBudget -le 0) { $terminal = 'budget-limit'; break }
+    $cliArgs += @('--max-budget-usd', $remainingBudget.ToString('0.0000', [Globalization.CultureInfo]::InvariantCulture))
     if ($resumeId -and $can['--resume']) { $sessionId = $resumeId; $cliArgs += @('--resume', $resumeId); $stdin = $resumePrompt; $mode = 'resume' }
     else { $sessionId = [guid]::NewGuid().ToString(); if ($can['--session-id']) { $cliArgs += @('--session-id', $sessionId) }; $stdin = $prompt; $mode = 'fresh' }
     Write-Host ("`n=== {0} ({1}) {2}/{3} tickets done; log {4}" -f $runId, $mode, $done, $MaxTickets, $log)
@@ -213,13 +217,22 @@ try {
     Save-Recovery $stashBefore $branchBefore 'in-run'   # persisted BEFORE the process starts
     $capSec = ([double]$MaxRuntimeMinutes - [double]$use.minutes) * 60
     if ($MaxRunSeconds -gt 0) { $capSec = [Math]::Min($capSec, $MaxRunSeconds) }
+    $reservation = Usage-Command 'reserve' @($runId)
+    if (-not $reservation.ok) { $terminal = 'usage-unknown'; Write-Host 'Could not reserve run accounting. Stopping.'; break }
     $t0 = Get-Date
     $cr = Invoke-Claude $cliArgs $stdin $capSec
     $out = $cr.Out; $exit = $cr.Exit
     [IO.File]::WriteAllText($log, $out, $utf8)
-    $cost = 0.0; if ($out -match '"total_cost_usd"\s*:\s*([0-9.]+)') { $cost = [double]$Matches[1] }
-    Add-Usage ((Get-Date) - $t0).TotalMinutes $cost
-    if ($cr.TimedOut) { $terminal = 'run-timeout'; Write-Host "A run exceeded its time cap and was killed. Stopping; work stays on its branch."; $rrT = Restore-Lost $stashBefore $branchBefore @(); Save-Recovery $stashBefore $branchBefore 'checked'; break }
+    $elapsed = ((Get-Date) - $t0).TotalMinutes.ToString('R', [Globalization.CultureInfo]::InvariantCulture)
+    $accounted = Usage-Command 'settle' @($runId, $elapsed, $log)
+    if ($cr.TimedOut -or -not $accounted.ok) {
+      $terminal = $(if ($cr.TimedOut) { 'run-timeout' } else { 'usage-unknown' })
+      Write-Host 'Run accounting is incomplete or timed out. Stopping; owner reconciliation required.'
+      $rrT = Restore-Lost $stashBefore $branchBefore @()
+      if ($rrT.Failed) { $terminal = 'recovery-failed' }
+      else { Save-Recovery (Get-StashSnapshot) (Get-BranchSnapshot) 'checked' }
+      break
+    }
 
     $json = & node $classify $log --exit $exit --run $runId --append --out-dir $telemetry --wait $LimitWaitMinutes
     try { $r = $json | ConvertFrom-Json } catch { $r = [pscustomobject]@{ outcome = 'CRASH'; detail = 'classifier failed'; sleepSeconds = 0; sessionId = $null } }
@@ -232,16 +245,18 @@ try {
       if ($rec.ok -and $r.claim -eq 'merged' -and $rec.mergedHead) { $keep = @($branchBefore | Where-Object { $_.Name -like "$($r.ticket)-*" -and $_.Sha -eq $rec.mergedHead } | ForEach-Object { $_.Name }) }
     }
     $rr = Restore-Lost $stashBefore $branchBefore $keep
-    Save-Recovery (Get-StashSnapshot) (Get-BranchSnapshot) 'checked'
+    if (-not $rr.Failed) { Save-Recovery (Get-StashSnapshot) (Get-BranchSnapshot) 'checked' }
     if ($rr.Failed) { $terminal = 'recovery-failed'; Write-Host 'Stopping the batch: a run removed unfinished work and it could NOT be restored. The owner must look.'; break }
     if ($rr.Restored) { $terminal = 'recovery-restored'; Write-Host 'Stopping the batch: a run removed unfinished work. It was restored; the owner should look.'; break }
+    if ([double]$accounted.usd -gt $budgetCap) { $terminal = 'budget-limit'; break }
     $resumeId = $null
 
     switch ($r.outcome) {
       'CONTINUE' {
         # A completion claim counts only after Jira and GitHub agree and the gate ledger accepts it.
         $g = $null
-        if ($rec.ok -and (Test-Grant).ok) { $g = (& node $gate $(if ($r.claim -eq 'merged') { 'complete' } else { 'needs-owner' }) $r.ticket --state-dir $StateDir) | ConvertFrom-Json }
+        $completionGrant = Test-Grant
+        if ($rec.ok -and $completionGrant.ok -and $completionGrant.grantDigest -eq $auth.grantDigest) { $g = (& node $gate $(if ($r.claim -eq 'merged') { 'complete' } else { 'needs-owner' }) $r.ticket --state-dir $StateDir) | ConvertFrom-Json }
         if ($rec.ok -and $g -and $g.ok) { $done++; $waits = 0; $retries = 0; $crashes = 0; $resumes = 0; Write-State @{ authId = $authId; status = 'idle'; lastRun = $runId; lastOutcome = 'CONTINUE'; ticketsDone = $done } }
         else { $terminal = 'unreconciled'; Write-Host ("Claim '{0} {1}' does not match reality: {2}. Stopping; see {3}" -f $r.ticket, $r.claim, ($(if (-not $rec.ok) { $rec.reasons } elseif ($g) { $g.reason } else { 'authority lost before completion' }) -join '; '), $log) }
       }
