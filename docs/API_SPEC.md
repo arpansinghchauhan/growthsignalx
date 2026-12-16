@@ -29,6 +29,9 @@ Paginated lists: `data: { "items": [], "total": 0, "page": 1, "limit": 20 }`.
 | CONFLICT | 409 | Unique/version conflict |
 | RATE_LIMITED | 429 | Too many requests |
 | BAD_REQUEST | other 4xx | Any other client error (for example 413) |
+| INTAKE_NOT_FOUND | 404 | No intake item with that id (GSX-24, service-level until the admin endpoints ship) |
+| INTAKE_NOT_RESCUABLE | 409 / 422 | Only a `triaged_out` item can be rescued (409), and the label must be a record content type (422) |
+| AI_OUTPUT_INVALID | 502 | The model answer failed schema validation after the first try and 2 retries; the intake item becomes `failed` (never reaches a client: stored in `IntakeItem.error`) |
 | EDITION_REQUIRED | 400 | A `/public/*` route without an `X-Edition` header naming a known edition |
 | AUTH_INVALID_CREDENTIALS | 401 | Wrong email or password (same answer for an unknown email and an inactive account) |
 | AUTH_LOCKED | 423 | 5 failed logins in 15 minutes; locked for 15 minutes (`details.lockedUntil`) |

@@ -170,19 +170,51 @@ Every thing that enters the pipeline, one per archived document (unique `documen
 | rawText | text? | main text of an HTML page or a note. **Never filled from a PDF** (ADR-0005) |
 | screenshotKey | string? | the page screenshot of an HTML document |
 | status | enum `new` `in_processing` `triaged_out` `linked` `failed` | the render step moves `new` → `in_processing`, or → `failed` with `error` |
-| triageLabel, triageReason, localRelevance | | filled by triage (GSX-24) |
-| recordId | uuid? | no relation yet: Record arrives with the extract story |
-| promptVersion, model, tokensIn, tokensOut | | filled by the AI steps |
+| triageLabel, triageReason, localRelevance | | filled by triage (GSX-24); a rescue overwrites the label |
+| recordId | uuid? → Record | set by the extract step together with `status = linked` |
+| promptVersion, model, tokensIn, tokensOut | | comma-joined across steps (`triage_v1,extract_v1`, `<triage model>,<extract model>`); tokens are summed over steps and retries |
 | error | text? | cut to 500 characters |
 | createdAt, updatedAt, createdBy, updatedBy | | |
+
+### Record (Feature004, GSX-24)
+Created as a `draft` by the extract step. Mutable, soft delete (`deletedAt`), indexes on (`lifecycle`, `urgencyLane`, `attentionScore`) and `contentType`. **Only the columns below exist yet**: the opportunity columns (`benefitWhat`, `lastDate`, …) live as evidence rows until a later story needs them as columns; `RecordCity`, `Area`, `Audience` and `RecordEditionCopy` come with their stories.
+
+| Field | Type | Notes |
+|---|---|---|
+| id, slug | uuid, string | slug is `<hindi title slug>-<first 8 of id>`, stored once, unique |
+| contentType | enum `benefit` `opportunity` `deadline` `price_change` `alert` `land` `project_progress` `court_order` `civic_notice` | the triage label |
+| pillar | enum `money_benefit` `opportunity` `civic` | benefit, price_change → money_benefit; opportunity, deadline → opportunity; the rest civic |
+| scope | enum `city` `city_area` `up_state` `national` | the triage `localRelevance` |
+| issuingBody, tags[] | | |
+| titleHi (≤90), summaryHi?, whatToDoHi? | | model text, faithful to the quotes |
+| suggestedAudiences[], suggestedAreas[] | string[] | what the model suggested; matched to Audience/Area rows later |
+| lifecycle | enum `draft` … `rejected` | `draft` |
+| availability, attentionScore, urgencyLane, visualPotential | | defaults `unknown`, 0, `deep`, model's guess; set by the score/availability stories |
+| hasPersonalDataRisk | boolean | default false; set by the PII story |
+| verifiedBy?, verifiedAt?, publishedAt?, version | | |
+| audit fields, deletedAt | | |
+
+### RecordFieldEvidence (Feature004, GSX-24)
+One extracted fact with its place in the document (ADR-0007). Unique (`recordId`, `fieldName`); index on `documentId`. `pageNumber` and `quote` are `NOT NULL`: a field without them is never written.
+
+| Field | Type | Notes |
+|---|---|---|
+| recordId, documentId | uuid → Record, Document | |
+| fieldName | string | one of the names in `FIELDS_BY_TYPE` (`processing/ai/content-types.ts`) |
+| value | json | dates `YYYY-MM-DD`, amounts as numbers |
+| pageNumber, quote | int, text | 1-based page; quote copied from it |
+| bbox | json? | filled by the review UI later |
+| extractedBy | enum `model` `editor` | |
+| verified, verifiedBy?, verifiedAt? | | Feature005 |
+| audit fields | | |
+
+### RecordSource (Feature004, GSX-24)
+Unique (`recordId`, `sourceId`, `documentId`); index on `sourceId`. `tier` is copied from the Source at link time; `role` is `primary` for the document that created the record. `supporting` and `lead` come with dedupe.
 
 ## Planned
 
 | Model | Feature | Purpose | Mutability |
 |---|---|---|---|
-| Record | 004 | One actionable update: content, opportunity fields, lifecycle, availability, score | mutable, soft delete |
-| RecordFieldEvidence | 004 | Value + document + page + quote for each extracted field; verification state | mutable |
-| RecordSource | 004 | Record ↔ Source/Document links with tier and role | mutable |
 | Area | 004 | Wards, zones, tehsils, localities of a city (Hindi/English names, aliases) | mutable, soft delete |
 | RecordEditionCopy | 004/005 | Per-edition copy of a record (title, summary, whyItMatters, whatToDo, language), relevance reason, own status and publishedAt | mutable, versioned |
 | RecordCity | 004 | Record ↔ City links (primary city flag) | mutable |

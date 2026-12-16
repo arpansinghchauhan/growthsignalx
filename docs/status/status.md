@@ -22,6 +22,7 @@ Last updated: 2026-12-15
 | 2026-12-17 | Feature003 (GSX-21) | UP state and national parsers: cabinet and CM press, UPSSSC and UPPSC (visible-upto in `listingExtra`), UPBOCW, MSME schemes, RBI RSS, PIB RSS (feed discovery incl. Lucknow); generic `RssAdapter` | Shipped |
 | 2026-12-16 | Feature003 (GSX-22) | `pnpm reach`: reachability probe of every adapter URL (status, TLS, time, captcha/login, robots) writing `docs/REACHABILITY.md`; manual sources verified in config | Shipped (report to be generated on the India server) |
 | 2026-12-16 | Feature004 (GSX-23) | Intake model and render step: `IntakeItem`, `processing.render` job (PDF → page images via mupdf only, images pass through, HTML → screenshot + main text), intake opened for every archived document | Shipped |
+| 2026-12-16 | Feature004 (GSX-24) | Triage and extract: `AI_CLIENT` (Anthropic or deterministic mock), `processing.triage` and `processing.extract` jobs, zod-validated model output with 2 retries then `AI_OUTPUT_INVALID`, a draft `Record` with `RecordFieldEvidence` (page + quote per field, fields without them dropped), prompt/model/token logging, rescue service | Shipped |
 
 ## Quality
 | Check | Status |

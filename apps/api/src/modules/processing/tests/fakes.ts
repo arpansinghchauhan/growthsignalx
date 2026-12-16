@@ -86,7 +86,14 @@ export function renderHarness(options: { item?: IntakeItem | null; document?: Do
     exists: jest.fn(async (key: string) => stored.has(key)),
   };
   const events = { emit: jest.fn() };
-  const config = { processing: { renderDpi: 170, renderMaxPages: 30 } } as AppConfig;
+  const config = {
+    processing: {
+      renderDpi: 170,
+      renderMaxPages: 30,
+      modelTriage: 'm-triage',
+      modelExtract: 'm-extract',
+    },
+  } as AppConfig;
   const service = new RenderService(
     intakeRepo as unknown as IntakeItemRepository,
     documents as unknown as DocumentRepository,
