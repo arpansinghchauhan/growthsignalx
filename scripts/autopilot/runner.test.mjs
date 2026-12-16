@@ -633,3 +633,133 @@ test('missing cost or damaged usage state cannot reset the batch', opts, () => {
   assert.equal(damaged.final.terminal, 'usage-unknown');
   assert.equal(damaged.calls.length, 0);
 });
+
+// ---- Standing authorization: valid until revoked, no ticket count, no expiry -------------------------------
+const STANDING = {
+  id: 's1',
+  issuedBy: 'owner',
+  scope: 'standing',
+  repo: 'o/r',
+  baseBranch: 'main',
+  jira: { issue: 'GSX-100', approvalCommentId: '9', approvedBy: 'owner-acct' },
+  eligibility: { project: 'GSX', issueTypes: ['Story'], labels: ['v1'] },
+  acceptanceCriteria: ['tests pass'],
+  excludedActions: ['deploy to production'],
+  excludedPaths: [],
+  autoMerge: true,
+  deploymentEffect: 'none',
+  deploymentBehavior: { autoDeployOnMerge: false, evidenceRef: 'synthetic-owner-check' },
+  limits: { maxRunMinutes: 60, maxRunUsd: 5, maxDailyMinutes: 240, maxDailyUsd: 20 },
+  recoveryPath: 'revert the merge commit through a new PR',
+};
+const story = (i, o = {}) => ({
+  key: `GSX-${i}`,
+  type: 'Story',
+  status: 'To Do',
+  labels: ['v1'],
+  blockedBy: [],
+  comments: [],
+  ...o,
+});
+const standing = (outputs, o = {}) =>
+  scenario(outputs, {
+    auth: STANDING,
+    flags: ['-MaxIdleChecks', '1', ...(o.flags ?? [])],
+    ...o,
+    jiraOverride: { __candidates: ['GSX-8'], 'GSX-8': story(8), ...o.jiraOverride },
+  });
+
+test('standing grant: no ticket count limit, runs past the old batch size until idle', opts, () => {
+  const six = [1, 2, 3, 4, 5, 7];
+  const s = standing(
+    [...six.map((i) => result(`AUTOPILOT: CONTINUE GSX-${i} merged`)), result('AUTOPILOT: IDLE x')],
+    { started: six.map((i) => `GSX-${i}`), mergedTickets: six, github: ghMerged(...six) },
+  );
+  assert.equal(s.final.terminal, 'idle');
+  assert.equal(s.final.ticketsDone, 6);
+  assert.equal(s.ledger.completed.length, 6);
+});
+
+test('standing grant: nothing eligible means no model run, only a free backlog check', opts, () => {
+  const s = standing([result('AUTOPILOT: IDLE x')], {
+    flags: ['-MaxIdleChecks', '2'],
+    jiraOverride: { __candidates: [], 'GSX-8': undefined },
+  });
+  assert.equal(s.final.terminal, 'idle');
+  assert.equal(s.calls.length, 0);
+});
+
+test('standing grant: a blocked or needs-owner story is skipped without a run', opts, () => {
+  const blocked = standing([result('AUTOPILOT: IDLE x')], {
+    jiraOverride: {
+      'GSX-8': story(8, { blockedBy: [{ key: 'GSX-9', status: 'To Do' }] }),
+    },
+  });
+  assert.equal(blocked.calls.length, 0);
+  const owner = standing([result('AUTOPILOT: IDLE x')], {
+    jiraOverride: { 'GSX-8': story(8, { labels: ['v1', 'needs-owner'] }) },
+  });
+  assert.equal(owner.calls.length, 0);
+});
+
+test('standing grant: the daily cap waits for the next UTC day instead of stopping', opts, () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const s = standing([result('AUTOPILOT: IDLE x')], {
+    flags: ['-MaxIdleChecks', '2'],
+    prepare: (st) =>
+      fs.writeFileSync(
+        path.join(st, 'usage.json'),
+        JSON.stringify({
+          ...initialUsage(STANDING),
+          minutes: 5,
+          usd: 25,
+          days: { [today]: { minutes: 5, usd: 25 } },
+        }),
+      ),
+  });
+  assert.equal(s.final.terminal, 'daily-cap');
+  assert.equal(s.calls.length, 0);
+});
+
+test('standing grant: a persistent usage limit is waited out, never given up on', opts, () => {
+  const limit = JSON.stringify({
+    type: 'result',
+    subtype: 'success',
+    is_error: true,
+    session_id: 'sess-limit',
+    total_cost_usd: 0,
+    result: "You've hit your limit",
+  });
+  const s = standing([limit, limit, result('AUTOPILOT: CONTINUE GSX-3 merged')], {
+    exits: { 1: 1, 2: 1 },
+    flags: ['-MaxLimitWaits', '1', '-MaxIdleChecks', '1'],
+  });
+  assert.notEqual(s.final.terminal, 'limit-exhausted');
+  assert.equal(s.final.ticketsDone, 1);
+  assert.deepEqual(s.runs.filter((x) => x.outcome === 'LIMIT').length, 2);
+});
+
+test(
+  'standing grant: revocation, a missing approval or a stale expiry field is no authority',
+  opts,
+  () => {
+    const revoked = standing([result('AUTOPILOT: IDLE x')], {
+      jiraOverride: {
+        'GSX-100': workstream(STANDING, [
+          {
+            id: '10',
+            author: ['owner-acct'],
+            created: '2026-12-16T00:00:00Z',
+            body: 'AUTOPILOT-REVOKE s1',
+          },
+        ]),
+      },
+    });
+    assert.equal(revoked.r.status, 5);
+    assert.equal(revoked.calls.length, 0);
+    const mixed = standing([result('AUTOPILOT: IDLE x')], {
+      auth: { ...STANDING, expiresAt: new Date(Date.now() + 1e9).toISOString() },
+    });
+    assert.equal(mixed.r.status, 5);
+  },
+);

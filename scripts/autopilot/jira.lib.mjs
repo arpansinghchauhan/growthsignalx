@@ -16,6 +16,7 @@ export function normaliseIssue(j) {
   const f = j.fields ?? {};
   return {
     key: j.key,
+    type: f.issuetype?.name ?? '',
     status: f.status?.name ?? '',
     labels: (f.labels ?? []).map(String),
     comments: (f.comment?.comments ?? []).map((c) => ({
@@ -51,7 +52,8 @@ export function grantDigest(a) {
     .digest('hex');
 }
 
-export const grantLine = (a) => `AUTOPILOT-AUTH v2 ${a.id} sha256=${grantDigest(a)}`;
+export const grantLine = (a) =>
+  `AUTOPILOT-AUTH ${a.scope === 'standing' ? 'v3' : 'v2'} ${a.id} sha256=${grantDigest(a)}`;
 
 const exactLine = (body, line) =>
   String(body ?? '')
@@ -124,6 +126,7 @@ export function ticketEligible(auth, ledger, ticket, issue, depIssues = {}) {
   if (!issue.status || !Array.isArray(issue.labels) || !Array.isArray(issue.blockedBy))
     return bad('Jira task evidence incomplete');
   if (/^(done|closed|cancel+ed)$/i.test(issue.status)) return bad(`${ticket} is already Done`);
+  if (auth.scope === 'standing') return standingEligible(auth, ledger, ticket, issue);
   const declared = auth.dependencies?.[ticket];
   if (!Array.isArray(declared)) return bad(`no approved dependency list for ${ticket}`);
   for (const b of issue.blockedBy)
@@ -133,6 +136,30 @@ export function ticketEligible(auth, ledger, ticket, issue, depIssues = {}) {
     const finished = ledger.merged.some((m) => m.ticket === d && m.ci === 'green');
     const jiraDone = /^done$/i.test(depIssues[d]?.status ?? '');
     if (!finished && !jiraDone) return bad(`dependency ${d} of ${ticket} is not finished`);
+  }
+  return { ok: true, reason: '' };
+}
+
+/**
+ * Standing grant: a workable GSX Story with an approved label. Every Jira "is blocked by" link must point at a
+ * finished issue (Done, or merged with green post-merge CI in the ledger); otherwise the ticket is skipped, not
+ * waited for, and picked up again once the blocker finishes. No per-ticket dependency list to maintain.
+ */
+function standingEligible(auth, ledger, ticket, issue) {
+  const bad = (reason) => ({ ok: false, reason });
+  const E = auth.eligibility;
+  if (!issue.type || !E.issueTypes.includes(issue.type))
+    return bad(
+      `${ticket} is a ${issue.type || 'unknown type'}, not one of ${E.issueTypes.join('/')}`,
+    );
+  if (!issue.labels.some((l) => E.labels.includes(l)))
+    return bad(`${ticket} has none of the approved labels (${E.labels.join(', ')})`);
+  if (!/^(to do|in progress)$/i.test(issue.status))
+    return bad(`${ticket} is ${issue.status}, not To Do or In Progress`);
+  for (const b of issue.blockedBy) {
+    const finished = ledger.merged.some((m) => m.ticket === b.key && m.ci === 'green');
+    if (!finished && !/^done$/i.test(b.status ?? ''))
+      return bad(`${ticket} is blocked by unfinished ${b.key}`);
   }
   return { ok: true, reason: '' };
 }

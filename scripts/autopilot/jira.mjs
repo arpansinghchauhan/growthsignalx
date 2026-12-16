@@ -45,7 +45,10 @@ export async function getIssue(key) {
     return fx[key];
   }
   const id = encodeURIComponent(key);
-  const issue = await call('GET', `/rest/api/3/issue/${id}?fields=status,labels,issuelinks`);
+  const issue = await call(
+    'GET',
+    `/rest/api/3/issue/${id}?fields=status,labels,issuelinks,issuetype`,
+  );
   const comments = await allComments((startAt) =>
     call('GET', `/rest/api/3/issue/${id}/comment?startAt=${startAt}&maxResults=100`),
   );
@@ -83,4 +86,19 @@ export async function applyActions(key, acts) {
     }
   }
   return acts.length;
+}
+
+/**
+ * Normalised issues matching a JQL query (first 50). In fixture mode the fixture's `__candidates` list of keys
+ * stands in for the query. Throws when Jira cannot be read: callers treat that as "no evidence", never "no work".
+ */
+export async function searchIssues(jql) {
+  const fx = fixture();
+  if (fx) return (fx.__candidates ?? []).map((k) => fx[k]).filter(Boolean);
+  const r = await call(
+    'GET',
+    `/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&fields=status,labels,issuelinks,issuetype&maxResults=50`,
+  );
+  if (!Array.isArray(r?.issues)) throw new Error('Jira search returned no issue list');
+  return r.issues.map((i) => normaliseIssue(i)).filter(Boolean);
 }
