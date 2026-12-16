@@ -19,3 +19,21 @@ Feature004 is built story by story. This file records what exists so far.
 | Lint / typecheck / format | Clean | |
 | Docs updated | Done | DATA_MODEL, ARCHITECTURE, status, Feature004 criterion 2, `.env.example` (`RENDER_DPI`, `RENDER_MAX_PAGES`) |
 | Known gaps | | Triage, extract, PII, dedupe, score, editionize and the rest of Feature004 are later stories. HTML screenshot is not exercised on CI (no browser). No sweeper for documents whose archive event was lost. |
+
+## GSX-24 — Triage and extract (2026-12-16)
+
+| Item | Status | Notes |
+|---|---|---|
+| Schema / migration | Done | `Record`, `RecordFieldEvidence`, `RecordSource` + enums; `IntakeItem.recordId` now a relation; migration `20261219000000_records_evidence`. Record has only the identity, text, state and trust columns (see DATA_MODEL) |
+| DTOs | Not in this story | zod schemas for model output in `processing/ai/schemas.ts`; no endpoint DTOs |
+| Repositories | Done | `RecordRepository.createDraft` (record, evidence, source link and intake update in one transaction); `IntakeItemRepository.update` takes the triage fields |
+| Services | Done | `TriageService`, `ExtractService`, `AiCallService` (validate + retry), `RescueService`, `cleanFields` |
+| Controllers / routes | Not in this story | rescue/retry/excluded endpoints belong to the admin story; the service exists |
+| Jobs / schedules | Done | `processing.triage` and `processing.extract` (retry 3, keys `<id>:triage`, `<id>:extract`); `DocumentRenderedListener` queues triage; triage queues extract |
+| Frontend | Backend-only. No frontend changes | |
+| Unit tests | see AUTOPILOT_LOG | `processing/ai/tests/`, `processing/tests/` |
+| Integration tests | 0 | Jest cannot run Prisma queries; the transaction is covered by the migration SQL only. See known gaps |
+| E2E tests | 0 | |
+| Lint / typecheck / format | Clean | |
+| Docs updated | Done | DATA_MODEL, API_SPEC (error codes), ARCHITECTURE, status, Feature004 criteria, `.env.example` |
+| Known gaps | | pii, dedupe, score, editionize, availability are later stories: a drafted record has `hasPersonalDataRisk = false` because nothing has checked it yet, so nothing may be published before GSX-25 and Feature005's gate. Areas, audiences and city links are only suggested names. The eval (`pnpm eval`) is GSX-28. No test runs the real Anthropic client |

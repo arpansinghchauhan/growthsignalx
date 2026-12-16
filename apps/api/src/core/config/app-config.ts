@@ -42,6 +42,12 @@ export interface ProcessingConfig {
   renderDpi: number;
   /** Pages rendered per document (`RENDER_MAX_PAGES`, default 30). */
   renderMaxPages: number;
+  /** `ANTHROPIC_API_KEY`; empty means the deterministic mock client runs (ADR-0011). */
+  anthropicApiKey: string | undefined;
+  /** `MODEL_TRIAGE`: the model for the triage step. */
+  modelTriage: string;
+  /** `MODEL_EXTRACT`: the vision model for extraction. */
+  modelExtract: string;
 }
 
 const NODE_ENVS = ['development', 'test', 'production'] as const;
@@ -163,6 +169,9 @@ function loadProcessing(env: Env): ProcessingConfig {
   return {
     renderDpi: intInRange(env, 'RENDER_DPI', 170, 150, 200),
     renderMaxPages: intInRange(env, 'RENDER_MAX_PAGES', 30, 1, 100),
+    anthropicApiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
+    modelTriage: env.MODEL_TRIAGE?.trim() || 'claude-haiku-5-5',
+    modelExtract: env.MODEL_EXTRACT?.trim() || 'claude-sonnet-5-5',
   };
 }
 

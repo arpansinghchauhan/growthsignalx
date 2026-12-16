@@ -237,13 +237,33 @@ describe('loadConfig auth', () => {
 
 describe('loadConfig processing (ADR-0005)', () => {
   it('renders at 170 DPI and 30 pages unless told otherwise', () => {
-    expect(loadConfig(base, '/repo').processing).toEqual({ renderDpi: 170, renderMaxPages: 30 });
+    expect(loadConfig(base, '/repo').processing).toMatchObject({
+      renderDpi: 170,
+      renderMaxPages: 30,
+    });
+  });
+
+  it('runs the mock AI client without a key and has default models', () => {
+    expect(loadConfig(base, '/repo').processing).toMatchObject({
+      anthropicApiKey: undefined,
+      modelTriage: 'claude-haiku-5-5',
+      modelExtract: 'claude-sonnet-5-5',
+    });
+  });
+
+  it('reads the key and the model names', () => {
+    expect(
+      loadConfig(
+        { ...base, ANTHROPIC_API_KEY: ' k ', MODEL_TRIAGE: 'm-a', MODEL_EXTRACT: 'm-b' },
+        '/repo',
+      ).processing,
+    ).toMatchObject({ anthropicApiKey: 'k', modelTriage: 'm-a', modelExtract: 'm-b' });
   });
 
   it('reads RENDER_DPI and RENDER_MAX_PAGES', () => {
     expect(
       loadConfig({ ...base, RENDER_DPI: '200', RENDER_MAX_PAGES: '12' }, '/repo').processing,
-    ).toEqual({ renderDpi: 200, renderMaxPages: 12 });
+    ).toMatchObject({ renderDpi: 200, renderMaxPages: 12 });
   });
 
   it.each([['149'], ['201'], ['abc'], ['170.5']])('refuses RENDER_DPI %s', (value) => {

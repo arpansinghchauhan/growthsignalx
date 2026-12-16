@@ -3,6 +3,7 @@ import type {
   IntakeItem,
   IntakeRoute,
   IntakeStatus,
+  LocalRelevance,
 } from '../../../core/database/generated/client';
 import { PrismaService } from '../../../core/database/prisma.service';
 
@@ -42,6 +43,13 @@ export class IntakeItemRepository {
       rawText?: string | null;
       screenshotKey?: string | null;
       error?: string | null;
+      triageLabel?: string | null;
+      triageReason?: string | null;
+      localRelevance?: LocalRelevance | null;
+      promptVersion?: string | null;
+      model?: string | null;
+      tokensIn?: number | null;
+      tokensOut?: number | null;
     },
   ): Promise<void> {
     await this.prisma.intakeItem.update({ where: { id }, data });

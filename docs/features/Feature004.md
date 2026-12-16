@@ -1,6 +1,6 @@
 # Feature004 — Document Processing and AI Extraction
 
-- **Status:** In progress (GSX-23: intake model and render step done)
+- **Status:** In progress (GSX-23 render, GSX-24 triage and extract done)
 - **Last Updated:** 2026-12-16
 - **Depends on:** Feature001, Feature002, Feature003
 
@@ -219,16 +219,16 @@ Feature005 builds the review UI. This feature adds a simple read-only `/admin/re
 ## 12. Acceptance criteria
 - [ ] A Document archived by Feature003 flows through every step and ends as a `draft` Record, or a `triaged_out` IntakeItem, without manual steps.
 - [x] Hindi PDFs are read only through page images (test asserts no text-extraction path for PDFs). (`render.service.spec.ts`, `test/render.int-spec.ts`)
-- [ ] No extracted field without `pageNumber` and `quote` is stored (unit test with a mocked model output missing quotes).
-- [ ] Model output that fails schema validation is retried twice, then the IntakeItem is marked `failed` with `AI_OUTPUT_INVALID`.
+- [x] No extracted field without `pageNumber` and `quote` is stored (unit test with a mocked model output missing quotes). (`schemas.spec.ts`, `extract.service.spec.ts`; columns are `NOT NULL`)
+- [x] Model output that fails schema validation is retried twice, then the IntakeItem is marked `failed` with `AI_OUTPUT_INVALID`. (`ai-call.service.spec.ts`, `triage.service.spec.ts`, `extract.service.spec.ts`)
 - [ ] PII: documents with allottee lists set both flags, and no extracted field or public text contains a name/phone from them (test).
 - [ ] Dedupe: the same scheme arriving from two sources yields one Record with two RecordSources.
 - [ ] editionize: a labour-board camp suggests Jaankar Bano only; a master-plan change suggests both, with two different copies; no copy sentence lacks an evidence reference; a banned word in GrowthSignal X copy is rewritten or flagged (fixtures).
 - [ ] A Kanpur source creates a record linked to Kanpur; a UP-state source creates an `up_state` record with no city rows.
 - [ ] Scoring and availability match the tables above (table-driven unit tests).
-- [ ] The rescue action re-runs extraction with the editor's label.
+- [x] The rescue action re-runs extraction with the editor's label. (`RescueService`, `extract.service.spec.ts`; the HTTP endpoint is a later story)
 - [ ] `pnpm eval` produces `EVAL_REPORT.md`, and the targets in section 8 are met (or the gap is reported in the status doc with a plan).
-- [ ] Every IntakeItem stores `promptVersion`, `model` and token counts.
+- [x] Every IntakeItem stores `promptVersion`, `model` and token counts. (`triage.service.spec.ts`, `extract.service.spec.ts`)
 
 ## 13. Open questions
 - The area seed list for each city (for Kanpur: official Nagar Nigam wards/zones with Hindi names) is not yet available. Ship the Area CRUD; seed later.
