@@ -4,11 +4,12 @@ One system that collects official city information, verifies every fact against 
 
 ## How work is done here
 - **Every feature or Jira issue is built with `docs/Implement.md`.** Typical requests: "Execute docs/Implement.md for GSX-10" or "… for docs/features/Feature001.md". Follow every step; never skip Step 6 (code quality) or Step 7 (docs).
+- **Load context progressively** (tiers in `docs/Implement.md` Step 1): the Jira issue, then `docs/reports/INDEX.md` and the feature `SUMMARY.md`, then only the spec sections, ADRs and reference files the ticket touches. Never read every spec, ADR or report. Search before reading; read ranges; do not print whole diffs or test logs.
 - **Specs are the source of truth:** `docs/features/Feature00N.md`. A Jira issue defines the scope of one piece of work and links its spec section; it never replaces the spec.
 - **Stack, commands and folder layout:** `docs/features/Feature001.md` (sections "Tech stack", "Commands", "Repository structure").
 - **Binding rules:** `ENGINEERING_STANDARDS.md` and `docs/ADR/` (0001–0014). If a rule blocks you, stop and report; do not work around it.
 - **Project memory:** `docs/ARCHITECTURE.md` → "Living conventions" (reference files, patterns, gotchas, Jira conventions). Read it before coding; update it after each feature.
-- **Progress log:** `docs/status/status.md`.
+- **Progress log:** `docs/status/status.md`. **Implementation reports:** one per slice under `docs/reports/<Feature>/` (index: `docs/reports/INDEX.md`); the former `AUTOPILOT_LOG.md` is frozen in `docs/reports/archive/`.
 
 ## Jira (space GSX, arpansinghchauhan.atlassian.net)
 - Before starting: read the issue, move it to **In Progress**.

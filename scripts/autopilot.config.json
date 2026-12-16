@@ -1,0 +1,9 @@
+{
+  "_comment": "Defaults for scripts/autopilot.ps1. Command-line parameters override these. null = let the CLI decide.",
+  "model": null,
+  "effort": null,
+  "fallbackModel": null,
+  "disableSlashCommands": true,
+  "maxBudgetUsd": 0,
+  "permissionMode": "auto"
+}

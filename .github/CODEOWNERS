@@ -1,0 +1,17 @@
+# Autopilot infrastructure and governance: owner review required (also enforced by scripts/autopilot/policy.mjs).
+/scripts/autopilot.ps1 @arpansinghchauhan
+/scripts/autopilot.config.json @arpansinghchauhan
+/scripts/autopilot/ @arpansinghchauhan
+/scripts/review/ @arpansinghchauhan
+/scripts/reports/ @arpansinghchauhan
+/scripts/usage/ @arpansinghchauhan
+/scripts/test.mjs @arpansinghchauhan
+/docs/AUTOPILOT.md @arpansinghchauhan
+/docs/Implement.md @arpansinghchauhan
+/docs/reports/_TEMPLATE.md @arpansinghchauhan
+/.github/ @arpansinghchauhan
+/CLAUDE.md @arpansinghchauhan
+/ENGINEERING_STANDARDS.md @arpansinghchauhan
+/docs/ADR/ @arpansinghchauhan
+/eslint.config.mjs @arpansinghchauhan
+/.prettierignore @arpansinghchauhan

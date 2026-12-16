@@ -1,70 +1,303 @@
 <#
   Runs Claude Code unattended, one Jira ticket per fresh session, following docs/AUTOPILOT.md.
-  Usage (from the repo root, in PowerShell):   .\scripts\autopilot.ps1 -MaxTickets 5
-  Stop it any time: Ctrl+C, or create the file  %USERPROFILE%\.gsx-autopilot\STOP
-  Logs: %USERPROFILE%\.gsx-autopilot\run-<time>.log  (kept outside the repo)
+  Works in Windows PowerShell 5.1. Needs node (the repo already requires it).
+
+  Usage (repo root):  .\scripts\autopilot.ps1 -MaxTickets 3
+  Stop gracefully:    create  %USERPROFILE%\.gsx-autopilot\STOP   (checked before every run and during every wait)
+  A STOP file left from an earlier stop is NOT cleared silently: pass -ClearStop to start anyway.
+
+  State and logs (outside the repo):
+    STOP, LOCK, state.json (checkpoint), run-<time>.json (raw output), telemetry\runs.jsonl (one line per run)
+  Settings: scripts\autopilot.config.json; parameters override it.
 #>
 param(
-  [int]$MaxTickets = 500,        # safety cap on runs; autopilot normally ends with IDLE when the backlog is done
-  [int]$LimitWaitMinutes = 30,   # wait when a limit message gives no reset time
-  [int]$MaxLimitWaits = 60       # give up after this many limit waits in a row (each waits until the stated reset)
+  [int]$MaxTickets = 5,             # bounded batch; raise it deliberately
+  [int]$MaxRuntimeMinutes = 480,    # stop starting new runs after this long (0 = no limit)
+  [int]$MaxResumes = 2,             # resume the same session after a usage limit this many times, then start fresh
+  [int]$LimitWaitMinutes = 30,      # wait when a limit message gives no reset time
+  [int]$MaxLimitWaits = 12,         # give up after this many limit waits in a row
+  [int]$MaxRetries = 6,             # RETRY outcomes in a row (15 minutes apart)
+  [int]$MaxCrashes = 3,             # runs in a row with no result line
+  [string]$Model,                   # e.g. sonnet; overrides config
+  [string]$Effort,                  # low|medium|high|xhigh|max; overrides config
+  [string]$ConfigPath,
+  [string]$WorkDir,                 # git working copy (default: this repo); tests use a temp repo
+  [string]$ClaudeExe = 'claude',    # tests point this at a mock
+  [string]$StateDir = (Join-Path $env:USERPROFILE '.gsx-autopilot'),
+  [switch]$ClearStop,
+  [double]$MaxRunSeconds = 0,       # hard cap for one claude run (0 = the remaining runtime of the authorization)
+  [double]$SleepScale = 1.0         # tests only: multiplies every wait
 )
 $ErrorActionPreference = 'Continue'
-Set-Location (Split-Path $PSScriptRoot -Parent)
-$logDir = Join-Path $env:USERPROFILE '.gsx-autopilot'
-New-Item -ItemType Directory -Force $logDir | Out-Null
-$stopFile = Join-Path $logDir 'STOP'
-if (Test-Path $stopFile) { Remove-Item $stopFile }
+$repo = Split-Path $PSScriptRoot -Parent
+Set-Location $repo
+if ($WorkDir) { Set-Location $WorkDir }
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$utf8 = [Text.UTF8Encoding]::new($false)
 
-$done = 0; $waits = 0; $retries = 0; $crashes = 0
-while ($done -lt $MaxTickets) {
-  if (Test-Path $stopFile) { Write-Host 'STOP file found. Stopping.'; break }
-  $log = Join-Path $logDir ("run-{0}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
-  Write-Host "`n=== Run $($done + 1) of $MaxTickets, log: $log"
+New-Item -ItemType Directory -Force $StateDir | Out-Null
+$stopFile  = Join-Path $StateDir 'STOP'
+$lockFile  = Join-Path $StateDir 'LOCK'
+$stateFile = Join-Path $StateDir 'state.json'
+$recoveryFile = Join-Path $StateDir 'recovery.json'
+$usageTool = Join-Path $PSScriptRoot 'autopilot\usage.mjs'
+$telemetry = Join-Path $StateDir 'telemetry'
+$classify  = Join-Path $PSScriptRoot 'autopilot\classify.mjs'
+$gate      = Join-Path $PSScriptRoot 'autopilot\gate.mjs'
+$reconcile = Join-Path $PSScriptRoot 'autopilot\reconcile.mjs'
+$env:GSX_STATE_DIR = $StateDir
 
-  Get-Content 'docs/AUTOPILOT.md' -Raw |
-    claude -p 'Follow the autopilot instructions provided on stdin. They are docs/AUTOPILOT.md in this repository.' --permission-mode auto *>&1 |
-    Tee-Object -FilePath $log
+function Write-State($obj) { [IO.File]::WriteAllText($stateFile, ($obj | ConvertTo-Json -Depth 5), $utf8) }
+function Stop-Requested { Test-Path $stopFile }
 
-  $text = Get-Content $log -Raw
-  # Result line first: a finished run may mention "rate limit" in its report (e.g. login work).
-  if ($text -match 'AUTOPILOT: CONTINUE') { $waits = 0; $retries = 0; $crashes = 0; $done++; continue }
-  if ($text -match 'AUTOPILOT: RETRY')    { $retries++; if ($retries -gt 12) { Write-Host 'Still failing after 12 retries. Stopping.'; break }; Write-Host 'Temporary problem. Retrying in 15 minutes.'; Start-Sleep -Seconds 900; continue }
-  if ($text -match 'AUTOPILOT: IDLE')     { Write-Host 'Nothing left that autopilot may do.'; break }
-  if ($text -match 'AUTOPILOT: STOP')     { Write-Host "Autopilot stopped itself. See $log"; break }
-  # No result line: is it a Claude usage limit? Match any wording that mentions a limit or credits.
-  if ($text -match "(?i)(hit your .{0,30}limit|usage limit|limit reached|limit will reset|out of (usage )?credits|resets? (at )?\d{1,2}(:\d{2})?\s*(am|pm))") {
-    $waits++
-    if ($waits -gt $MaxLimitWaits) { Write-Host 'Usage limit persists. Stopping.'; break }
-    $sleepSeconds = $LimitWaitMinutes * 60
-    # If the message names the reset time ("resets 10:40am"), sleep until 5 minutes after it.
-    $reset = $null
-    # Weekly limits name a date: "resets Dec 18, 10am".
-    if ($text -match '(?i)resets?\s+(on\s+)?([A-Z][a-z]{2,8})\s+(\d{1,2}),?\s+(at\s+)?(\d{1,2})(:(\d{2}))?\s*(am|pm)') {
-      $stamp = "{0} {1} {2} {3}:{4} {5}" -f $Matches[2], $Matches[3], (Get-Date).Year, $Matches[5], $(if ($Matches[7]) { $Matches[7] } else { '00' }), $Matches[8]
-      try {
-        $reset = [datetime]::Parse($stamp, [Globalization.CultureInfo]::InvariantCulture).AddMinutes(5)
-        if ($reset -lt (Get-Date).AddDays(-1)) { $reset = $reset.AddYears(1) }
-        $wait = ($reset - (Get-Date)).TotalSeconds
-        if ($wait -gt 60 -and $wait -lt 8 * 24 * 3600) { $sleepSeconds = [int]$wait }
-      } catch { $reset = $null }
-    }
-    if (-not $reset -and $text -match '(?i)resets?\s+(at\s+)?(\d{1,2})(:(\d{2}))?\s*(am|pm)') {
-      $h = [int]$Matches[2] % 12; if ($Matches[5] -ieq 'pm') { $h += 12 }
-      $m = if ($Matches[4]) { [int]$Matches[4] } else { 0 }
-      $reset = (Get-Date).Date.AddHours($h).AddMinutes($m + 5)
-      if ($reset -le (Get-Date)) { $reset = $reset.AddDays(1) }
-      $wait = ($reset - (Get-Date)).TotalSeconds
-      if ($wait -gt 60 -and $wait -lt 8 * 24 * 3600) { $sleepSeconds = [int]$wait }
-    }
-    Write-Host ("Usage limit. Waiting until {0:HH:mm} ({1}/{2})." -f (Get-Date).AddSeconds($sleepSeconds), $waits, $MaxLimitWaits)
-    $crashes = 0
-    Start-Sleep -Seconds $sleepSeconds; continue
+# ---- Recovery protection: unfinished work is never lost -----------------------------------------
+function Get-StashSnapshot { @(git stash list --format='%H|%gs' 2>$null) | Where-Object { $_ } | ForEach-Object { $p = "$_" -split '\|', 2; [pscustomobject]@{ Hash = $p[0]; Msg = $p[1] } } }
+function Get-BranchSnapshot { @(git for-each-ref refs/heads --format='%(refname:short)|%(objectname)' 2>$null) | Where-Object { $_ -like 'GSX-*' } | ForEach-Object { $p = "$_" -split '\|', 2; [pscustomobject]@{ Name = $p[0]; Sha = $p[1] } } }
+# Re-create any stash or unfinished GSX branch a run removed. Every restoration is verified by git's exit code
+# and by reading the ref back; a failed one is reported as failed. $keep = branch names verified merged (skipped).
+function Restore-Lost($stashes, $branches, $keep) {
+  $res = [pscustomobject]@{ Restored = $false; Failed = $false }
+  $nowStash = @(Get-StashSnapshot | ForEach-Object { $_.Hash })
+  foreach ($x in $stashes) {
+    if ($nowStash -contains $x.Hash) { continue }
+    git stash store -m ("restored by autopilot runner: " + $x.Msg) $x.Hash 2>&1 | Out-Null
+    $back = @(Get-StashSnapshot | ForEach-Object { $_.Hash })
+    if ($LASTEXITCODE -ne 0 -or $back -notcontains $x.Hash) { Write-Host "FAILED to restore stash $($x.Hash.Substring(0,7)) ($($x.Msg))."; $res.Failed = $true }
+    else { Write-Host "Restored stash $($x.Hash.Substring(0,7)) ($($x.Msg)) that a run dropped."; $res.Restored = $true }
   }
-  # No result line and no limit message: the run crashed or was cut off. Retry a few times.
-  $crashes++
-  if ($crashes -gt 3) { Write-Host "Three runs in a row ended without a result line. Stopping. See $log"; break }
-  Write-Host "Run ended without a result line ($crashes/3). Retrying in 5 minutes. See $log"
-  Start-Sleep -Seconds 300
+  $nowBranch = @(Get-BranchSnapshot | ForEach-Object { $_.Name })
+  foreach ($b in $branches) {
+    if ($nowBranch -contains $b.Name) { continue }
+    if ($keep -contains $b.Name) { continue }
+    git branch $b.Name $b.Sha 2>&1 | Out-Null
+    $ok = ($LASTEXITCODE -eq 0)
+    $now = (git rev-parse "refs/heads/$($b.Name)" 2>$null)
+    if (-not $ok -or "$now".Trim() -ne $b.Sha) { Write-Host "FAILED to restore branch $($b.Name)."; $res.Failed = $true }
+    else { Write-Host "Restored unfinished branch $($b.Name) that a run deleted."; $res.Restored = $true }
+  }
+  return $res
 }
-Write-Host "`nFinished: $done ticket(s) merged. Review them in Jira with: labels = auto-merged"
+function Save-Recovery($stashes, $branches, $status) {
+  [IO.File]::WriteAllText($recoveryFile, (@{ status = $status; at = (Get-Date).ToString('s'); stashes = @($stashes); branches = @($branches) } | ConvertTo-Json -Depth 4), $utf8)
+}
+
+# Deterministic, read-only reconciliation (Jira REST + gate ledger + GitHub). No model turn, no model-reported status.
+function Test-Reconcile([string]$ticket, [string]$claim) {
+  try { return (& node $reconcile --ticket $ticket --claim $claim --state-dir $StateDir --append --out-dir $telemetry | ConvertFrom-Json) } catch { return [pscustomobject]@{ ok = $false; reasons = @('reconcile failed: evidence unavailable') } }
+}
+# Live authority from Jira (not the local file) - checked before every claim, resume and completion.
+function Test-Grant {
+  try { $g = (& node $gate auth-check --live --state-dir $StateDir) | ConvertFrom-Json; return $g } catch { return [pscustomobject]@{ ok = $false; reason = 'authority could not be verified' } }
+}
+# Cumulative usage per authorization survives runner restarts.
+function Usage-Command([string]$command, [string[]]$extra = @()) {
+  try { return (& node $usageTool $command $StateDir @extra) | ConvertFrom-Json }
+  catch { return [pscustomobject]@{ ok = $false; reason = 'usage state unavailable' } }
+}
+# One claude run with a hard wall-clock cap; the whole process tree is killed on timeout.
+function Get-Descendants([int]$parent) { $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue); $ids = @($parent); $seen = @(); while ($ids.Count) { $next = @($all | Where-Object { $ids -contains $_.ParentProcessId } | ForEach-Object { [int]$_.ProcessId }); $next = @($next | Where-Object { $seen -notcontains $_ }); $seen += $next; $ids = $next }; return $seen }
+function Invoke-Claude($cliArgs, $stdin, [double]$timeoutSec) {
+  $wd = (Get-Location).Path
+  $job = Start-Job -ScriptBlock { param($e, $a, $i, $w) Set-Location $w; $o = ($i | & $e @a 2>&1 | ForEach-Object { "$_" }) -join "`n"; [pscustomobject]@{ Out = $o; Exit = $LASTEXITCODE } } -ArgumentList $ClaudeExe, $cliArgs, $stdin, $wd
+  if (Wait-Job $job -Timeout ([Math]::Max(1, $timeoutSec))) { $r = Receive-Job $job; Remove-Job $job -Force; return [pscustomobject]@{ Out = $r.Out; Exit = $r.Exit; TimedOut = $false } }
+  foreach ($id in (Get-Descendants $PID)) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+  Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue
+  return [pscustomobject]@{ Out = ''; Exit = 124; TimedOut = $true }
+}
+
+# Sleep in short slices so STOP is honoured during waits. Returns $false when STOP was requested.
+function Wait-Interruptible([double]$Seconds) {
+  $end = (Get-Date).AddSeconds($Seconds * $SleepScale)
+  while ((Get-Date) -lt $end) {
+    if (Stop-Requested) { return $false }
+    Start-Sleep -Milliseconds ([Math]::Min(15000 * $SleepScale, [Math]::Max(50, ($end - (Get-Date)).TotalMilliseconds)))
+  }
+  return -not (Stop-Requested)
+}
+
+# ---- STOP and single-instance protection --------------------------------------------------------
+if (Test-Path $stopFile) {
+  if ($ClearStop) { Remove-Item $stopFile } else { Write-Host "STOP file exists ($stopFile). Not starting. Remove it or pass -ClearStop."; exit 3 }
+}
+if (Test-Path $lockFile) {
+  $holder = $null; try { $holder = Get-Content $lockFile -Raw | ConvertFrom-Json } catch {}
+  if ($holder -and (Get-Process -Id $holder.pid -ErrorAction SilentlyContinue)) { Write-Host "Another autopilot is running (pid $($holder.pid), since $($holder.started)). Exiting."; exit 4 }
+  Write-Host 'Removing a stale LOCK from a run that did not exit cleanly.'
+  Remove-Item $lockFile -Force
+}
+try { $lock = [IO.File]::Open($lockFile, 'CreateNew', 'Write', 'Read') } catch { Write-Host 'Could not take the LOCK (another instance started at the same moment). Exiting.'; exit 4 }
+$bytes = $utf8.GetBytes((@{ pid = $PID; started = (Get-Date).ToString('s') } | ConvertTo-Json)); $lock.Write($bytes, 0, $bytes.Length); $lock.Flush()
+
+$terminal = 'unknown'; $done = 0
+try {
+  # ---- Settings: config file, then parameters ---------------------------------------------------
+  if (-not $ConfigPath) { $ConfigPath = Join-Path $PSScriptRoot 'autopilot.config.json' }
+  $cfg = [pscustomobject]@{ model = $null; effort = $null; fallbackModel = $null; disableSlashCommands = $false; maxBudgetUsd = 0; permissionMode = 'auto' }
+  if (Test-Path $ConfigPath) { $c = Get-Content $ConfigPath -Raw | ConvertFrom-Json; foreach ($p in $c.PSObject.Properties) { if ($p.Name -notlike '_*') { $cfg | Add-Member -NotePropertyName $p.Name -NotePropertyValue $p.Value -Force } } }
+  if ($Model)  { $cfg.model = $Model }
+  if ($Effort) { $cfg.effort = $Effort }
+
+  # ---- Explicit, bounded, expiring authorization (written by the owner, never by autopilot) -------
+  $auth = Test-Grant
+  $authId = if ($auth) { $auth.id } else { $null }
+  if (-not $auth -or -not $auth.ok) {
+    $terminal = 'not-authorized'; $MaxTickets = 0
+    Write-Host ("No valid, live authorization in {0}: {1}. See docs/AUTOPILOT.md section 0a." -f (Join-Path $StateDir 'AUTHORIZATION.json'), $(if ($auth) { $auth.reason } else { 'unreadable' }))
+  } else {
+    if ($auth.maxTickets -lt $MaxTickets) { $MaxTickets = [int]$auth.maxTickets }
+    # The grant's ceilings are enforced, never merely printed; runtime and cost carry across restarts (usage.json).
+    if ($MaxRuntimeMinutes -le 0 -or $auth.limits.maxRuntimeMinutes -lt $MaxRuntimeMinutes) { $MaxRuntimeMinutes = [int]$auth.limits.maxRuntimeMinutes }
+    $budgetCap = [double]$auth.limits.maxBudgetUsd
+  }
+
+  # ---- Validate the installed CLI before using any flag -----------------------------------------
+  $help = (& $ClaudeExe --help 2>&1 | ForEach-Object { "$_" }) -join "`n"
+  function Has-Flag([string]$f) { $help -match [regex]::Escape($f) }
+  $can = @{}
+  foreach ($f in '--output-format','--session-id','--resume','--model','--effort','--fallback-model','--disable-slash-commands','--max-budget-usd','--permission-mode') { $can[$f] = Has-Flag $f }
+  $baseArgs = @('-p', 'Follow the autopilot instructions provided on stdin. They are docs/AUTOPILOT.md in this repository.')
+  if ($can['--permission-mode'] -and $cfg.permissionMode) { $baseArgs += @('--permission-mode', $cfg.permissionMode) } elseif (-not $can['--permission-mode']) { Write-Host 'Warning: CLI has no --permission-mode.' }
+  if ($can['--output-format']) { $baseArgs += @('--output-format', 'json') } else { Write-Host 'Warning: CLI has no --output-format; telemetry will be limited to text.' }
+  if ($cfg.model)  { if ($can['--model'])  { $baseArgs += @('--model', $cfg.model) }   else { Write-Host 'Warning: --model unsupported, ignored.' } }
+  if ($cfg.effort) { if ($can['--effort']) { $baseArgs += @('--effort', $cfg.effort) } else { Write-Host 'Warning: --effort unsupported, ignored.' } }
+  if ($cfg.fallbackModel -and $can['--fallback-model']) { $baseArgs += @('--fallback-model', $cfg.fallbackModel) }
+  if ($cfg.disableSlashCommands -and $can['--disable-slash-commands']) { $baseArgs += '--disable-slash-commands' }
+
+  if ($terminal -eq 'unknown' -and (-not $can['--max-budget-usd'] -or -not $can['--output-format'])) { $terminal = 'unsupported-limit'; Write-Host 'The installed CLI cannot enforce the budget or return structured usage. Stopping.' }
+  $prompt = Get-Content (Join-Path $repo 'docs\AUTOPILOT.md') -Raw
+  if ($terminal -eq 'unknown') { $prompt += "`n`n## Authorization for this batch`n" + ((& node $gate summary --state-dir $StateDir) -join "`n") }
+  $resumePrompt = 'You were interrupted by a usage limit. Continue exactly where you stopped: check git status, the open PR and the Jira issue first, do not redo finished steps, and end with the single AUTOPILOT result line.'
+  $started = Get-Date
+  # Batch progress comes from the ledger so a restart cannot reset the ticket count.
+  if ($terminal -eq 'unknown') { try { $st = (& node $gate status --state-dir $StateDir) | ConvertFrom-Json; if ($LASTEXITCODE -ne 0) { throw 'batch ledger unreadable' }; $done = @($st.completed).Count + @($st.needsOwner).Count } catch { $terminal = 'not-authorized' } }
+  # A crash during a run leaves recovery.json in-run: verify nothing was lost before doing anything else.
+  if ($terminal -eq 'unknown' -and (Test-Path $recoveryFile)) {
+    $rc = $null; try { $rc = Get-Content $recoveryFile -Raw | ConvertFrom-Json } catch {}
+    if ($rc -and $rc.status -eq 'in-run') {
+      $rr = Restore-Lost @($rc.stashes) @($rc.branches) @()
+      if ($rr.Failed) { $terminal = 'recovery-failed'; Write-Host 'Recovery of work from an interrupted run failed. Stopping for the owner.' }
+      elseif ($rr.Restored) { $terminal = 'recovery-restored'; Write-Host 'Work lost by an interrupted run was restored. Stopping for the owner.' }
+    }
+  }
+  $waits = 0; $retries = 0; $crashes = 0; $resumes = 0; $resumeId = $null
+
+  # ---- Persisted checkpoint: continue an interrupted batch after a runner restart ---------------
+  if (Test-Path $stateFile) {
+    $prev = $null; try { $prev = Get-Content $stateFile -Raw | ConvertFrom-Json } catch {}
+    if ($prev -and $prev.authId -and $prev.authId -eq $authId -and ($prev.status -in 'waiting-limit', 'running') -and $prev.sessionId -and $can['--resume']) {
+      Write-Host "Checkpoint found: session $($prev.sessionId) was interrupted ($($prev.status)). Resuming it."
+      $resumeId = $prev.sessionId; $waits = [int]$prev.waits; $resumes = [int]$prev.resumes
+      if ($prev.resumeAt) { $left = ([datetime]$prev.resumeAt - (Get-Date)).TotalSeconds; if ($left -gt 0 -and -not (Wait-Interruptible ($left / $SleepScale))) { $terminal = 'stopped' } }
+    }
+  }
+
+  while ($done -lt $MaxTickets -and $terminal -eq 'unknown') {
+    if (Stop-Requested) { $terminal = 'stopped'; Write-Host 'STOP file found. Stopping.'; break }
+    # Authority, runtime and cost are re-checked before every claim or resume, from Jira and usage.json.
+    $g0 = Test-Grant
+    if (-not $g0.ok -or $g0.grantDigest -ne $auth.grantDigest) { $terminal = 'authority-lost'; Write-Host "Authority is no longer valid: $($g0.reason). Stopping; work stays on its branch."; break }
+    $use = Usage-Command 'get'
+    if (-not $use.ok) { $terminal = 'usage-unknown'; Write-Host "Usage evidence unavailable: $($use.reason). Stopping."; break }
+    if ([double]$use.minutes -ge $MaxRuntimeMinutes) { $terminal = 'runtime-limit'; Write-Host "Runtime limit of $MaxRuntimeMinutes minutes (cumulative across restarts) reached. Stopping."; break }
+    if ([double]$use.usd -ge $budgetCap) { $terminal = 'budget-limit'; Write-Host "Cost ceiling of USD $budgetCap reached. Stopping."; break }
+
+    $runId = 'run-{0}-{1}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), ([guid]::NewGuid().ToString('N'))
+    $log = Join-Path $StateDir "$runId.json"
+    $cliArgs = @() + $baseArgs
+    $remainingBudget = [Math]::Floor(($budgetCap - [double]$use.usd) * 10000) / 10000
+    if ($cfg.maxBudgetUsd -gt 0) { $remainingBudget = [Math]::Min($remainingBudget, [double]$cfg.maxBudgetUsd) }
+    if ($remainingBudget -le 0) { $terminal = 'budget-limit'; break }
+    $cliArgs += @('--max-budget-usd', $remainingBudget.ToString('0.0000', [Globalization.CultureInfo]::InvariantCulture))
+    if ($resumeId -and $can['--resume']) { $sessionId = $resumeId; $cliArgs += @('--resume', $resumeId); $stdin = $resumePrompt; $mode = 'resume' }
+    else { $sessionId = [guid]::NewGuid().ToString(); if ($can['--session-id']) { $cliArgs += @('--session-id', $sessionId) }; $stdin = $prompt; $mode = 'fresh' }
+    Write-Host ("`n=== {0} ({1}) {2}/{3} tickets done; log {4}" -f $runId, $mode, $done, $MaxTickets, $log)
+    Write-State @{ authId = $authId; status = 'running'; runId = $runId; sessionId = $sessionId; mode = $mode; startedAt = (Get-Date).ToString('s'); ticketsDone = $done; waits = $waits; resumes = $resumes }
+
+    $stashBefore = @(Get-StashSnapshot); $branchBefore = @(Get-BranchSnapshot)
+    Save-Recovery $stashBefore $branchBefore 'in-run'   # persisted BEFORE the process starts
+    $capSec = ([double]$MaxRuntimeMinutes - [double]$use.minutes) * 60
+    if ($MaxRunSeconds -gt 0) { $capSec = [Math]::Min($capSec, $MaxRunSeconds) }
+    $reservation = Usage-Command 'reserve' @($runId)
+    if (-not $reservation.ok) { $terminal = 'usage-unknown'; Write-Host 'Could not reserve run accounting. Stopping.'; break }
+    $t0 = Get-Date
+    $cr = Invoke-Claude $cliArgs $stdin $capSec
+    $out = $cr.Out; $exit = $cr.Exit
+    [IO.File]::WriteAllText($log, $out, $utf8)
+    $elapsed = ((Get-Date) - $t0).TotalMinutes.ToString('R', [Globalization.CultureInfo]::InvariantCulture)
+    $accounted = Usage-Command 'settle' @($runId, $elapsed, $log)
+    if ($cr.TimedOut -or -not $accounted.ok) {
+      $terminal = $(if ($cr.TimedOut) { 'run-timeout' } else { 'usage-unknown' })
+      Write-Host 'Run accounting is incomplete or timed out. Stopping; owner reconciliation required.'
+      $rrT = Restore-Lost $stashBefore $branchBefore @()
+      if ($rrT.Failed) { $terminal = 'recovery-failed' }
+      else { Save-Recovery (Get-StashSnapshot) (Get-BranchSnapshot) 'checked' }
+      break
+    }
+
+    $json = & node $classify $log --exit $exit --run $runId --append --out-dir $telemetry --wait $LimitWaitMinutes
+    try { $r = $json | ConvertFrom-Json } catch { $r = [pscustomobject]@{ outcome = 'CRASH'; detail = 'classifier failed'; sleepSeconds = 0; sessionId = $null } }
+    if ($r.sessionId) { $sessionId = $r.sessionId }
+    Write-Host ("Outcome: {0} {1}" -f $r.outcome, $r.detail)
+    # A CONTINUE is verified first; only a branch whose exact head is verified merged may disappear.
+    $rec = $null; $keep = @()
+    if ($r.outcome -eq 'CONTINUE') {
+      $rec = Test-Reconcile $r.ticket $r.claim
+      if ($rec.ok -and $r.claim -eq 'merged' -and $rec.mergedHead) { $keep = @($branchBefore | Where-Object { $_.Name -like "$($r.ticket)-*" -and $_.Sha -eq $rec.mergedHead } | ForEach-Object { $_.Name }) }
+    }
+    $rr = Restore-Lost $stashBefore $branchBefore $keep
+    if (-not $rr.Failed) { Save-Recovery (Get-StashSnapshot) (Get-BranchSnapshot) 'checked' }
+    if ($rr.Failed) { $terminal = 'recovery-failed'; Write-Host 'Stopping the batch: a run removed unfinished work and it could NOT be restored. The owner must look.'; break }
+    if ($rr.Restored) { $terminal = 'recovery-restored'; Write-Host 'Stopping the batch: a run removed unfinished work. It was restored; the owner should look.'; break }
+    if ([double]$accounted.usd -gt $budgetCap) { $terminal = 'budget-limit'; break }
+    $resumeId = $null
+
+    switch ($r.outcome) {
+      'CONTINUE' {
+        # A completion claim counts only after Jira and GitHub agree and the gate ledger accepts it.
+        $g = $null
+        $completionGrant = Test-Grant
+        if ($rec.ok -and $completionGrant.ok -and $completionGrant.grantDigest -eq $auth.grantDigest) { $g = (& node $gate $(if ($r.claim -eq 'merged') { 'complete' } else { 'needs-owner' }) $r.ticket --state-dir $StateDir) | ConvertFrom-Json }
+        if ($rec.ok -and $g -and $g.ok) { $done++; $waits = 0; $retries = 0; $crashes = 0; $resumes = 0; Write-State @{ authId = $authId; status = 'idle'; lastRun = $runId; lastOutcome = 'CONTINUE'; ticketsDone = $done } }
+        else { $terminal = 'unreconciled'; Write-Host ("Claim '{0} {1}' does not match reality: {2}. Stopping; see {3}" -f $r.ticket, $r.claim, ($(if (-not $rec.ok) { $rec.reasons } elseif ($g) { $g.reason } else { 'authority lost before completion' }) -join '; '), $log) }
+      }
+      { $_ -in 'CONFLICT', 'UNVERIFIED' } { $terminal = 'unreconciled'; Write-Host "Completion marker not trustworthy ($($r.outcome)): $($r.detail). Stopping; see $log" }
+      'IDLE'     { $terminal = 'idle'; Write-Host 'Nothing left that autopilot may do.' }
+      'STOP'     { $terminal = 'stopped-by-autopilot'; Write-Host "Autopilot stopped itself: $($r.detail). See $log" }
+      'RETRY'    {
+        $retries++
+        if ($retries -gt $MaxRetries) { $terminal = 'retries-exhausted'; break }
+        Write-Host 'Temporary problem. Retrying in 15 minutes.'
+        Write-State @{ authId = $authId; status = 'waiting-retry'; runId = $runId; retries = $retries }
+        if (-not (Wait-Interruptible 900)) { $terminal = 'stopped'; break }
+      }
+      'LIMIT'    {
+        $waits++
+        if ($waits -gt $MaxLimitWaits) { $terminal = 'limit-exhausted'; Write-Host 'Usage limit persists. Stopping; all work is preserved on its branch, stash or session.'; break }
+        $resumable = ($resumes -lt $MaxResumes) -and $can['--resume'] -and $sessionId
+        Write-Host ("Usage limit. Waiting {0} min ({1}/{2}); next run will {3}." -f [int]($r.sleepSeconds / 60), $waits, $MaxLimitWaits, $(if ($resumable) { "resume session $sessionId" } else { 'start fresh' }))
+        Write-State @{ authId = $authId; status = 'waiting-limit'; runId = $runId; sessionId = $sessionId; resumeAt = (Get-Date).AddSeconds($r.sleepSeconds).ToString('s'); waits = $waits; resumes = $resumes }
+        $crashes = 0
+        if (-not (Wait-Interruptible $r.sleepSeconds)) { $terminal = 'stopped'; break }
+        if ($resumable) { $resumeId = $sessionId; $resumes++ }
+      }
+      default    {
+        $crashes++
+        if ($crashes -gt $MaxCrashes) { $terminal = 'crashed'; Write-Host "Runs ended without a result line $MaxCrashes times in a row. Stopping. See $log"; break }
+        Write-Host "Run ended without a result line ($crashes/$MaxCrashes). Retrying in 5 minutes. See $log"
+        Write-State @{ authId = $authId; status = 'waiting-crash'; runId = $runId; crashes = $crashes }
+        if (-not (Wait-Interruptible 300)) { $terminal = 'stopped'; break }
+      }
+    }
+    if ($terminal -ne 'unknown') { break }
+  }
+  if ($terminal -eq 'unknown') { $terminal = if ($done -ge $MaxTickets) { 'batch-complete' } else { 'ended' } }
+}
+finally {
+  # One authoritative terminal record per batch.
+  Write-State @{ authId = $authId; status = 'finished'; terminal = $terminal; ticketsDone = $done; finishedAt = (Get-Date).ToString('s') }
+  Add-Content -Path (Join-Path $StateDir 'batches.jsonl') -Value (@{ at = (Get-Date).ToString('s'); authId = $authId; terminal = $terminal; ticketsDone = $done } | ConvertTo-Json -Compress)
+  if ($lock) { $lock.Dispose() }
+  Remove-Item $lockFile -Force -ErrorAction SilentlyContinue
+}
+if ($terminal -eq 'not-authorized') { exit 5 }
+Write-Host "`nFinished: $terminal, $done ticket(s) completed this batch. Review them in Jira with: labels = auto-merged"
