@@ -36,11 +36,11 @@ none
 
 ## Execution metrics
 
-Measured from local Claude Code transcripts, attributed by git branch or ticket mention (a slice can include side sessions):
+Measured from local Claude Code transcripts. Only sessions that ran on exactly this ticket's git branch are attributed:
 
 | Sessions | Completed | Cut off by a limit | Main turns | Reviews | Output tokens | Cache write | Cache read | Subagent cache read |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2 | 2 | 0 | 82 | 2 | 48k | 301k | 9.5M | 681k |
+| 1 | 1 | 0 | 48 | 1 | 30k | 153k | 5.5M | 347k |
 
 Token counts are measured. They are not charges and not subscription quota.
 

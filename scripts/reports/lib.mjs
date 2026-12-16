@@ -91,18 +91,30 @@ const kfmt = (n) =>
   n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n);
 const nr = 'Not recorded.';
 
-export function renderMetrics(m) {
+export function renderMetrics(m, mentionOnly = 0) {
+  const unknown = mentionOnly
+    ? `\n\nUnknown attribution: ${mentionOnly} other session(s) mention this ticket without having run on its branch. They are not included above and are not guessed.`
+    : '';
   if (!m)
-    return 'Not recorded (this slice ran before runner telemetry; no transcript was matched to it).';
-  return [
-    `Measured from local Claude Code transcripts, attributed by git branch or ticket mention (a slice can include side sessions):`,
-    '',
-    `| Sessions | Completed | Cut off by a limit | Main turns | Reviews | Output tokens | Cache write | Cache read | Subagent cache read |`,
-    `|---:|---:|---:|---:|---:|---:|---:|---:|---:|`,
-    `| ${m.sessions} | ${m.completed} | ${m.interrupted} | ${m.turns} | ${m.reviews} | ${kfmt(m.output)} | ${kfmt(m.cacheCreate)} | ${kfmt(m.cacheRead)} | ${kfmt(m.subCacheRead)} |`,
-    '',
-    'Token counts are measured. They are not charges and not subscription quota.',
-  ].join('\n');
+    return `Not recorded: no session ran on this ticket's branch, so nothing is attributed to it.${unknown}`;
+  return (
+    [
+      "Measured from local Claude Code transcripts. Only sessions that ran on exactly this ticket's git branch are attributed:",
+      '',
+      '| Sessions | Completed | Cut off by a limit | Main turns | Reviews | Output tokens | Cache write | Cache read | Subagent cache read |',
+      '|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
+      `| ${m.sessions} | ${m.completed} | ${m.interrupted} | ${m.turns} | ${m.reviews} | ${kfmt(m.output)} | ${kfmt(m.cacheCreate)} | ${kfmt(m.cacheRead)} | ${kfmt(m.subCacheRead)} |`,
+      '',
+      'Token counts are measured. They are not charges and not subscription quota.',
+    ].join('\n') + unknown
+  );
+}
+
+/** Replace the "Execution metrics" section of a slice with measured, reliably attributed numbers. Idempotent. */
+export function enrichSlice(md, metrics, mentionOnly = 0) {
+  const re = /(## Execution metrics\n\n)([\s\S]*?)(?=\n## |\n_Migrated|$)/;
+  if (!re.test(md)) return md;
+  return md.replace(re, (_m, head) => head + renderMetrics(metrics, mentionOnly) + '\n');
 }
 
 export function renderSlice(e, { feature, gitPr, metrics }) {

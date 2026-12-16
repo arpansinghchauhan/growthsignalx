@@ -112,3 +112,74 @@ test('IDLE, RETRY and STOP map straight through', () => {
   for (const k of ['IDLE', 'RETRY', 'STOP'])
     assert.equal(classifyRun({ raw: ok(`AUTOPILOT: ${k} why`), now: NOW }).outcome, k);
 });
+
+test('a failed execution with a completion marker is never CONTINUE', () => {
+  const failed = classifyRun({
+    raw: ok('AUTOPILOT: CONTINUE GSX-9 merged', {
+      is_error: true,
+      subtype: 'error_during_execution',
+    }),
+    exitCode: 1,
+    now: NOW,
+  });
+  assert.equal(failed.outcome, 'CRASH');
+  assert.equal(failed.failedWithMarker, true);
+  const nonzero = classifyRun({
+    raw: ok('AUTOPILOT: CONTINUE GSX-9 merged'),
+    exitCode: 1,
+    now: NOW,
+  });
+  assert.equal(nonzero.outcome, 'CRASH');
+  assert.equal(
+    classifyRun({ raw: ok('AUTOPILOT: IDLE x', { is_error: true }), exitCode: 0, now: NOW })
+      .outcome,
+    'CRASH',
+  );
+});
+
+test('a failed execution that mentions a limit is a LIMIT, not a completion', () => {
+  const r = classifyRun({
+    raw: ok("You've hit your limit\nAUTOPILOT: CONTINUE GSX-9 merged", { is_error: true }),
+    exitCode: 1,
+    now: NOW,
+  });
+  assert.equal(r.outcome, 'LIMIT');
+});
+
+test('STOP and RETRY markers are honoured even on a failed execution', () => {
+  assert.equal(
+    classifyRun({ raw: ok('AUTOPILOT: STOP main red', { is_error: true }), exitCode: 1, now: NOW })
+      .outcome,
+    'STOP',
+  );
+  assert.equal(
+    classifyRun({ raw: ok('AUTOPILOT: RETRY network', { is_error: true }), exitCode: 1, now: NOW })
+      .outcome,
+    'RETRY',
+  );
+});
+
+test('conflicting completion details of the same type are a CONFLICT', () => {
+  const r = classifyRun({
+    raw: ok('AUTOPILOT: CONTINUE GSX-24 needs-owner\nAUTOPILOT: CONTINUE GSX-24 merged'),
+    now: NOW,
+  });
+  assert.equal(r.outcome, 'CONFLICT');
+  assert.equal(r.conflict, true);
+  assert.equal(
+    classifyRun({
+      raw: ok('AUTOPILOT: CONTINUE GSX-1 merged\nAUTOPILOT: CONTINUE GSX-2 merged'),
+      now: NOW,
+    }).outcome,
+    'CONFLICT',
+  );
+});
+
+test('a CONTINUE without a ticket and claim is UNVERIFIED; a valid one carries ticket and claim', () => {
+  assert.equal(
+    classifyRun({ raw: ok('AUTOPILOT: CONTINUE all done'), now: NOW }).outcome,
+    'UNVERIFIED',
+  );
+  const r = classifyRun({ raw: ok('AUTOPILOT: CONTINUE GSX-9 needs-owner'), now: NOW });
+  assert.deepEqual([r.outcome, r.ticket, r.claim], ['CONTINUE', 'GSX-9', 'needs-owner']);
+});

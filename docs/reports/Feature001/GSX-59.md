@@ -36,7 +36,7 @@ none
 
 ## Execution metrics
 
-Measured from local Claude Code transcripts, attributed by git branch or ticket mention (a slice can include side sessions):
+Measured from local Claude Code transcripts. Only sessions that ran on exactly this ticket's git branch are attributed:
 
 | Sessions | Completed | Cut off by a limit | Main turns | Reviews | Output tokens | Cache write | Cache read | Subagent cache read |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|

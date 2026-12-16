@@ -71,20 +71,113 @@ export const changedModules = (changes) => [
   ...new Set(changes.map((c) => c.path.replace(/\.[cm]?[jt]sx?$/, ''))),
 ];
 
-export function summariseChecks(rollup = []) {
-  const rows = rollup.map((c) => ({
-    name: c.name ?? c.context ?? 'check',
-    state: String(c.conclusion || c.state || c.status || 'UNKNOWN').toUpperCase(),
-  }));
-  const bad = rows.filter((r) =>
-    ['FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED'].includes(r.state),
-  );
-  const pending = rows.filter((r) =>
-    ['PENDING', 'IN_PROGRESS', 'QUEUED', 'WAITING', 'EXPECTED', 'UNKNOWN'].includes(r.state),
-  );
-  const verdict =
-    rows.length === 0 ? 'none' : bad.length ? 'red' : pending.length ? 'pending' : 'green';
-  return { verdict, rows };
+export const REQUIRED_CHECKS = ['build'];
+
+const FAILED = ['FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE'];
+const up = (x) => (x == null ? '' : String(x).toUpperCase());
+
+/** One check run or commit status → { name, kind, headSha } where kind is success|failed|pending|stale|ambiguous|skipped. */
+export function normalizeCheck(c, head = null) {
+  const name = c.name ?? c.context ?? 'check';
+  const headSha = c.headSha ?? c.head_sha ?? null;
+  let status = up(c.status);
+  let conclusion = up(c.conclusion);
+  if (c.state !== undefined && c.status === undefined) {
+    // commit status: PENDING | SUCCESS | FAILURE | ERROR | EXPECTED
+    status = ['PENDING', 'EXPECTED'].includes(up(c.state)) ? 'IN_PROGRESS' : 'COMPLETED';
+    conclusion = ['PENDING', 'EXPECTED'].includes(up(c.state)) ? '' : up(c.state);
+  }
+  let kind;
+  if (head && headSha !== head)
+    kind = 'stale'; // not provably for this exact head
+  else if (conclusion === 'STALE') kind = 'stale';
+  else if (status !== 'COMPLETED') kind = 'pending';
+  else if (!conclusion) kind = 'ambiguous';
+  else if (conclusion === 'SUCCESS') kind = 'success';
+  else if (FAILED.includes(conclusion)) kind = 'failed';
+  else if (['NEUTRAL', 'SKIPPED'].includes(conclusion)) kind = 'skipped';
+  else kind = 'ambiguous';
+  return { name, kind, headSha, status, conclusion };
+}
+
+/**
+ * green only when every required check exists, every run of it is a completed SUCCESS for the exact head,
+ * and no other run is failed, pending, stale or ambiguous. Anything unclear is never green.
+ */
+export function summariseChecks(runs = [], { required = REQUIRED_CHECKS, head = null } = {}) {
+  const rows = runs.map((c) => normalizeCheck(c, head));
+  const problems = [];
+  const missing = required.filter((r) => !rows.some((x) => x.name === r));
+  for (const m of missing) problems.push(`required check "${m}" is missing`);
+  for (const r of rows) {
+    const needs = required.includes(r.name);
+    if (r.kind === 'success') continue;
+    if (r.kind === 'skipped' && !needs) continue;
+    problems.push(
+      `${r.name}: ${r.kind === 'skipped' ? 'required check was skipped' : r.kind}${r.conclusion ? ' (' + r.conclusion + ')' : ''}`,
+    );
+  }
+  const has = (k) =>
+    rows.some((r) => r.kind === k && (required.includes(r.name) || k !== 'skipped'));
+  const verdict = has('failed')
+    ? 'red'
+    : missing.length || rows.length === 0
+      ? 'missing'
+      : has('stale')
+        ? 'stale'
+        : has('ambiguous') || rows.some((r) => r.kind === 'skipped' && required.includes(r.name))
+          ? 'ambiguous'
+          : has('pending')
+            ? 'pending'
+            : 'green';
+  return {
+    verdict,
+    rows: rows.map((r) => ({
+      name: r.name,
+      state: r.conclusion || r.status || 'UNKNOWN',
+      kind: r.kind,
+    })),
+    problems,
+  };
+}
+
+// The PR review record is a PR comment, not a commit, so recording a verdict never changes the head it approves.
+export const RECORD_RE =
+  /^REVIEW-RECORD v1 head=([0-9a-f]{40}) verdict=(APPROVE|BLOCK) round=(\d+)\s*$/m;
+
+export function parseReviewRecords(comments = [], login) {
+  return comments
+    .filter((c) => (c.user?.login ?? c.author?.login) === login)
+    .map((c) => {
+      const m = String(c.body ?? '').match(RECORD_RE);
+      return m
+        ? {
+            head: m[1],
+            verdict: m[2],
+            round: Number(m[3]),
+            url: c.html_url ?? c.url ?? null,
+            at: Date.parse(c.created_at ?? c.createdAt ?? 0) || 0,
+          }
+        : null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.at - b.at || a.round - b.round);
+}
+
+/** Approved only if the newest record by the authenticated reviewer-recorder is APPROVE for exactly this head. */
+export function approvalFor(comments, login, head) {
+  const recs = parseReviewRecords(comments, login);
+  if (!recs.length) return { approved: false, reason: 'no REVIEW-RECORD comment' };
+  const last = recs[recs.length - 1];
+  if (last.head !== head)
+    return {
+      approved: false,
+      reason: `latest record is for ${last.head.slice(0, 7)}`,
+      url: last.url,
+    };
+  if (last.verdict !== 'APPROVE')
+    return { approved: false, reason: 'latest record is BLOCK', url: last.url };
+  return { approved: true, reason: '', url: last.url, record: last };
 }
 
 /**
@@ -110,7 +203,7 @@ export function renderEvidence({
     `- Review round: ${round}${since ? ` (diff is since \`${since}\`; read it as the correction under review)` : ' (full change)'}`,
   );
   L.push(
-    `- CI on head: **${checks.verdict}**${checks.rows.length ? ' — ' + checks.rows.map((r) => `${r.name}:${r.state}`).join(', ') : ''}`,
+    `- CI on head: **${checks.verdict}**${checks.rows.length ? ' — ' + checks.rows.map((r) => `${r.name}:${r.state}`).join(', ') : ''}${checks.problems.length ? ' — problems: ' + checks.problems.join('; ') : ''}`,
   );
   L.push(`- Whole PR: ${fullStat.files} files, +${fullStat.added} −${fullStat.removed}`);
   L.push(`- Diff file (lockfiles excluded): \`${diffPath}\``, '');

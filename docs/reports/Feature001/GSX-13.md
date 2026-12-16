@@ -36,12 +36,14 @@ GSX-75
 
 ## Execution metrics
 
-Measured from local Claude Code transcripts, attributed by git branch or ticket mention (a slice can include side sessions):
+Measured from local Claude Code transcripts. Only sessions that ran on exactly this ticket's git branch are attributed:
 
 | Sessions | Completed | Cut off by a limit | Main turns | Reviews | Output tokens | Cache write | Cache read | Subagent cache read |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 5 | 1 | 0 | 31 | 2 | 69k | 273k | 3.2M | 1.0M |
+| 4 | 0 | 0 | 22 | 1 | 66k | 204k | 2.7M | 567k |
 
 Token counts are measured. They are not charges and not subscription quota.
+
+Unknown attribution: 1 other session(s) mention this ticket without having run on its branch. They are not included above and are not guessed.
 
 _Migrated from the former AUTOPILOT_LOG.md (kept in `archive/`). Wording is the original; only the layout changed._

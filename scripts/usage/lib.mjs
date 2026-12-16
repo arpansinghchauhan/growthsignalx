@@ -81,7 +81,8 @@ export function summariseTranscript(records, { file = '', isSubagent = false } =
   let resetText = null;
   let turnMs = 0;
   let lastText = '';
-  let ticket = null;
+  const branchTickets = new Set();
+  const mentionedTickets = new Set();
   let sessionId = null;
   const subagentCalls = [];
   const verdicts = [];
@@ -96,7 +97,8 @@ export function summariseTranscript(records, { file = '', isSubagent = false } =
       }
     }
     sessionId ??= r.sessionId ?? null;
-    ticket ??= ticketOf(r.gitBranch);
+    const bt = ticketOf(r.gitBranch);
+    if (bt) branchTickets.add(bt);
     if (r.type === 'pr-link' && r.prNumber) prLinks.add(r.prNumber);
     if (r.type === 'system' && r.subtype === 'turn_duration') turnMs += r.durationMs ?? 0;
     if (r.type === 'system' && /limit/i.test(r.content ?? '')) {
@@ -133,7 +135,8 @@ export function summariseTranscript(records, { file = '', isSubagent = false } =
             : (shellRead ?? (isShell ? bashClass(c.input?.command) : null));
         const asRead = c.name === 'Read' || Boolean(shellRead);
         toolNames.set(c.id, { name: c.name, key, asRead });
-        ticket ??= ticketOf(c.input?.description, c.input?.command, c.input?.prompt);
+        const mt = ticketOf(c.input?.description, c.input?.command, c.input?.prompt);
+        if (mt) mentionedTickets.add(mt);
         if (c.name === 'Agent')
           subagentCalls.push({
             description: c.input?.description ?? '',
@@ -204,7 +207,18 @@ export function summariseTranscript(records, { file = '', isSubagent = false } =
     file: path.basename(file),
     sessionId,
     isSubagent,
-    ticket,
+    // Attribution is reliable only when the session ran on exactly one GSX branch. A mention in a command or
+    // prompt is not evidence of whose work it was, so those sessions stay unattributed.
+    ticket: branchTickets.size === 1 ? [...branchTickets][0] : null,
+    ticketSource:
+      branchTickets.size === 1
+        ? 'branch'
+        : branchTickets.size > 1
+          ? 'ambiguous-multiple-branches'
+          : mentionedTickets.size
+            ? 'mention-only'
+            : 'none',
+    mentionedTickets: [...mentionedTickets],
     models: byModel,
     efforts: [...efforts],
     tokens,
@@ -250,7 +264,6 @@ export function summariseProject(dir) {
       tokens: subTokens,
       turns: subs.reduce((n, s) => n + s.turns, 0),
     };
-    main.ticket ??= subs.map((s) => s.ticket).find(Boolean) ?? null;
     sessions.push(main);
   }
   return sessions;
@@ -261,8 +274,12 @@ const sum = (rows, pick) => rows.reduce((n, r) => n + pick(r), 0);
 /** Aggregate only: no prompts, no paths outside the repo's own docs, no transcript text. */
 export function aggregate(sessions) {
   const byTicket = {};
+  const mentionOnly = {};
+  for (const s of sessions)
+    if (!s.ticket)
+      for (const t of s.mentionedTickets ?? []) mentionOnly[t] = (mentionOnly[t] ?? 0) + 1;
   for (const s of sessions) {
-    const k = s.ticket ?? '(none)';
+    const k = s.ticket ?? '(unattributed)';
     const t = (byTicket[k] ??= {
       sessions: 0,
       completed: 0,
@@ -334,6 +351,7 @@ export function aggregate(sessions) {
     duplicateRecordsRemoved: sum(sessions, (s) => s.rawAssistantRecords - s.turns),
     limitHits: sum(sessions, (s) => s.limitHits),
     byTicket,
+    mentionOnly,
     toolTotals,
     bashTotals,
     docReads,

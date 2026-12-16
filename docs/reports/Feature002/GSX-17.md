@@ -36,12 +36,14 @@ none
 
 ## Execution metrics
 
-Measured from local Claude Code transcripts, attributed by git branch or ticket mention (a slice can include side sessions):
+Measured from local Claude Code transcripts. Only sessions that ran on exactly this ticket's git branch are attributed:
 
 | Sessions | Completed | Cut off by a limit | Main turns | Reviews | Output tokens | Cache write | Cache read | Subagent cache read |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 3 | 0 | 0 | 3 | 0 | 0 | 0 | 0 | 0 |
 
 Token counts are measured. They are not charges and not subscription quota.
+
+Unknown attribution: 4 other session(s) mention this ticket without having run on its branch. They are not included above and are not guessed.
 
 _Migrated from the former AUTOPILOT_LOG.md (kept in `archive/`). Wording is the original; only the layout changed._

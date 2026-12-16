@@ -8,6 +8,7 @@ $n = 1; if (Test-Path $counterFile) { $n = [int](Get-Content $counterFile) + 1 }
 Set-Content $counterFile $n
 $line = "{0}`t{1}`t{2}" -f $n, ($args -join ' '), $stdin.Substring(0, [Math]::Min(60, $stdin.Length))
 Add-Content (Join-Path $dir 'calls.log') $line
+if ($env:GSX_MOCK_DROP_STASH -and $n -eq 1) { git stash drop 2>&1 | Out-Null }
 $out = Join-Path $dir "out$n.json"
 if (Test-Path $out) { Get-Content $out -Raw } else { '{"type":"result","subtype":"success","is_error":false,"result":"AUTOPILOT: IDLE mock exhausted"}' }
 $exitFile = Join-Path $dir "exit$n"

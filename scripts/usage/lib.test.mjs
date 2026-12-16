@@ -104,3 +104,20 @@ test('ticketOf and summariseRuns', () => {
     [3, 1, 2, 1, 4],
   );
 });
+
+test('a session is attributed to a ticket only when it ran on exactly one GSX branch', () => {
+  const onBranch = summariseTranscript([asst('a', U(1))]);
+  assert.deepEqual([onBranch.ticket, onBranch.ticketSource], ['GSX-7', 'branch']);
+  const onMain = summariseTranscript([
+    asst('a', U(1), [toolUse('t', 'Bash', { command: 'gh pr view GSX-9' })], { gitBranch: 'main' }),
+  ]);
+  assert.deepEqual(
+    [onMain.ticket, onMain.ticketSource, onMain.mentionedTickets],
+    [null, 'mention-only', ['GSX-9']],
+  );
+  const two = summariseTranscript([asst('a', U(1)), asst('b', U(1), [], { gitBranch: 'GSX-8-x' })]);
+  assert.deepEqual([two.ticket, two.ticketSource], [null, 'ambiguous-multiple-branches']);
+  const agg = aggregate([onMain, two]);
+  assert.equal(agg.byTicket['(unattributed)'].sessions, 2);
+  assert.equal(agg.mentionOnly['GSX-9'], 1);
+});

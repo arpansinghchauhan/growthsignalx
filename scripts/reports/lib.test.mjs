@@ -43,7 +43,7 @@ test('renderSlice never invents missing fields, prefers the git PR number and ro
   const [a, b] = parseLegacyLog(LOG);
   const md = renderSlice(b, { feature: 'Feature001', gitPr: 7, metrics: null });
   assert.match(md, /## Verification and tests\n\nNot recorded\./);
-  assert.match(md, /Not recorded \(this slice ran before runner telemetry/);
+  assert.match(md, /Not recorded: no session ran on this ticket/);
   const h = parseSliceHeader(md);
   assert.deepEqual([h.ticket, h.feature, h.pr, h.status], ['GSX-6', 'Feature001', '#7', 'merged']);
   assert.match(renderSlice(a, { feature: 'Feature001', gitPr: 12 }), /the log recorded "#99"/);
@@ -58,4 +58,28 @@ test('summary and index are generated from headers, listing follow-ups only when
   assert.match(s, /- GSX-5: GSX-60/);
   assert.doesNotMatch(s, /- GSX-6:/);
   assert.match(buildIndex({ Feature001: [a, b] }), /Feature001.*\| 2 \| GSX-6 \|/);
+});
+
+import { enrichSlice } from './lib.mjs';
+
+test('enrichSlice writes measured metrics, keeps ambiguous attribution unknown, and is idempotent', () => {
+  const [e] = parseLegacyLog(LOG);
+  const md = renderSlice(e, { feature: 'Feature001', gitPr: 1, metrics: null });
+  const m = {
+    sessions: 1,
+    completed: 1,
+    interrupted: 0,
+    turns: 9,
+    reviews: 1,
+    output: 1500,
+    cacheCreate: 2000,
+    cacheRead: 3000000,
+    subCacheRead: 5000,
+  };
+  const once = enrichSlice(md, m, 2);
+  assert.match(once, /\| 1 \| 1 \| 0 \| 9 \| 1 \| 2k \| 2k \| 3\.0M \| 5k \|/);
+  assert.match(once, /Unknown attribution: 2 other session/);
+  assert.equal(enrichSlice(once, m, 2), once);
+  assert.match(enrichSlice(md, null, 0), /no session ran on this ticket's branch/);
+  assert.match(once, /_Migrated from the former/);
 });

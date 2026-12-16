@@ -16,7 +16,7 @@ Unit / integration / e2e counts, coverage, lint, typecheck, format, CI result on
 
 ## Independent review
 
-Verdict per round (APPROVE / BLOCK), findings, and how each was handled. Name the head commit that was approved.
+Link the PR. The authoritative verdict is the PR comment starting `REVIEW-RECORD` (it names the approved head sha); do not copy a verdict that would need a new commit. Summarise findings and how each was handled.
 
 ## Decisions and deviations
 
@@ -34,4 +34,4 @@ Blocking stories, owner tasks still open, follow-up issue keys (or `none`).
 
 ## Execution metrics
 
-Paste the row from `node scripts/usage/analyze.mjs` for this ticket, or `Not recorded`.
+`Not recorded` until `node scripts/reports/enrich.mjs` fills it from telemetry (only sessions that ran on this ticket's branch are attributed).

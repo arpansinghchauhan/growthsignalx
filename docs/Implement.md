@@ -186,7 +186,7 @@ Run the lint, typecheck and format-check commands from Feature001. All must exit
 6. **`docs/status/status.md`:** add a row to Shipped Features; update test counts and quality status.
 7. **`docs/ARCHITECTURE.md` → "Living conventions":** add any new pattern, reference file, gotcha or tool you established. This is where project-specific knowledge goes. **Only edit this file (Implement.md) if the workflow itself must change for every product.**
 8. **ADR:** if you made a decision that a later feature must follow and no ADR covers it, add `docs/ADR/NNNN-<title>.md`.
-9. **Slice report:** write `docs/reports/<Feature>/<KEY>-<n>.md` from `docs/reports/_TEMPLATE.md` (one report per logical slice, in the same PR), then run `node scripts/reports/build-index.mjs` to refresh the index and feature summary. Do not hand-edit `INDEX.md` or `SUMMARY.md` and do not regenerate any project-wide report. Put the review verdict in after the independent review (a one-line follow-up commit on the PR is fine).
+9. **Slice report:** write `docs/reports/<Feature>/<KEY>-<n>.md` from `docs/reports/_TEMPLATE.md` (one report per logical slice, in the same PR), then run `node scripts/reports/build-index.mjs` to refresh the index and feature summary. Do not hand-edit `INDEX.md` or `SUMMARY.md` and do not regenerate any project-wide report. The independent review verdict is recorded as a PR comment (`node scripts/review/record.mjs`), never as a commit; the slice report links the PR.
 
 ---
 

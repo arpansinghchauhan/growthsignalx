@@ -36,6 +36,8 @@ GSX-59
 
 ## Execution metrics
 
-Not recorded (this slice ran before runner telemetry; no transcript was matched to it).
+Not recorded: no session ran on this ticket's branch, so nothing is attributed to it.
+
+Unknown attribution: 2 other session(s) mention this ticket without having run on its branch. They are not included above and are not guessed.
 
 _Migrated from the former AUTOPILOT_LOG.md (kept in `archive/`). Wording is the original; only the layout changed._

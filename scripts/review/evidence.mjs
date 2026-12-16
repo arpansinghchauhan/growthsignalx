@@ -4,6 +4,7 @@
 // Writes to ~/.gsx-autopilot/review/PR<n>/ (outside the repo) and prints only the path and a one-line summary.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { checkRuns, repoSlug } from './gh.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -37,12 +38,20 @@ const view = JSON.parse(
     'view',
     String(pr),
     '--json',
-    'number,title,headRefName,headRefOid,baseRefName,statusCheckRollup,additions,deletions,changedFiles',
+    'number,title,headRefName,headRefOid,baseRefName,additions,deletions,changedFiles',
   ]),
 );
-const checks = summariseChecks(view.statusCheckRollup);
+const slug = repoSlug();
+const checks = summariseChecks(checkRuns(slug, view.headRefOid), { head: view.headRefOid });
+const expect = opt('--expect-head');
+if (expect && expect !== view.headRefOid) {
+  console.log(`stale-head expected=${expect.slice(0, 7)} actual=${view.headRefOid.slice(0, 7)}`);
+  process.exit(1);
+}
 if (args.includes('--ci-only')) {
-  console.log(`${checks.verdict} ${view.headRefOid.slice(0, 7)}`);
+  console.log(
+    `${checks.verdict} ${view.headRefOid}${checks.problems.length ? ' ' + checks.problems.join('; ') : ''}`,
+  );
   process.exit(checks.verdict === 'green' ? 0 : 1);
 }
 

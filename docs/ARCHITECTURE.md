@@ -138,6 +138,7 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - **Slice reports:** `docs/reports/<Feature>/GSX-<n>.md` from `_TEMPLATE.md`; `node scripts/reports/build-index.mjs` regenerates `INDEX.md` and `SUMMARY.md`.
 - **Review evidence:** `node scripts/review/evidence.mjs <pr> [--since <sha>] [--ci-only]` builds the file reviewers read (inventory, interfaces, importers, CI, diff without lockfiles) under `~/.gsx-autopilot/review/`.
 - **Runner:** `scripts/autopilot.ps1` (Windows PowerShell 5.1) validates CLI flags, passes `--session-id`, resumes the same session after a usage limit, and classifies each run through `scripts/autopilot/classify.mjs`. Settings: `scripts/autopilot.config.json`. Tests: `pnpm test` (script tests run first; the runner tests need Windows).
+- **Authorization and gate:** the owner writes `~/.gsx-autopilot/AUTHORIZATION.json` (eligible tickets, maxTickets, expiry, excluded actions, deploymentEffect none). `scripts/autopilot/gate.mjs` enforces it (start, open-prs, merge); the runner counts a ticket only after `reconcile.mjs` confirms the claim against Jira and GitHub. The review record is a PR comment (`scripts/review/record.mjs`); the merge is pinned with `--match-head-commit`. Protected paths: `scripts/autopilot/policy.mjs` and `.github/CODEOWNERS`.
 - **Gotcha:** the runner never clears an existing `STOP` file; pass `-ClearStop` deliberately.
 
 ### Local setup (Neon)

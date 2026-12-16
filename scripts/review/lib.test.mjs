@@ -67,25 +67,6 @@ test('stripLockfiles drops lockfile chunks only', () => {
   assert.ok(out.includes('a.service.spec.ts'));
 });
 
-test('summariseChecks: red beats pending beats green; none when empty', () => {
-  assert.equal(summariseChecks([]).verdict, 'none');
-  assert.equal(summariseChecks([{ name: 'a', conclusion: 'SUCCESS' }]).verdict, 'green');
-  assert.equal(
-    summariseChecks([
-      { name: 'a', conclusion: 'SUCCESS' },
-      { name: 'b', status: 'IN_PROGRESS' },
-    ]).verdict,
-    'pending',
-  );
-  assert.equal(
-    summariseChecks([
-      { name: 'a', conclusion: 'FAILURE' },
-      { name: 'b', status: 'IN_PROGRESS' },
-    ]).verdict,
-    'red',
-  );
-});
-
 test('renderEvidence states round, head and CI so round 2 can validate the final commit', () => {
   const files = parseDiff(DIFF);
   const md = renderEvidence({
@@ -98,7 +79,10 @@ test('renderEvidence states round, head and CI so round 2 can validate the final
     },
     files,
     fullStat: { files: 3, added: 5, removed: 3 },
-    checks: summariseChecks([{ name: 'ci', conclusion: 'SUCCESS' }]),
+    checks: summariseChecks(
+      [{ name: 'build', status: 'COMPLETED', conclusion: 'SUCCESS', head_sha: 'abcdef1234' }],
+      { head: 'abcdef1234' },
+    ),
     exports: exportChanges(files),
     round: 2,
     since: 'deadbee',
@@ -107,4 +91,93 @@ test('renderEvidence states round, head and CI so round 2 can validate the final
   assert.match(md, /Review round: 2 \(diff is since `deadbee`/);
   assert.match(md, /CI on head: \*\*green\*\*/);
   assert.match(md, /confirm the head sha above is the final commit/);
+});
+
+import { approvalFor, parseReviewRecords } from './lib.mjs';
+
+const H = 'a'.repeat(40);
+const run = (o = {}) => ({
+  name: 'build',
+  status: 'COMPLETED',
+  conclusion: 'SUCCESS',
+  head_sha: H,
+  ...o,
+});
+
+test('checks: green needs the required build, completed SUCCESS, for the exact head', () => {
+  assert.equal(summariseChecks([run()], { head: H }).verdict, 'green');
+  assert.equal(summariseChecks([run(), run()], { head: H }).verdict, 'green');
+});
+
+test('checks: a missing required build check is never green', () => {
+  assert.equal(summariseChecks([], { head: H }).verdict, 'missing');
+  const other = summariseChecks([run({ name: 'lint' })], { head: H });
+  assert.equal(other.verdict, 'missing');
+  assert.match(other.problems.join(), /required check "build" is missing/);
+});
+
+test('checks: STALE, COMPLETED without a conclusion, other-head and unknown conclusions are never green', () => {
+  assert.equal(summariseChecks([run({ conclusion: 'STALE' })], { head: H }).verdict, 'stale');
+  assert.equal(summariseChecks([run({ conclusion: null })], { head: H }).verdict, 'ambiguous');
+  assert.equal(summariseChecks([run({ conclusion: 'SKIPPED' })], { head: H }).verdict, 'ambiguous');
+  assert.equal(summariseChecks([run({ conclusion: 'WEIRD' })], { head: H }).verdict, 'ambiguous');
+  assert.equal(summariseChecks([run({ head_sha: 'b'.repeat(40) })], { head: H }).verdict, 'stale');
+  assert.equal(
+    summariseChecks([{ name: 'build', status: 'COMPLETED', conclusion: 'SUCCESS' }], { head: H })
+      .verdict,
+    'stale',
+  ); // cannot prove the head
+});
+
+test('checks: one pending or failed run among successes blocks, failure outranks everything', () => {
+  assert.equal(
+    summariseChecks([run(), run({ status: 'IN_PROGRESS', conclusion: null })], { head: H }).verdict,
+    'pending',
+  );
+  assert.equal(
+    summariseChecks([run(), run({ conclusion: 'FAILURE' })], { head: H }).verdict,
+    'red',
+  );
+  assert.equal(
+    summariseChecks([run({ conclusion: 'FAILURE' }), run({ conclusion: 'STALE' })], { head: H })
+      .verdict,
+    'red',
+  );
+  assert.equal(
+    summariseChecks([run(), run({ name: 'extra', status: 'QUEUED', conclusion: null })], {
+      head: H,
+    }).verdict,
+    'pending',
+  );
+});
+
+const rec = (head, verdict, at, login = 'owner', round = 1) => ({
+  user: { login },
+  created_at: at,
+  html_url: `https://x/${at}`,
+  body: `REVIEW-RECORD v1 head=${head} verdict=${verdict} round=${round}\n\nnotes`,
+});
+
+test('review record: approval binds to the exact head; a new commit invalidates it', () => {
+  const c = [rec(H, 'APPROVE', '2026-12-16T10:00:00Z')];
+  assert.equal(approvalFor(c, 'owner', H).approved, true);
+  const other = approvalFor(c, 'owner', 'c'.repeat(40));
+  assert.equal(other.approved, false);
+  assert.match(other.reason, /latest record is for aaaaaaa/);
+});
+
+test('review record: newest record wins, other authors and malformed comments are ignored', () => {
+  const c = [
+    rec(H, 'APPROVE', '2026-12-16T10:00:00Z'),
+    rec(H, 'BLOCK', '2026-12-16T11:00:00Z'),
+    rec(H, 'APPROVE', '2026-12-16T12:00:00Z', 'intruder'),
+    {
+      user: { login: 'owner' },
+      created_at: '2026-12-16T13:00:00Z',
+      body: 'REVIEW-RECORD v1 head=short verdict=APPROVE round=1',
+    },
+  ];
+  assert.equal(parseReviewRecords(c, 'owner').length, 2);
+  assert.equal(approvalFor(c, 'owner', H).approved, false);
+  assert.equal(approvalFor([], 'owner', H).approved, false);
 });

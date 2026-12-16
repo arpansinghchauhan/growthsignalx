@@ -8,6 +8,7 @@ const LIMIT_RE =
 // Precedence when one output carries conflicting result lines: the safest outcome wins.
 const SAFETY_ORDER = ['STOP', 'RETRY', 'IDLE', 'CONTINUE'];
 
+const CLAIM_RE = /^(GSX-\d+)\s+(merged|needs-owner)\s*$/;
 const MONTHS = {
   jan: 0,
   feb: 1,
@@ -100,19 +101,74 @@ export function classifyRun({
     resultLines: lines.length,
   };
 
-  // The result line wins: a finished run may mention "rate limit" in its report.
+  // A failed execution (error result, non-success subtype or non-zero exit) can never complete a ticket.
+  const failedExec = json
+    ? json.is_error === true ||
+      (json.subtype != null && json.subtype !== 'success') ||
+      exitCode !== 0
+    : exitCode !== 0;
+  const base = { ...meta, failedExec, sleepSeconds: 0, resetAt: null };
+
+  // The result line wins over prose: a finished run may mention "rate limit" in its report.
   if (lines.length) {
     const kinds = [...new Set(lines.map((l) => l.kind))];
     const kind = SAFETY_ORDER.find((k) => kinds.includes(k));
     const chosen = [...lines].reverse().find((l) => l.kind === kind);
-    return {
-      ...meta,
-      outcome: kind,
-      detail: chosen.detail,
-      conflict: kinds.length > 1,
-      sleepSeconds: 0,
-      resetAt: null,
-    };
+    const sameKind = lines.filter((l) => l.kind === kind);
+    const detailConflict = new Set(sameKind.map((l) => l.detail.replace(/\s+/g, ' '))).size > 1;
+    const conflict = kinds.length > 1 || detailConflict;
+    if (failedExec && (kind === 'CONTINUE' || kind === 'IDLE')) {
+      const limited = LIMIT_RE.test(body) || LIMIT_RE.test(String(json?.error ?? ''));
+      if (!limited)
+        return {
+          ...base,
+          outcome: 'CRASH',
+          detail: `AUTOPILOT: ${kind} marker on a failed execution (exit ${exitCode}, ${json?.subtype ?? 'no json'}); not trusted`,
+          conflict,
+          failedWithMarker: true,
+        };
+    } else if (kind === 'CONTINUE') {
+      const claims = [
+        ...new Set(
+          sameKind.map((l) => {
+            const m = l.detail.match(CLAIM_RE);
+            return m ? `${m[1]} ${m[2]}` : null;
+          }),
+        ),
+      ];
+      if (claims.includes(null))
+        return {
+          ...base,
+          outcome: 'UNVERIFIED',
+          detail: 'CONTINUE needs "GSX-<n> merged" or "GSX-<n> needs-owner"',
+          conflict,
+        };
+      if (claims.length > 1)
+        return {
+          ...base,
+          outcome: 'CONFLICT',
+          detail: `conflicting completion markers: ${sameKind.map((l) => l.detail).join(' / ')}`,
+          conflict: true,
+        };
+      if (kinds.length > 1)
+        return {
+          ...base,
+          outcome: 'CONFLICT',
+          detail: `CONTINUE alongside ${kinds.filter((k) => k !== 'CONTINUE').join(', ')}`,
+          conflict: true,
+        };
+      const m = chosen.detail.match(CLAIM_RE);
+      return {
+        ...base,
+        outcome: 'CONTINUE',
+        detail: chosen.detail,
+        conflict: false,
+        ticket: m[1],
+        claim: m[2],
+      };
+    }
+    if (!(failedExec && (kind === 'CONTINUE' || kind === 'IDLE')))
+      return { ...base, outcome: kind, detail: chosen.detail, conflict };
   }
 
   const errorText = [body, json?.error, json?.api_error_status && String(json.api_error_status)]
@@ -130,7 +186,7 @@ export function classifyRun({
       if (s > 60 && s < 8 * 24 * 3600) sleepSeconds = s;
     }
     return {
-      ...meta,
+      ...base,
       outcome: 'LIMIT',
       detail: errorText.split('\n')[0].slice(0, 200),
       conflict: false,
@@ -140,7 +196,7 @@ export function classifyRun({
   }
 
   return {
-    ...meta,
+    ...base,
     outcome: 'CRASH',
     detail: json
       ? `no result line (${json.subtype ?? 'unknown'}, exit ${exitCode})`
