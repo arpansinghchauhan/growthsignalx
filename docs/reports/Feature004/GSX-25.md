@@ -29,6 +29,8 @@ PR: #22. First review (head `9607bad`): BLOCK on four High findings; the PR's CI
 3. Matching: numbers are scanned (also nested); listed values match across canonical equivalents (NFKD), case, punctuation, zero-width marks, word order, and multi-word values are also matched by words of 4+ letters. Not covered: transliteration between scripts; this stays with the editor review (flag always set when the model lists values) and the GSX-28 evaluation.
 4. Persistence: `applyPii` is one transaction (record text, evidence, document flag, intake item, completion marker); risk is monotonic. New `test/pii.int-spec.ts` runs the real service on the isolated test database: success, incomplete, retry, monotonic risk, atomic rollback.
 
+Second review (head `58d1bdb`): two blockers, fixed. (a) Stale snapshot: `applyPii` now takes the analysed `version`, lifecycle and publication state and updates the record with those as the `where`, first in the transaction; a mismatch throws `PiiStaleSnapshotError` with nothing written or certified, and the queue retries on a fresh read (integration test: version bumped, and record published, during the model call). Feature005 §6 now requires edits to bump `version` atomically. (b) Incomplete analysis: a true flag with no listed values is always incomplete, even when a phone is found; an incomplete check keeps an opaque slug (readable only after a complete check; published URLs immutable); an answer stopped at `max_tokens` is rejected (`AiResponse.stopReason`, set by the Anthropic client).
+
 Non-blocking: `MockAiClient` answers the `pii` task deterministically.
 
 ## Decisions and deviations

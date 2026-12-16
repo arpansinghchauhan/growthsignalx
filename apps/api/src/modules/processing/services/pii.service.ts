@@ -135,16 +135,18 @@ export class PiiService {
     const rawText = item.rawText === null ? null : scrub(item.rawText);
     found ||= recordTextChanged(record, update) || rawText !== item.rawText;
 
-    // A model that flags personal data but names nothing, with nothing else found, is unusable.
-    if (!incomplete && modelSaysPersonal && listedValues.length === 0 && !found) {
+    // A model that flags personal data but names nothing is unusable, even when the patterns
+    // found numbers: that does not show the names on the page were read.
+    if (!incomplete && modelSaysPersonal && listedValues.length === 0) {
       incomplete = 'model_flagged_without_values';
     }
 
-    // A draft never published gets its readable slug only now, from the stripped title; when the
-    // title held personal data the slug stays opaque. A published URL is never rewritten.
+    // A draft never published gets its readable slug only after a complete check, from the
+    // stripped title; when the title held personal data, or the check is incomplete, the slug is
+    // opaque. A published URL is never rewritten.
     const rewritable = record.publishedAt === null && record.lifecycle === 'draft';
     if (rewritable) {
-      const base = titleHi !== record.titleHi ? '' : slugify(titleHi, 70);
+      const base = incomplete !== null || titleHi !== record.titleHi ? '' : slugify(titleHi, 70);
       update.slug = `${base || 'record'}-${record.id.slice(0, 8)}`;
     }
     const slug = update.slug ?? record.slug;
@@ -164,6 +166,11 @@ export class PiiService {
 
     // One transaction: stripped state, flags, document flag and the completion marker together.
     await this.records.applyPii(record.id, update, {
+      expected: {
+        version: record.version,
+        lifecycle: record.lifecycle,
+        publishedAt: record.publishedAt,
+      },
       documentId: document.id,
       flagDocument: flagged,
       intakeItemId: item.id,

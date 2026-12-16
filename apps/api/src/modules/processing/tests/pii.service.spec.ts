@@ -263,7 +263,56 @@ describe('PiiService', () => {
     expect(side.intakeUpdate.error).toBeNull();
   });
 
+  it('stays incomplete when the model flags personal data with no values, even if a phone is found', async () => {
+    const h = build({ responder: () => '{"containsPersonalData": true, "personalValues": []}' });
+    await expect(h.service.run('item-1')).rejects.toThrow('model_flagged_without_values');
+    const [, update, side] = h.records.applyPii.mock.calls[0]!;
+    expect(side.complete).toBe(false);
+    expect(everyText(update).join('\n')).not.toContain(PHONE);
+    expect(h.events.emit).not.toHaveBeenCalled();
+  });
+
+  it('rejects a truncated model answer as incomplete', async () => {
+    const h = build({ responder: allottees });
+    const truncating = {
+      complete: async (request: Parameters<MockAiClient['complete']>[0]) => ({
+        ...(await h.client.complete(request)),
+        stopReason: 'max_tokens',
+      }),
+    };
+    (h.service as unknown as { ai: AiCallService }).ai = new AiCallService(truncating);
+    await expect(h.service.run('item-1')).rejects.toThrow('model_output_invalid');
+    expect(h.records.applyPii.mock.calls[0]![2].complete).toBe(false);
+    expect(h.events.emit).not.toHaveBeenCalled();
+  });
+
+  it('passes the analysed version and publication state to persistence', async () => {
+    const h = build({ responder: allottees, record: record({ version: 7 }) });
+    await h.service.run('item-1');
+    expect(h.records.applyPii.mock.calls[0]![2].expected).toEqual({
+      version: 7,
+      lifecycle: 'draft',
+      publishedAt: null,
+    });
+  });
+
   describe('public slug', () => {
+    it('keeps an opaque slug while the check is incomplete, even for a clean title', async () => {
+      const h = build({ responder: () => 'not json', record: record({ titleHi: 'आवंटन सूची' }) });
+      await expect(h.service.run('item-1')).rejects.toBeInstanceOf(PiiIncompleteError);
+      expect(h.records.applyPii.mock.calls[0]![1].slug).toBe('record-rec-1');
+    });
+
+    it('keeps an opaque slug for an incomplete check on a title with a synthetic name', async () => {
+      const h = build({
+        responder: () => 'not json',
+        record: record({ titleHi: `${NAME} सूची ${PHONE}` }),
+      });
+      await expect(h.service.run('item-1')).rejects.toBeInstanceOf(PiiIncompleteError);
+      const slug = h.records.applyPii.mock.calls[0]![1].slug!;
+      expect(slug).toBe('record-rec-1');
+    });
+
     const none = () => '{"containsPersonalData": false, "personalValues": []}';
     const slugOf = async (titleHi: string, extra: Partial<RecordForPii> = {}) => {
       const h = build({

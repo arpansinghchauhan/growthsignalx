@@ -79,7 +79,16 @@ export interface PiiUpdate {
   evidenceDeleteIds: string[];
 }
 
+/** The snapshot the model analysed; the write is refused if the record has moved on since. */
+export class PiiStaleSnapshotError extends Error {
+  constructor() {
+    super('pii: record changed since it was analysed');
+  }
+}
+
 export interface PiiSideEffects {
+  /** What the analysis was based on: version and publication state at read time. */
+  expected: { version: number; lifecycle: string; publishedAt: Date | null };
   documentId: string;
   flagDocument: boolean;
   intakeItemId: string;
@@ -168,11 +177,14 @@ export class RecordRepository {
   async applyPii(id: string, update: PiiUpdate, side: PiiSideEffects): Promise<void> {
     const { evidenceQuotes, evidenceDeleteIds, hasPersonalDataRisk, ...text } = update;
     await this.prisma.$transaction(async (tx) => {
-      const saved = await tx.record.update({
-        where: { id },
+      // Optimistic concurrency, before any other row is touched: the model ran outside this
+      // transaction, so only the snapshot it read may be written or certified.
+      const { version, lifecycle, publishedAt } = side.expected;
+      const moved = await tx.record.updateMany({
+        where: { id, version, lifecycle: lifecycle as never, publishedAt, deletedAt: null },
         data: { ...text, ...(hasPersonalDataRisk ? { hasPersonalDataRisk: true } : {}) },
-        select: { version: true },
       });
+      if (moved.count !== 1) throw new PiiStaleSnapshotError();
       if (evidenceDeleteIds.length > 0) {
         await tx.recordFieldEvidence.deleteMany({
           where: { recordId: id, id: { in: evidenceDeleteIds } },
@@ -194,7 +206,7 @@ export class RecordRepository {
       await tx.record.update({
         where: { id },
         data: side.complete
-          ? { piiCheckedAt: new Date(), piiCheckedVersion: saved.version }
+          ? { piiCheckedAt: new Date(), piiCheckedVersion: version }
           : { piiCheckedAt: null, piiCheckedVersion: null },
       });
     });

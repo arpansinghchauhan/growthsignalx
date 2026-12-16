@@ -69,7 +69,7 @@ Approval is allowed only if **all** pass. The result lists each failing rule.
 
 1. Every required field (`config/shared/required-fields.yaml`) for the content type has evidence with `verified=true`.
 2. At least one RecordSource with tier A or B.
-3. The personal-data check has **completed** for the current draft (`Record.piiCheckedVersion = Record.version`; null means pending or failed), **and** `hasPersonalDataRisk = false` or explicitly cleared by an editor with a note (audited). A pending or failed check can never be cleared by the editor action: clearing applies only to a completed check that found something (GSX-31 acceptance).
+3. The personal-data check has **completed** for the current draft (`Record.piiCheckedVersion = Record.version`; null means pending or failed). Any edit to publishable text or evidence must, in the same transaction, increment `version` (and null `piiChecked*`), so a check can only certify the snapshot it analysed; `processing.pii` writes only if `version`, lifecycle and publication state are unchanged since it read the record, **and** `hasPersonalDataRisk = false` or explicitly cleared by an editor with a note (audited). A pending or failed check can never be cleared by the editor action: clearing applies only to a completed check that found something (GSX-31 acceptance).
 4. Not tagged `election` while `ELECTION_SILENCE=true`.
 5. The record's public text contains no phone or Aadhaar patterns (re-check).
 6. The edition copy exists, is `approved`, and every sentence references verified evidence.

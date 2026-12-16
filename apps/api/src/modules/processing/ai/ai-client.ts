@@ -23,6 +23,8 @@ export interface AiResponse {
   text: string;
   tokensIn: number;
   tokensOut: number;
+  /** Why the model stopped, when the client knows (`max_tokens` means the answer is cut off). */
+  stopReason?: string | null;
 }
 
 /**

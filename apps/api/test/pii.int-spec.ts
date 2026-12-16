@@ -15,6 +15,7 @@ const { IntakeItemRepository } = require('./dist/modules/processing/repositories
 const { RecordRepository } = require('./dist/modules/processing/repositories/record.repository');
 const { AiCallService } = require('./dist/modules/processing/ai/ai-call.service');
 const { MockAiClient } = require('./dist/modules/processing/ai/mock-ai-client');
+const { PiiStaleSnapshotError } = require('./dist/modules/processing/repositories/record.repository');
 const { PiiService, PiiIncompleteError } = require('./dist/modules/processing/services/pii.service');
 
 const NAME = 'Testnaam Kumar';
@@ -110,6 +111,30 @@ const KEY = 'int_pii_probe';
   out.atomic = { failed, titleKept: after.rec.titleHi === before.rec.titleHi, evidenceKept: after.rec.evidence.length === 2,
     risk: after.rec.hasPersonalDataRisk, docFlag: after.doc.containsPersonalData, unchecked: after.rec.piiCheckedAt === null };
 
+  // stale snapshot: the record changes while the model runs; nothing is written or certified
+  for (const [label, change] of [
+    ['version', { version: { increment: 1 } }],
+    ['published', { lifecycle: 'published', publishedAt: new Date() }],
+  ]) {
+    const d = await seed('सूची');
+    answer = JSON.stringify({ containsPersonalData: true, personalValues: [NAME, PHONE] });
+    const racing = new PiiService(
+      new IntakeItemRepository(prisma), new DocumentRepository(prisma), new RecordRepository(prisma),
+      { get: async () => Buffer.from('png') },
+      new AiCallService(new MockAiClient(async () => {
+        await prisma.record.update({ where: { id: d.id }, data: change });
+        return answer;
+      })), config, events,
+    );
+    const slugBefore = (await state(d)).rec.slug;
+    let reason = null;
+    try { await racing.run(d.item.id); } catch (e) { reason = e instanceof PiiStaleSnapshotError ? 'stale' : String(e); }
+    const after = await state(d);
+    out['stale_' + label] = { reason, summaryKept: after.rec.summaryHi.includes(NAME), evidenceKept: after.rec.evidence.length === 2,
+      unchecked: after.rec.piiCheckedAt === null && after.rec.piiCheckedVersion === null, risk: after.rec.hasPersonalDataRisk,
+      docFlag: after.doc.containsPersonalData, slugKept: after.rec.slug === slugBefore, itemKept: after.item.rawText.includes(NAME) };
+  }
+
   console.log(JSON.stringify(out));
   await prisma.$disconnect();
 })().catch((error) => { console.error(String(error.stack ?? error)); process.exit(1); });
@@ -148,6 +173,18 @@ describe('pii step on the real database', () => {
     });
     expect(result.retry).toMatchObject({ checked: true, itemError: null, risk: true, emitted: 2 });
     expect(result.monotonic).toEqual({ risk: true, docFlag: true });
+    const untouched = {
+      reason: 'stale',
+      summaryKept: true,
+      evidenceKept: true,
+      unchecked: true,
+      risk: false,
+      docFlag: false,
+      slugKept: true,
+      itemKept: true,
+    };
+    expect(result.stale_version).toEqual(untouched);
+    expect(result.stale_published).toEqual(untouched);
     expect(result.atomic).toEqual({
       failed: true,
       titleKept: true,
