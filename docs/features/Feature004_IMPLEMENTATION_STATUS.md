@@ -31,7 +31,7 @@ Feature004 is built story by story. This file records what exists so far.
 | Controllers / routes | Not in this story | rescue/retry/excluded endpoints belong to the admin story; the service exists |
 | Jobs / schedules | Done | `processing.triage` and `processing.extract` (retry 3, keys `<id>:triage`, `<id>:extract`); `DocumentRenderedListener` queues triage; triage queues extract |
 | Frontend | Backend-only. No frontend changes | |
-| Unit tests | see AUTOPILOT_LOG | `processing/ai/tests/`, `processing/tests/` |
+| Unit tests | see slice reports under docs/reports/ | `processing/ai/tests/`, `processing/tests/` |
 | Integration tests | 0 | Jest cannot run Prisma queries; the transaction is covered by the migration SQL only. See known gaps |
 | E2E tests | 0 | |
 | Lint / typecheck / format | Clean | |
