@@ -41,6 +41,11 @@ import { TriageService } from './services/triage.service';
       useFactory: (config: AppConfig): AiClient => {
         const { anthropicApiKey } = config.processing;
         if (anthropicApiKey) return new AnthropicAiClient(anthropicApiKey);
+        if (config.nodeEnv === 'production') {
+          throw new Error(
+            'ANTHROPIC_API_KEY is required in production (the mock AI client is for dev and tests)',
+          );
+        }
         new Logger('ProcessingModule').warn('ANTHROPIC_API_KEY is empty: using the mock AI client');
         return new MockAiClient();
       },
