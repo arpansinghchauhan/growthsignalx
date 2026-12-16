@@ -15,15 +15,10 @@ import { cleanFields, extractSchema } from '../ai/schemas';
 import { IntakeItemFailedEvent, RecordDraftedEvent } from '../events/processing-events';
 import { IntakeItemRepository } from '../repositories/intake-item.repository';
 import { RecordRepository, type NewEvidence } from '../repositories/record.repository';
-import { clip, describeDocument, loadPageImages } from './model-input';
+import { clip, describeDocument, joinUnique, loadPageImages } from './model-input';
 
 const EXTRACT_TEXT_LIMIT = 20000;
 const EXTRACT_MAX_TOKENS = 4000;
-
-function joinUnique(previous: string | null, next: string): string {
-  const parts = previous ? previous.split(',') : [];
-  return (parts.includes(next) ? parts : [...parts, next]).join(',');
-}
 
 /**
  * `processing.extract` (Feature004 §4 step 3, ADR-0007): reads the page images with the vision

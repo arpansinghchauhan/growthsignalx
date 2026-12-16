@@ -44,6 +44,35 @@ export interface DraftLink {
   };
 }
 
+export interface RecordForPii {
+  id: string;
+  titleHi: string;
+  summaryHi: string | null;
+  whatToDoHi: string | null;
+  issuingBody: string | null;
+  tags: string[];
+  suggestedAudiences: string[];
+  suggestedAreas: string[];
+  hasPersonalDataRisk: boolean;
+  evidence: { id: string; fieldName: string; value: Prisma.JsonValue; quote: string }[];
+}
+
+/** The scrubbed text of a record and what happens to each evidence row (Feature004 §4 step 4). */
+export interface PiiUpdate {
+  titleHi: string;
+  summaryHi: string | null;
+  whatToDoHi: string | null;
+  issuingBody: string | null;
+  tags: string[];
+  suggestedAudiences: string[];
+  suggestedAreas: string[];
+  hasPersonalDataRisk: boolean;
+  /** Rows whose quote held personal data: the quote is replaced. */
+  evidenceQuotes: { id: string; quote: string }[];
+  /** Rows whose value held personal data: the row is removed, so no field carries the value. */
+  evidenceDeleteIds: string[];
+}
+
 /** Writes a draft record, its evidence and links, and closes the intake item, in one transaction. */
 @Injectable()
 export class RecordRepository {
@@ -84,6 +113,43 @@ export class RecordRepository {
         where: { id: link.intakeItemId },
         data: { recordId: record.id, status: 'linked', error: null, ...link.intakeUpdate },
       });
+    });
+  }
+
+  async findForPii(id: string): Promise<RecordForPii | null> {
+    return this.prisma.record.findFirst({
+      where: { id, deletedAt: null },
+      select: {
+        id: true,
+        titleHi: true,
+        summaryHi: true,
+        whatToDoHi: true,
+        issuingBody: true,
+        tags: true,
+        suggestedAudiences: true,
+        suggestedAreas: true,
+        hasPersonalDataRisk: true,
+        evidence: { select: { id: true, fieldName: true, value: true, quote: true } },
+      },
+    });
+  }
+
+  /** One transaction: the record text, its flag and its evidence change together or not at all. */
+  async applyPii(id: string, update: PiiUpdate): Promise<void> {
+    const { evidenceQuotes, evidenceDeleteIds, ...record } = update;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.record.update({ where: { id }, data: record });
+      if (evidenceDeleteIds.length > 0) {
+        await tx.recordFieldEvidence.deleteMany({
+          where: { recordId: id, id: { in: evidenceDeleteIds } },
+        });
+      }
+      for (const row of evidenceQuotes) {
+        await tx.recordFieldEvidence.update({
+          where: { id: row.id },
+          data: { quote: row.quote },
+        });
+      }
     });
   }
 }
