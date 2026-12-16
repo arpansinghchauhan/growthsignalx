@@ -46,6 +46,10 @@ export interface DraftLink {
 
 export interface RecordForPii {
   id: string;
+  slug: string;
+  lifecycle: string;
+  publishedAt: Date | null;
+  version: number;
   titleHi: string;
   summaryHi: string | null;
   whatToDoHi: string | null;
@@ -59,6 +63,8 @@ export interface RecordForPii {
 
 /** The scrubbed text of a record and what happens to each evidence row (Feature004 §4 step 4). */
 export interface PiiUpdate {
+  /** A new readable slug, only ever for a draft that has never been published. */
+  slug?: string;
   titleHi: string;
   summaryHi: string | null;
   whatToDoHi: string | null;
@@ -71,6 +77,21 @@ export interface PiiUpdate {
   evidenceQuotes: { id: string; quote: string }[];
   /** Rows whose value held personal data: the row is removed, so no field carries the value. */
   evidenceDeleteIds: string[];
+}
+
+export interface PiiSideEffects {
+  documentId: string;
+  flagDocument: boolean;
+  intakeItemId: string;
+  intakeUpdate: {
+    rawText: string | null;
+    promptVersion: string;
+    model: string;
+    tokensIn: number;
+    tokensOut: number;
+    error: string | null;
+  };
+  complete: boolean;
 }
 
 /** Writes a draft record, its evidence and links, and closes the intake item, in one transaction. */
@@ -121,6 +142,10 @@ export class RecordRepository {
       where: { id, deletedAt: null },
       select: {
         id: true,
+        slug: true,
+        lifecycle: true,
+        publishedAt: true,
+        version: true,
         titleHi: true,
         summaryHi: true,
         whatToDoHi: true,
@@ -134,11 +159,20 @@ export class RecordRepository {
     });
   }
 
-  /** One transaction: the record text, its flag and its evidence change together or not at all. */
-  async applyPii(id: string, update: PiiUpdate): Promise<void> {
-    const { evidenceQuotes, evidenceDeleteIds, ...record } = update;
+  /**
+   * One transaction: the record text, its evidence, the document flag and the intake item change
+   * together or not at all. Risk only goes up. `complete` marks the check finished at the
+   * record's current version; an incomplete run saves the stripped text and the flags, but leaves
+   * the record unchecked.
+   */
+  async applyPii(id: string, update: PiiUpdate, side: PiiSideEffects): Promise<void> {
+    const { evidenceQuotes, evidenceDeleteIds, hasPersonalDataRisk, ...text } = update;
     await this.prisma.$transaction(async (tx) => {
-      await tx.record.update({ where: { id }, data: record });
+      const saved = await tx.record.update({
+        where: { id },
+        data: { ...text, ...(hasPersonalDataRisk ? { hasPersonalDataRisk: true } : {}) },
+        select: { version: true },
+      });
       if (evidenceDeleteIds.length > 0) {
         await tx.recordFieldEvidence.deleteMany({
           where: { recordId: id, id: { in: evidenceDeleteIds } },
@@ -150,6 +184,19 @@ export class RecordRepository {
           data: { quote: row.quote },
         });
       }
+      if (side.flagDocument) {
+        await tx.document.update({
+          where: { id: side.documentId },
+          data: { containsPersonalData: true },
+        });
+      }
+      await tx.intakeItem.update({ where: { id: side.intakeItemId }, data: side.intakeUpdate });
+      await tx.record.update({
+        where: { id },
+        data: side.complete
+          ? { piiCheckedAt: new Date(), piiCheckedVersion: saved.version }
+          : { piiCheckedAt: null, piiCheckedVersion: null },
+      });
     });
   }
 }

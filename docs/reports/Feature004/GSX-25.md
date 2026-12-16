@@ -18,11 +18,18 @@ Spec coverage: Feature004 §4 step 4 and the PII acceptance criterion (documents
 
 ## Verification and tests
 
-41 new unit tests (`pii/tests/personal-data.spec.ts`, `tests/pii.service.spec.ts`); full API unit suite 45 suites, 559 tests passing; typecheck, lint and prettier clean. No integration test: Jest cannot run Prisma, so `applyPii` is not exercised against a database. All test data is synthetic.
+Unit tests (`pii/tests/personal-data.spec.ts`, `tests/pii.service.spec.ts`); full API unit suite 45 suites, 559 tests passing; typecheck, lint and prettier clean. Integration test `test/pii.int-spec.ts` covers persistence. All test data is synthetic.
 
 ## Independent review
 
-PR: #22. The verdict is the PR comment starting `REVIEW-RECORD`.
+PR: #22. First review (head `9607bad`): BLOCK on four High findings; the PR's CI had also failed at "Initialize containers" (Docker pull of postgres:18 refused: "authentication required"), so no application check ran. Workflow left unchanged. Fixes below, on this PR only.
+
+1. Public URL: the extract step now stores an opaque slug `record-<id8>`; the pii step sets the readable slug from the stripped title for a never-published draft (opaque if the title changed), so existing unpublished drafts are remediated on re-run. Published slugs are never rewritten; one that already carries personal data makes the check incomplete (`published_slug_unsafe`).
+2. Completion: new nullable `Record.piiCheckedAt` / `piiCheckedVersion` (migration `20261220000000_record_pii_check`, for owner review; not applied anywhere but the isolated test DB). Set only for a complete check: valid model schema (`personalValues` no longer defaults), every page image read, no contradiction. Otherwise stripping and flags are saved, the record stays unchecked, `PiiCheckedEvent` is not emitted, and the job throws so the queue retries. Feature005 §6 rule 3 and the GSX-31 acceptance now say a pending or failed check cannot be cleared via the risk flag.
+3. Matching: numbers are scanned (also nested); listed values match across canonical equivalents (NFKD), case, punctuation, zero-width marks, word order, and multi-word values are also matched by words of 4+ letters. Not covered: transliteration between scripts; this stays with the editor review (flag always set when the model lists values) and the GSX-28 evaluation.
+4. Persistence: `applyPii` is one transaction (record text, evidence, document flag, intake item, completion marker); risk is monotonic. New `test/pii.int-spec.ts` runs the real service on the isolated test database: success, incomplete, retry, monotonic risk, atomic rollback.
+
+Non-blocking: `MockAiClient` answers the `pii` task deterministically.
 
 ## Decisions and deviations
 
@@ -32,7 +39,7 @@ Deviations: none against the spec or ADRs.
 
 ## Unresolved findings
 
-1. Window between `createDraft` and `processing.pii` where a draft holds unstripped text: Feature005's publish gate must require the pii step to have run. 2. `pii_v1` and the model choice are unevaluated on real scans. 3. Over-redaction of plain 12-digit numbers and official mobiles.
+1. Window between `createDraft` and `processing.pii` where a draft holds unstripped text: Feature005's publish gate (updated) requires `piiCheckedVersion = version`; GSX-31 must implement it. 2. `pii_v1` and the model choice are unevaluated on real scans. 3. Over-redaction of plain 12-digit numbers and official mobiles.
 
 ## Dependencies and follow-ups
 

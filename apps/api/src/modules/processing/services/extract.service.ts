@@ -5,7 +5,6 @@ import { AppConfig } from '../../../core/config/app-config';
 import { APP_CONFIG } from '../../../core/config/config.module';
 import type { IntakeItem } from '../../../core/database/generated/client';
 import { StorageService } from '../../../core/storage/storage.service';
-import { slugify } from '../../../shared/utils/slug';
 import { DocumentRepository } from '../../collection/repositories/document.repository';
 import { SourceRepository } from '../../collection/repositories/source.repository';
 import { AiCallService, AiOutputInvalidError } from '../ai/ai-call.service';
@@ -117,8 +116,9 @@ export class ExtractService {
     await this.records.createDraft(
       {
         id: recordId,
-        // Stored once, never recomputed (ARCHITECTURE gotcha); the id suffix keeps it unique.
-        slug: `${slugify(data.titleHi, 70) || 'record'}-${recordId.slice(0, 8)}`,
+        // Opaque until the pii step has checked the title: a name or number in a title must
+        // never reach the immutable public URL. The pii step then sets the readable slug.
+        slug: `record-${recordId.slice(0, 8)}`,
         contentType: label,
         pillar: PILLAR_BY_TYPE[label],
         scope: scopeOf(item),

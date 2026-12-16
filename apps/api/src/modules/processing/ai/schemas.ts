@@ -16,7 +16,7 @@ export type TriageOutput = z.infer<typeof triageSchema>;
 /** What the pii step asks the model: does the document list private people, and which values. */
 export const piiSchema = z.object({
   containsPersonalData: z.boolean(),
-  personalValues: z.array(z.string().trim().min(1).max(200)).max(1000).default([]),
+  personalValues: z.array(z.string().trim().min(1).max(200)).max(1000),
 });
 export type PiiOutput = z.infer<typeof piiSchema>;
 

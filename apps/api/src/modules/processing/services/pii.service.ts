@@ -3,6 +3,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { AppConfig } from '../../../core/config/app-config';
 import { APP_CONFIG } from '../../../core/config/config.module';
 import { StorageService } from '../../../core/storage/storage.service';
+import { slugify } from '../../../shared/utils/slug';
 import { DocumentRepository } from '../../collection/repositories/document.repository';
 import { AiCallService, AiOutputInvalidError } from '../ai/ai-call.service';
 import { PII_PROMPT_VERSION, piiPrompt } from '../ai/prompt-loader';
@@ -19,10 +20,19 @@ import { describeDocument, joinUnique, loadPageImages } from './model-input';
 
 const PII_MAX_TOKENS = 4000;
 
+/** The check could not be finished. Stripping was still saved and the flags set; nothing advances. */
+export class PiiIncompleteError extends Error {
+  constructor(readonly reason: string) {
+    super(`pii check incomplete: ${reason}`);
+  }
+}
+
 /**
  * `processing.pii` (Feature004 §4 step 4): regex plus a model read of the page images find
  * personal data; every record field and the page text are stripped of it, and both flags are
- * set. When the model cannot be read the step fails closed: flags set, regex stripping only.
+ * set. The record is marked checked (`piiCheckedVersion`) only when the check is complete: a valid
+ * model answer, every page read, no contradiction. Otherwise the step fails closed: stripping and
+ * flags are saved, the record stays unchecked and the job throws so the queue retries.
  */
 @Injectable()
 export class PiiService {
@@ -56,7 +66,7 @@ export class PiiService {
 
     let listedValues: string[] = [];
     let modelSaysPersonal = false;
-    let unreadable = false;
+    let incomplete: string | null;
     let tokensIn: number;
     let tokensOut: number;
     const model = this.config.processing.modelTriage;
@@ -81,9 +91,14 @@ export class PiiService {
       modelSaysPersonal = result.data.containsPersonalData || listedValues.length > 0;
       tokensIn = result.tokensIn;
       tokensOut = result.tokensOut;
+      incomplete = coverageGap(document, images.length);
+      // A model that lists values but says there are none contradicts itself.
+      if (!incomplete && !result.data.containsPersonalData && listedValues.length > 0) {
+        incomplete = 'contradictory_model_answer';
+      }
     } catch (error) {
       if (!(error instanceof AiOutputInvalidError)) throw error;
-      unreadable = true;
+      incomplete = 'model_output_invalid';
       tokensIn = error.tokensIn;
       tokensOut = error.tokensOut;
       this.logger.warn({ message: 'pii model unreadable: failing closed', intakeItemId });
@@ -104,8 +119,9 @@ export class PiiService {
         found = true;
       }
     }
+    const titleHi = scrub(record.titleHi);
     const update: PiiUpdate = {
-      titleHi: scrub(record.titleHi),
+      titleHi,
       summaryHi: scrubOptional(record.summaryHi),
       whatToDoHi: scrubOptional(record.whatToDoHi),
       issuingBody: scrubOptional(record.issuingBody),
@@ -118,32 +134,60 @@ export class PiiService {
     };
     const rawText = item.rawText === null ? null : scrub(item.rawText);
     found ||= recordTextChanged(record, update) || rawText !== item.rawText;
-    const flagged = found || modelSaysPersonal || unreadable;
+
+    // A model that flags personal data but names nothing, with nothing else found, is unusable.
+    if (!incomplete && modelSaysPersonal && listedValues.length === 0 && !found) {
+      incomplete = 'model_flagged_without_values';
+    }
+
+    // A draft never published gets its readable slug only now, from the stripped title; when the
+    // title held personal data the slug stays opaque. A published URL is never rewritten.
+    const rewritable = record.publishedAt === null && record.lifecycle === 'draft';
+    if (rewritable) {
+      const base = titleHi !== record.titleHi ? '' : slugify(titleHi, 70);
+      update.slug = `${base || 'record'}-${record.id.slice(0, 8)}`;
+    }
+    const slug = update.slug ?? record.slug;
+    if (!rewritable && slugCarriesPersonalData(slug, listedValues))
+      incomplete ??= 'published_slug_unsafe';
+
+    const flagged = found || modelSaysPersonal || incomplete !== null;
     update.hasPersonalDataRisk = flagged || record.hasPersonalDataRisk;
 
     // Nothing is written unless the stripped output is clean: a retry beats a leak.
-    if (!isClean(update, rawText, listedValues)) {
+    if (
+      !isClean(update, rawText, listedValues) ||
+      (rewritable && slugCarriesPersonalData(slug, listedValues))
+    ) {
       throw new Error('pii: personal data still present after stripping');
     }
 
-    if (flagged) await this.documents.markContainsPersonalData(document.id);
-    await this.records.applyPii(record.id, update);
-    await this.intake.update(item.id, {
-      rawText,
-      promptVersion: joinUnique(item.promptVersion, PII_PROMPT_VERSION),
-      model: joinUnique(item.model, model),
-      tokensIn: (item.tokensIn ?? 0) + tokensIn,
-      tokensOut: (item.tokensOut ?? 0) + tokensOut,
+    // One transaction: stripped state, flags, document flag and the completion marker together.
+    await this.records.applyPii(record.id, update, {
+      documentId: document.id,
+      flagDocument: flagged,
+      intakeItemId: item.id,
+      intakeUpdate: {
+        rawText,
+        promptVersion: joinUnique(item.promptVersion, PII_PROMPT_VERSION),
+        model: joinUnique(item.model, model),
+        tokensIn: (item.tokensIn ?? 0) + tokensIn,
+        tokensOut: (item.tokensOut ?? 0) + tokensOut,
+        error: incomplete ? `pii_incomplete:${incomplete}` : null,
+      },
+      complete: incomplete === null,
     });
     this.logger.log({
-      message: 'pii checked',
+      message: incomplete ? 'pii incomplete' : 'pii checked',
       intakeItemId,
       recordId: record.id,
       flagged,
-      unreadable,
+      incomplete,
       evidenceRemoved: evidenceDeleteIds.length,
       evidenceRedacted: evidenceQuotes.length,
     });
+    // No success event and no completion unless the check finished; the queue retries.
+    if (incomplete) throw new PiiIncompleteError(incomplete);
     const event = new PiiCheckedEvent(record.id, item.id, update.hasPersonalDataRisk);
     this.events.emit(event.name, event);
   }
@@ -179,4 +223,23 @@ function isClean(update: PiiUpdate, rawText: string | null, listedValues: string
     ...update.evidenceQuotes.map((row) => row.quote),
   ];
   return texts.every((text) => text === null || !hasPersonalData(text, listedValues));
+}
+
+/** Why the model read cannot be trusted to cover the document, or null when it does. */
+function coverageGap(
+  document: { pageImageKeys: string[]; pageCount: number | null },
+  imagesRead: number,
+): string | null {
+  const pages = Math.max(document.pageImageKeys.length, document.pageCount ?? 0);
+  if (pages === 0 || imagesRead === 0) return 'no_pages_read';
+  return imagesRead < pages ? 'pages_not_covered' : null;
+}
+
+/** The readable slug, or an opaque one, must carry neither a number nor a listed name. */
+function slugCarriesPersonalData(slug: string, listedValues: readonly string[]): boolean {
+  if (hasPersonalData(slug.replace(/-[0-9a-f]{8}$/, ''), listedValues)) return true;
+  return listedValues.some((value) => {
+    const part = slugify(value, 70);
+    return part.length >= 3 && slug.includes(part);
+  });
 }

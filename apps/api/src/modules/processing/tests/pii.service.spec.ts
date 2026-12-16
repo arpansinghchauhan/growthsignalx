@@ -3,12 +3,18 @@ import type { StorageService } from '../../../core/storage/storage.service';
 import type { DocumentRepository } from '../../collection/repositories/document.repository';
 import { AiCallService } from '../ai/ai-call.service';
 import { MockAiClient, type MockResponder } from '../ai/mock-ai-client';
+import { PiiIncompleteError } from '../services/pii.service';
 import { PiiJob } from '../jobs/pii.job';
 import { RecordDraftedListener } from '../listeners/record-drafted.listener';
 import { RecordDraftedEvent } from '../events/processing-events';
 import { hasPersonalData } from '../pii/personal-data';
 import type { IntakeItemRepository } from '../repositories/intake-item.repository';
-import type { PiiUpdate, RecordForPii, RecordRepository } from '../repositories/record.repository';
+import type {
+  PiiSideEffects,
+  PiiUpdate,
+  RecordForPii,
+  RecordRepository,
+} from '../repositories/record.repository';
 import { PiiService } from '../services/pii.service';
 import { document, item } from './fakes';
 
@@ -24,6 +30,10 @@ const config = {
 function record(overrides: Partial<RecordForPii> = {}): RecordForPii {
   return {
     id: 'rec-1',
+    slug: 'record-rec-1xxx',
+    lifecycle: 'draft',
+    publishedAt: null,
+    version: 1,
     titleHi: 'आवंटन सूची',
     summaryHi: `सूची में ${NAME} और ${NAME_HI} के नाम हैं, फोन ${PHONE}।`,
     whatToDoHi: `${NAME_HI} से संपर्क करें`,
@@ -51,6 +61,8 @@ function build(options: {
   record?: RecordForPii | null;
   responder: MockResponder;
   rawText?: string | null;
+  pageKeys?: string[];
+  pageCount?: number;
 }) {
   const current = item({ status: 'linked', recordId: 'rec-1', rawText: options.rawText ?? null });
   const rec = options.record === undefined ? record() : options.record;
@@ -59,12 +71,16 @@ function build(options: {
     update: jest.fn(async () => undefined),
   };
   const documents = {
-    findById: jest.fn(async () => document({ pageImageKeys: ['p/1.png'], pageCount: 1 })),
-    markContainsPersonalData: jest.fn(async () => undefined),
+    findById: jest.fn(async () =>
+      document({
+        pageImageKeys: options.pageKeys ?? ['p/1.png'],
+        pageCount: options.pageCount ?? 1,
+      }),
+    ),
   };
   const records = {
     findForPii: jest.fn(async () => rec),
-    applyPii: jest.fn<Promise<void>, [string, PiiUpdate]>(async () => undefined),
+    applyPii: jest.fn<Promise<void>, [string, PiiUpdate, PiiSideEffects]>(async () => undefined),
   };
   const storage = { get: jest.fn(async () => Buffer.from('png')) };
   const events = { emit: jest.fn() };
@@ -101,7 +117,7 @@ describe('PiiService', () => {
   it('sets both flags for a document with an allottee list (acceptance criterion)', async () => {
     const h = build({ responder: allottees });
     await h.service.run('item-1');
-    expect(h.documents.markContainsPersonalData).toHaveBeenCalledWith('doc-1');
+    expect(h.records.applyPii.mock.calls[0]![2].flagDocument).toBe(true);
     const update = h.records.applyPii.mock.calls[0]![1];
     expect(update.hasPersonalDataRisk).toBe(true);
   });
@@ -136,9 +152,9 @@ describe('PiiService', () => {
   it('strips the page text kept on the intake item', async () => {
     const h = build({ responder: allottees, rawText: `सूची: ${NAME} ${PHONE}` });
     await h.service.run('item-1');
-    const call = h.intakeRepo.update.mock.calls[0] as unknown as [string, { rawText: string }];
-    expect(call[1].rawText).not.toContain(NAME);
-    expect(call[1].rawText).not.toContain(PHONE);
+    const patch = h.records.applyPii.mock.calls[0]![2].intakeUpdate;
+    expect(patch.rawText).not.toContain(NAME);
+    expect(patch.rawText).not.toContain(PHONE);
   });
 
   it('strips regex-detectable values even when the model reports nothing', async () => {
@@ -147,7 +163,7 @@ describe('PiiService', () => {
     const update = h.records.applyPii.mock.calls[0]![1];
     expect(everyText(update).join('\n')).not.toContain(PHONE);
     expect(update.hasPersonalDataRisk).toBe(true);
-    expect(h.documents.markContainsPersonalData).toHaveBeenCalled();
+    expect(h.records.applyPii.mock.calls[0]![2].flagDocument).toBe(true);
   });
 
   it('sets no flag for a notice with no personal data', async () => {
@@ -167,7 +183,7 @@ describe('PiiService', () => {
     const update = h.records.applyPii.mock.calls[0]![1];
     expect(update.hasPersonalDataRisk).toBe(false);
     expect(update.evidenceDeleteIds).toEqual([]);
-    expect(h.documents.markContainsPersonalData).not.toHaveBeenCalled();
+    expect(h.records.applyPii.mock.calls[0]![2].flagDocument).toBe(false);
   });
 
   it('never clears a flag that is already set', async () => {
@@ -185,14 +201,140 @@ describe('PiiService', () => {
     expect(h.records.applyPii.mock.calls[0]![1].hasPersonalDataRisk).toBe(true);
   });
 
-  it('fails closed when the model answer is invalid: flags set, regex stripping still done', async () => {
+  it('fails closed when the model answer is invalid: stripped and flagged, never completed', async () => {
     const h = build({ responder: () => 'not json' });
-    await h.service.run('item-1');
+    await expect(h.service.run('item-1')).rejects.toThrow('model_output_invalid');
     expect(h.client.requests).toHaveLength(3);
-    const update = h.records.applyPii.mock.calls[0]![1];
+    const [, update, side] = h.records.applyPii.mock.calls[0]!;
     expect(update.hasPersonalDataRisk).toBe(true);
-    expect(h.documents.markContainsPersonalData).toHaveBeenCalledWith('doc-1');
+    expect(side).toMatchObject({ flagDocument: true, complete: false });
+    expect(side.intakeUpdate.error).toBe('pii_incomplete:model_output_invalid');
     expect(everyText(update).join('\n')).not.toContain(PHONE);
+    expect(h.events.emit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a missing personalValues list', '{"containsPersonalData": false}'],
+    ['a missing flag', '{"personalValues": []}'],
+    [
+      'a flag with no values and nothing else found',
+      '{"containsPersonalData": true, "personalValues": []}',
+    ],
+    [
+      'values listed under a false flag',
+      '{"containsPersonalData": false, "personalValues": ["Testnaam Kumar"]}',
+    ],
+  ])('is incomplete for %s: no completion, no checked event', async (_name, answer) => {
+    const clean = record({
+      summaryHi: 'अंतिम तिथि बढ़ाई गई।',
+      whatToDoHi: null,
+      tags: [],
+      evidence: [],
+    });
+    const h = build({ record: clean, responder: () => answer });
+    await expect(h.service.run('item-1')).rejects.toBeInstanceOf(PiiIncompleteError);
+    const [, update, side] = h.records.applyPii.mock.calls[0]!;
+    expect(side.complete).toBe(false);
+    expect(update.hasPersonalDataRisk).toBe(true);
+    expect(h.events.emit).not.toHaveBeenCalled();
+  });
+
+  it('is incomplete when the pages read do not cover the document', async () => {
+    const limited = build({
+      responder: allottees,
+      pageKeys: ['p/1.png', 'p/2.png', 'p/3.png'],
+      pageCount: 3,
+    });
+    (limited.service as unknown as { config: AppConfig }).config = {
+      processing: { renderMaxPages: 2, modelTriage: 'm-triage' },
+    } as AppConfig;
+    await expect(limited.service.run('item-1')).rejects.toThrow('pages_not_covered');
+    expect(limited.records.applyPii.mock.calls[0]![2].complete).toBe(false);
+    const truncated = build({ responder: allottees, pageCount: 5 });
+    await expect(truncated.service.run('item-1')).rejects.toThrow('pages_not_covered');
+    expect(truncated.events.emit).not.toHaveBeenCalled();
+  });
+
+  it('marks a complete check as completed and clears any earlier error', async () => {
+    const h = build({ responder: allottees });
+    await h.service.run('item-1');
+    const side = h.records.applyPii.mock.calls[0]![2];
+    expect(side.complete).toBe(true);
+    expect(side.intakeUpdate.error).toBeNull();
+  });
+
+  describe('public slug', () => {
+    const none = () => '{"containsPersonalData": false, "personalValues": []}';
+    const slugOf = async (titleHi: string, extra: Partial<RecordForPii> = {}) => {
+      const h = build({
+        record: record({
+          titleHi,
+          summaryHi: null,
+          whatToDoHi: null,
+          tags: [],
+          evidence: [],
+          ...extra,
+        }),
+        responder: none,
+      });
+      await h.service.run('item-1');
+      return h.records.applyPii.mock.calls[0]![1].slug;
+    };
+
+    it('derives a readable slug from the stripped title of an unpublished draft', async () => {
+      expect(await slugOf('आवंटन सूची')).toBe('avantan-suchi-rec-1');
+    });
+
+    it('never lets a phone number or name in a Hindi or Latin title reach the slug', async () => {
+      for (const title of [
+        `Testnaam Kumar ${PHONE} सूची`,
+        `${NAME_HI} ${PHONE}`,
+        `सूची ${AADHAAR}`,
+      ]) {
+        const slug = await slugOf(title);
+        expect(slug).toMatch(/^record-/);
+        expect(slug).not.toContain('9876');
+        expect(slug).not.toContain('testnaam');
+      }
+    });
+
+    it('remediates an existing unpublished draft whose slug already holds the number', async () => {
+      const slug = await slugOf('सूची', { slug: `list-${PHONE}-rec-1xxx` });
+      expect(slug).not.toContain(PHONE);
+    });
+
+    it('never rewrites a published URL', async () => {
+      const h = build({
+        record: record({
+          lifecycle: 'published',
+          publishedAt: new Date(),
+          summaryHi: null,
+          whatToDoHi: null,
+          tags: [],
+          evidence: [],
+        }),
+        responder: none,
+      });
+      await h.service.run('item-1');
+      expect(h.records.applyPii.mock.calls[0]![1].slug).toBeUndefined();
+    });
+
+    it('treats a published record whose slug already carries a number as incomplete', async () => {
+      const h = build({
+        record: record({
+          lifecycle: 'published',
+          publishedAt: new Date(),
+          slug: `list-${PHONE}-aaaaaaaa`,
+          summaryHi: null,
+          whatToDoHi: null,
+          tags: [],
+          evidence: [],
+        }),
+        responder: none,
+      });
+      await expect(h.service.run('item-1')).rejects.toThrow('published_slug_unsafe');
+      expect(h.records.applyPii.mock.calls[0]![1].slug).toBeUndefined();
+    });
   });
 
   it('lets a transport error through so the queue retries, writing nothing', async () => {
@@ -203,7 +345,6 @@ describe('PiiService', () => {
     });
     await expect(h.service.run('item-1')).rejects.toThrow('rate limited');
     expect(h.records.applyPii).not.toHaveBeenCalled();
-    expect(h.documents.markContainsPersonalData).not.toHaveBeenCalled();
   });
 
   it('sends the page images to the pii task and logs no value', async () => {
@@ -217,9 +358,7 @@ describe('PiiService', () => {
   it('records prompt, model and tokens on the intake item and emits the checked event', async () => {
     const h = build({ responder: allottees });
     await h.service.run('item-1');
-    const patch = (
-      h.intakeRepo.update.mock.calls[0] as unknown as [string, Record<string, unknown>]
-    )[1];
+    const patch = h.records.applyPii.mock.calls[0]![2].intakeUpdate;
     expect(patch).toMatchObject({ promptVersion: 'pii_v1', model: 'm-triage' });
     expect(patch.tokensIn).toBeGreaterThan(0);
     expect(h.events.emit).toHaveBeenCalledWith(

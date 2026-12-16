@@ -95,4 +95,30 @@ describe('personal-data detection', () => {
     expect(jsonHasPersonalData({ phone9876543210: 'x' })).toBe(true);
     expect(jsonHasPersonalData({ lastDate: '2026-12-31', amount: 1500 })).toBe(false);
   });
+
+  it('finds an identifier returned as a number, also nested', () => {
+    expect(jsonHasPersonalData(9876543210)).toBe(true);
+    expect(jsonHasPersonalData({ contact: { phone: 919876543210 } })).toBe(true);
+    expect(jsonHasPersonalData([[{ id: 234567890123 }]])).toBe(true);
+    expect(jsonHasPersonalData({ fee: 1500, seats: 40, year: 2026 })).toBe(false);
+  });
+
+  it('matches a listed number printed as a number', () => {
+    expect(jsonHasPersonalData(4455667, ['4455667'])).toBe(true);
+  });
+
+  it('matches canonically equivalent spellings, punctuation, order and partial names', () => {
+    const decomposed = 'क़ासिम'.normalize('NFD');
+    const composed = 'क़ासिम'.normalize('NFC');
+    expect(hasPersonalData(`श्री ${decomposed}`, [composed])).toBe(true);
+    expect(hasPersonalData(`श्री ${composed}`, [decomposed])).toBe(true);
+    expect(hasPersonalData('KUMAR, Testnaam.', ['Testnaam Kumar'])).toBe(true);
+    expect(hasPersonalData('Testnaam-Kumar', ['Testnaam Kumar'])).toBe(true);
+    expect(hasPersonalData('Te\u200bstnaam Kumar', ['Testnaam Kumar'])).toBe(true);
+    expect(hasPersonalData('आवेदक: Testnaam', ['Testnaam Kumar'])).toBe(true);
+    const out = redactText('Testnaam, 31/12/2026, ₹1,500', ['Testnaam Kumar']).text;
+    expect(out).toContain('31/12/2026');
+    expect(out).toContain('₹1,500');
+    expect(out).not.toContain('Testnaam');
+  });
 });

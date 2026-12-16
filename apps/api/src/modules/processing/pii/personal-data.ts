@@ -50,11 +50,76 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** A value the model read off the page, matched case-insensitively and across any whitespace. */
-function literalPattern(value: string): RegExp | null {
-  const parts = normalizeDigits(value).trim().split(/\s+/).filter(Boolean);
-  const joined = parts.map(escapeRegExp).join('\\s+');
-  return parts.join('').length >= 2 ? new RegExp(joined, 'giu') : null;
+/** Zero-width and soft-hyphen marks that change how a name is typed, never what it says. */
+const INVISIBLE = /[\u00ad\u200b-\u200f\u2060\ufeff]/u;
+const SEPARATOR = /[^\p{L}\p{M}\p{N}]/u;
+
+interface Folded {
+  text: string;
+  /** For each folded character, the [start, end) of the original characters it came from. */
+  starts: number[];
+  ends: number[];
+}
+
+/**
+ * Folds text for matching only: compatibility-decomposed (so canonically equivalent Devanagari
+ * and Latin spellings agree), lower-cased, Devanagari digits as ASCII, invisible marks dropped,
+ * and every run of punctuation or whitespace collapsed to one space. Offsets map back to the
+ * original text, so redaction still cuts the right stretch.
+ */
+function fold(text: string): Folded {
+  const out: string[] = [];
+  const starts: number[] = [];
+  const ends: number[] = [];
+  let index = 0;
+  for (const char of text) {
+    const start = index;
+    index += char.length;
+    if (INVISIBLE.test(char)) continue;
+    const pieces = normalizeDigits(char).normalize('NFKD').toLowerCase();
+    for (const piece of pieces) {
+      if (SEPARATOR.test(piece)) {
+        if (out.length > 0 && out[out.length - 1] === ' ') {
+          ends[ends.length - 1] = index;
+          continue;
+        }
+        out.push(' ');
+      } else {
+        out.push(piece);
+      }
+      starts.push(start);
+      ends.push(index);
+    }
+  }
+  return { text: out.join(''), starts, ends };
+}
+
+/** Longest tokens of a multi-word value that are matched on their own (a name listed in part). */
+const PART_MIN_LENGTH = 4;
+
+/**
+ * Patterns for a value the model read off the page: the whole value, with any punctuation or
+ * spacing between its words, and (for a multi-word value) each word of four letters or more on
+ * its own, so a name printed in part or in another order is still found.
+ */
+function literalPatterns(value: string): RegExp[] {
+  const folded = fold(value).text.trim();
+  const words = folded.split(' ').filter(Boolean);
+  if (words.join('').length < 2) return [];
+  const patterns = [new RegExp(words.map(escapeRegExp).join(' '), 'gu')];
+  if (words.length > 1) {
+    for (const word of words) {
+      if (word.length >= PART_MIN_LENGTH && !/^\p{N}+$/u.test(word)) {
+        patterns.push(
+          new RegExp(
+            `(?<![\\p{L}\\p{M}\\p{N}])${escapeRegExp(word)}(?![\\p{L}\\p{M}\\p{N}])`,
+            'gu',
+          ),
+        );
+      }
+    }
+  }
+  return patterns;
 }
 
 /** All personal-data matches in `text`, not merged. `listedValues` come from the model. */
@@ -62,15 +127,24 @@ export function findPersonalData(
   text: string,
   listedValues: readonly string[] = [],
 ): PersonalMatch[] {
-  const normalized = normalizeDigits(text);
-  const found = [
-    ...collect(normalized, AADHAAR, 'aadhaar'),
-    ...collect(normalized, MOBILE, 'mobile'),
-    ...collect(normalized, ADDRESS, 'address'),
-  ];
+  const folded = fold(text);
+  const found: PersonalMatch[] = [];
+  const add = (pattern: RegExp, kind: PersonalDataKind): void => {
+    for (const match of folded.text.matchAll(pattern)) {
+      const first = match.index ?? 0;
+      const last = first + match[0].length - 1;
+      found.push({ kind, start: folded.starts[first] ?? 0, end: folded.ends[last] ?? text.length });
+    }
+  };
+  // Digit patterns run on the digit-normalised text, where spacing is kept as typed.
+  const digits = normalizeDigits(text);
+  found.push(
+    ...collect(digits, AADHAAR, 'aadhaar'),
+    ...collect(digits, MOBILE, 'mobile'),
+    ...collect(digits, ADDRESS, 'address'),
+  );
   for (const value of listedValues) {
-    const pattern = literalPattern(value);
-    if (pattern) found.push(...collect(normalized, pattern, 'listed_value'));
+    for (const pattern of literalPatterns(value)) add(pattern, 'listed_value');
   }
   return found.sort((a, b) => a.start - b.start || b.end - a.end);
 }
@@ -111,6 +185,13 @@ export function hasPersonalData(text: string, listedValues: readonly string[] = 
 /** True when any string inside a JSON value holds personal data. */
 export function jsonHasPersonalData(value: unknown, listedValues: readonly string[] = []): boolean {
   if (typeof value === 'string') return hasPersonalData(value, listedValues);
+  // A number is read as the digits it prints: an identifier returned as a number is still one.
+  if (typeof value === 'number' || typeof value === 'bigint') {
+    return hasPersonalData(
+      Number.isInteger(value) ? BigInt(value).toString() : String(value),
+      listedValues,
+    );
+  }
   if (Array.isArray(value)) return value.some((entry) => jsonHasPersonalData(entry, listedValues));
   if (value && typeof value === 'object') {
     return Object.entries(value).some(
