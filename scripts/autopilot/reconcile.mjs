@@ -1,54 +1,58 @@
 #!/usr/bin/env node
-// reconcile.mjs --ticket GSX-n --claim merged|needs-owner --jira-output <claude json file> [--append --out-dir dir]
-// GitHub state comes from `gh pr list` (or $GSX_RECONCILE_GITHUB_FIXTURE, a JSON array, in tests).
-import { Buffer } from 'node:buffer';
+// reconcile.mjs --ticket GSX-n --claim merged|needs-owner [--state-dir d] [--append --out-dir d]
+// Deterministic and read-only: Jira REST (jira.mjs), the gate ledger, and `gh pr view` for the approved PR.
+// If any source is unavailable the claim stays unverified (exit 1). Tests: GSX_JIRA_FIXTURE (+ GSX_ALLOW_FIXTURES=1),
+// GSX_RECONCILE_GITHUB_FIXTURE (a JSON array of PR objects).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { run } from '../review/gh.mjs';
-import { parseJiraAnswer, reconcile } from './reconcile.lib.mjs';
+import { getIssue } from './jira.mjs';
+import { reconcile } from './reconcile.lib.mjs';
 
 const args = process.argv.slice(2);
 const opt = (n) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
 const ticket = opt('--ticket');
 const claim = opt('--claim');
-const jiraFile = opt('--jira-output');
-if (!ticket || !claim || !jiraFile) {
-  console.error(
-    'usage: reconcile.mjs --ticket GSX-n --claim merged|needs-owner --jira-output <file>',
-  );
+if (!ticket || !claim) {
+  console.error('usage: reconcile.mjs --ticket GSX-n --claim merged|needs-owner [--state-dir d]');
   process.exit(2);
 }
-const buf = fs.existsSync(jiraFile) ? fs.readFileSync(jiraFile) : Buffer.alloc(0);
-const raw = buf[0] === 0xff && buf[1] === 0xfe ? buf.toString('utf16le') : buf.toString('utf8');
-let prs;
+const dir =
+  opt('--state-dir') ?? process.env.GSX_STATE_DIR ?? path.join(os.homedir(), '.gsx-autopilot');
+const read = (f) => JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, ''));
+let result;
 try {
-  prs = process.env.GSX_RECONCILE_GITHUB_FIXTURE
-    ? JSON.parse(fs.readFileSync(process.env.GSX_RECONCILE_GITHUB_FIXTURE, 'utf8'))
-    : JSON.parse(
-        run('gh', [
-          'pr',
-          'list',
-          '--state',
-          'all',
-          '--limit',
-          '200',
-          '--json',
-          'number,headRefName,state',
-        ]),
-      );
+  const ledger = read(path.join(dir, 'batch.json'));
+  const entry = ledger.merged.find((m) => m.ticket === ticket);
+  const jira = await getIssue(ticket);
+  let ghPr = null;
+  if (entry) {
+    ghPr = process.env.GSX_RECONCILE_GITHUB_FIXTURE
+      ? (read(process.env.GSX_RECONCILE_GITHUB_FIXTURE).find((p) => p.number === entry.pr) ?? null)
+      : JSON.parse(
+          run('gh', [
+            'pr',
+            'view',
+            String(entry.pr),
+            '--json',
+            'number,state,headRefName,headRefOid,mergeCommit',
+          ]),
+        );
+  }
+  result = reconcile({ ticket, claim, jira, ledger, ghPr });
 } catch (e) {
-  prs = null;
-  console.error(String(e.message).slice(0, 200));
+  result = {
+    ok: false,
+    reasons: [`unverified, evidence unavailable: ${String(e.message).slice(0, 160)}`],
+    mergedHead: null,
+  };
 }
-const result = prs
-  ? reconcile({ ticket, claim, jira: parseJiraAnswer(raw), prs })
-  : { ok: false, reasons: ['GitHub state could not be read'] };
 if (args.includes('--append')) {
-  const dir = opt('--out-dir') ?? path.join(os.homedir(), '.gsx-autopilot', 'telemetry');
-  fs.mkdirSync(dir, { recursive: true });
+  const out = opt('--out-dir') ?? path.join(dir, 'telemetry');
+  fs.mkdirSync(out, { recursive: true });
   fs.appendFileSync(
-    path.join(dir, 'runs.jsonl'),
+    path.join(out, 'runs.jsonl'),
     JSON.stringify({
       at: new Date().toISOString(),
       outcome: 'RECONCILE',
@@ -60,3 +64,4 @@ if (args.includes('--append')) {
   );
 }
 console.log(JSON.stringify(result));
+process.exit(result.ok ? 0 : 1);

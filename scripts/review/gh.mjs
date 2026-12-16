@@ -52,3 +52,66 @@ export const prFiles = (slug, pr) =>
       '.[] | {filename,previous_filename} | tojson',
     ]),
   ).flatMap((f) => [f.filename, f.previous_filename].filter(Boolean));
+
+// Merge-effect and mergeability evidence. Each returns null when GitHub cannot be read: unknown blocks a merge.
+const tryJson = (f) => {
+  try {
+    return f();
+  } catch {
+    return null;
+  }
+};
+export const unresolvedThreads = (slug, pr) =>
+  tryJson(() => {
+    const [owner, name] = slug.split('/');
+    const q = `query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){reviewThreads(first:100){nodes{isResolved}}}}}`;
+    const j = JSON.parse(
+      run('gh', [
+        'api',
+        'graphql',
+        '-f',
+        `query=${q}`,
+        '-F',
+        `o=${owner}`,
+        '-F',
+        `n=${name}`,
+        '-F',
+        `p=${pr}`,
+      ]),
+    );
+    return j.data.repository.pullRequest.reviewThreads.nodes.filter((t) => !t.isResolved).length;
+  });
+export const requiredContexts = (slug, branch) =>
+  tryJson(() =>
+    lines(
+      run('gh', [
+        'api',
+        `repos/${slug}/rules/branches/${branch}`,
+        '--jq',
+        '.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context | tojson',
+      ]),
+    ),
+  );
+export const hooks = (slug) =>
+  tryJson(() => JSON.parse(run('gh', ['api', `repos/${slug}/hooks`])).filter((h) => h.active));
+export const deployments = (slug, branch) =>
+  tryJson(() =>
+    JSON.parse(run('gh', ['api', `repos/${slug}/deployments?ref=${branch}&per_page=5`])),
+  );
+export const workflows = (slug, branch) =>
+  tryJson(() => {
+    const dir = JSON.parse(
+      run('gh', ['api', `repos/${slug}/contents/.github/workflows?ref=${branch}`]),
+    );
+    return dir
+      .filter((f) => /\.ya?ml$/.test(f.name))
+      .map((f) => ({
+        path: f.path,
+        content: run('gh', [
+          'api',
+          `repos/${slug}/contents/${f.path}?ref=${branch}`,
+          '-H',
+          'Accept: application/vnd.github.raw',
+        ]),
+      }));
+  });

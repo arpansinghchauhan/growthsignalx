@@ -1,45 +1,44 @@
-// A completion claim ("GSX-n merged" / "GSX-n needs-owner") is only believed when Jira and GitHub agree.
-import { ticketOfBranch } from './gate.lib.mjs';
-import { parseOutput } from './classify.lib.mjs';
+// A completion claim ("GSX-n merged" / "GSX-n needs-owner") is only believed when Jira, GitHub and the gate ledger agree.
+// Direct evidence only: the Jira issue, the exact approved PR/head/merge commit, never a model's report.
+import { mergeMarker } from './jira.lib.mjs';
 
-/** First JSON object with a "status" in a Claude result (the read-only Jira lookup), or null. */
-export function parseJiraAnswer(raw) {
-  const { body } = parseOutput(raw);
-  for (const m of body.matchAll(/\{[^{}]*\}/g)) {
-    try {
-      const j = JSON.parse(m[0]);
-      if (j && typeof j.status === 'string')
-        return {
-          ticket: j.ticket ?? null,
-          status: j.status,
-          labels: Array.isArray(j.labels) ? j.labels.map(String) : [],
-        };
-    } catch {
-      /* not this one */
-    }
-  }
-  return null;
-}
-
-export function reconcile({ ticket, claim, jira, prs }) {
+export function reconcile({ ticket, claim, jira, ledger, ghPr }) {
   const reasons = [];
   if (!jira) return { ok: false, reasons: ['Jira state could not be read'] };
-  if (jira.ticket && jira.ticket !== ticket)
-    reasons.push(`Jira answered for ${jira.ticket}, not ${ticket}`);
-  const mine = prs.filter((p) => ticketOfBranch(p.headRefName) === ticket);
-  const merged = mine.filter((p) => p.state === 'MERGED');
+  if (jira.key !== ticket)
+    reasons.push(`Jira answered for ${jira.key ?? 'no issue'}, not ${ticket}`);
+  if (/^done$/i.test(jira.status))
+    reasons.push('Jira status is Done: agents leave issues In Review, so someone else moved it');
+  const entry = (ledger?.merged ?? []).find((m) => m.ticket === ticket);
+  let mergedHead = null;
   if (claim === 'merged') {
-    if (!merged.length) reasons.push(`no merged PR found for ${ticket} on GitHub`);
-    if (!/^done$/i.test(jira.status)) reasons.push(`Jira status is "${jira.status}", not Done`);
-    if (!jira.labels.includes('auto-merged'))
-      reasons.push('Jira issue lacks the auto-merged label');
+    if (!entry) reasons.push(`the gate ledger has no verified merge for ${ticket}`);
+    else {
+      if (entry.ci !== 'green')
+        reasons.push(`post-merge CI for ${entry.mergeCommit?.slice(0, 7)} is ${entry.ci}`);
+      if (!ghPr) reasons.push(`GitHub PR #${entry.pr} could not be read`);
+      else {
+        if (ghPr.number !== entry.pr || ghPr.state !== 'MERGED')
+          reasons.push(`GitHub PR #${entry.pr} is not merged`);
+        if (ghPr.headRefOid !== entry.head)
+          reasons.push('merged PR head differs from the approved head');
+        if (ghPr.mergeCommit?.oid !== entry.mergeCommit)
+          reasons.push('merge commit differs from the ledger');
+        if (!String(ghPr.headRefName).startsWith(ticket + '-'))
+          reasons.push(`PR branch ${ghPr.headRefName} is not ${ticket}'s`);
+        mergedHead = entry.head;
+      }
+      if (!/^in review$/i.test(jira.status))
+        reasons.push(`Jira status is "${jira.status}", not In Review`);
+      if (!jira.labels.includes('auto-merged'))
+        reasons.push('Jira issue lacks the auto-merged label');
+      if (!jira.comments.some((c) => c.body.includes(mergeMarker(entry))))
+        reasons.push('Jira issue has no comment naming this PR, head and merge commit');
+    }
   } else if (claim === 'needs-owner') {
     if (!jira.labels.includes('needs-owner'))
       reasons.push('Jira issue lacks the needs-owner label');
-    if (merged.length)
-      reasons.push(`${ticket} is claimed needs-owner but PR #${merged[0].number} is merged`);
-    if (/^done$/i.test(jira.status))
-      reasons.push('Jira status is Done but the claim is needs-owner');
+    if (entry) reasons.push(`${ticket} is claimed needs-owner but PR #${entry.pr} was merged`);
   } else reasons.push(`unknown claim "${claim}"`);
-  return { ok: reasons.length === 0, reasons };
+  return { ok: reasons.length === 0, reasons, mergedHead };
 }

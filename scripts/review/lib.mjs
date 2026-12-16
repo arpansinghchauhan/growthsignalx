@@ -143,7 +143,7 @@ export function summariseChecks(runs = [], { required = REQUIRED_CHECKS, head = 
 
 // The PR review record is a PR comment, not a commit, so recording a verdict never changes the head it approves.
 export const RECORD_RE =
-  /^REVIEW-RECORD v1 head=([0-9a-f]{40}) verdict=(APPROVE|BLOCK) round=(\d+)\s*$/m;
+  /^REVIEW-RECORD v1 head=([0-9a-f]{40}) verdict=(APPROVE|BLOCK) round=(\d+)(?: session=(\S+))?(?: evidence=(\S+))?(?: independence=(procedural))?\s*$/m;
 
 export function parseReviewRecords(comments = [], login) {
   return comments
@@ -155,6 +155,9 @@ export function parseReviewRecords(comments = [], login) {
             head: m[1],
             verdict: m[2],
             round: Number(m[3]),
+            session: m[4] ?? null,
+            evidence: m[5] ?? null,
+            independence: m[6] ?? null,
             url: c.html_url ?? c.url ?? null,
             at: Date.parse(c.created_at ?? c.createdAt ?? 0) || 0,
           }

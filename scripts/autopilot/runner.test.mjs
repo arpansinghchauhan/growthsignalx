@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { grantLine, mergeMarker } from './jira.lib.mjs';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 const mock = path.join(import.meta.dirname, 'fixtures', 'mock-claude.ps1');
@@ -27,18 +28,62 @@ const result = (text, extra = {}) =>
     },
     ...extra,
   });
-const jira = (ticket, status, labels) => result(JSON.stringify({ ticket, status, labels }));
-const merged = (...n) =>
-  n.map((i) => ({ number: 100 + i, headRefName: `GSX-${i}-x`, state: 'MERGED' }));
+const head = (i) => 'a'.repeat(39) + i;
+const mergeCommit = (i) => 'c'.repeat(39) + i;
+const entryFor = (i, h = head(i)) => ({
+  pr: 100 + i,
+  head: h,
+  mergeCommit: mergeCommit(i),
+  ticket: `GSX-${i}`,
+  ci: 'green',
+});
+const ghMerged = (...n) =>
+  n.map((i) => ({
+    number: 100 + i,
+    headRefName: `GSX-${i}-x`,
+    state: 'MERGED',
+    headRefOid: head(i),
+    mergeCommit: { oid: mergeCommit(i) },
+  }));
 const AUTH = {
   id: 't1',
   issuedBy: 'owner',
+  repo: 'o/r',
+  baseBranch: 'main',
+  jira: { issue: 'GSX-100', approvalCommentId: '9', approvedBy: 'owner-acct' },
   maxTickets: 5,
   tickets: ['GSX-1', 'GSX-2', 'GSX-3', 'GSX-4', 'GSX-5', 'GSX-7'],
+  acceptanceCriteria: ['tests pass'],
+  dependencies: Object.fromEntries(
+    ['GSX-1', 'GSX-2', 'GSX-3', 'GSX-4', 'GSX-5', 'GSX-7'].map((t) => [t, []]),
+  ),
   expiresAt: new Date(Date.now() + 86400000).toISOString(),
   excludedActions: ['deploy to production'],
+  excludedPaths: [],
+  autoMerge: true,
   deploymentEffect: 'none',
+  deploymentBehavior: { autoDeployOnMerge: false },
+  limits: { maxRuntimeMinutes: 120, maxBudgetUsd: 20 },
+  recoveryPath: 'revert the merge commit through a new PR',
 };
+const workstream = (a, extra = []) => ({
+  key: 'GSX-100',
+  status: 'In Progress',
+  labels: [],
+  blockedBy: [],
+  comments: [
+    { id: '9', author: ['owner-acct'], created: '2026-12-15T10:00:00Z', body: grantLine(a) },
+    ...extra,
+  ],
+});
+const reviewed = (i, o = {}) => ({
+  key: `GSX-${i}`,
+  status: 'In Review',
+  labels: ['auto-merged'],
+  blockedBy: [],
+  comments: [{ id: '1', author: [], created: 't', body: mergeMarker(entryFor(i)) }],
+  ...o,
+});
 
 function scenario(
   outputs,
@@ -47,7 +92,11 @@ function scenario(
     flags = [],
     auth = AUTH,
     started = ['GSX-1', 'GSX-2', 'GSX-3', 'GSX-7'],
-    github = merged(1, 2, 3),
+    completed = [],
+    mergedTickets = [1, 2, 3],
+    heads = {},
+    github = ghMerged(1, 2, 3),
+    jiraOverride = {},
     prepare,
     env = {},
     workDir,
@@ -63,9 +112,20 @@ function scenario(
     fs.writeFileSync(path.join(state, 'AUTHORIZATION.json'), JSON.stringify(auth));
     fs.writeFileSync(
       path.join(state, 'batch.json'),
-      JSON.stringify({ authId: auth.id, started, completed: [], needsOwner: [], merged: [] }),
+      JSON.stringify({
+        authId: auth.id,
+        started,
+        completed,
+        needsOwner: [],
+        approvedMerges: [],
+        merged: mergedTickets.map((i) => entryFor(i, heads[i])),
+      }),
     );
   }
+  const fx = { 'GSX-100': workstream(auth ?? AUTH) };
+  for (const i of mergedTickets) fx[`GSX-${i}`] = reviewed(i);
+  Object.assign(fx, jiraOverride);
+  fs.writeFileSync(path.join(dir, 'jira.json'), JSON.stringify(fx));
   fs.writeFileSync(path.join(dir, 'github.json'), JSON.stringify(github));
   prepare?.(state, dir);
   const r = spawnSync(
@@ -91,6 +151,9 @@ function scenario(
         ...process.env,
         GSX_MOCK_DIR: dir,
         GSX_RECONCILE_GITHUB_FIXTURE: path.join(dir, 'github.json'),
+        GSX_ALLOW_FIXTURES: '1',
+        GSX_JIRA_FIXTURE: path.join(dir, 'jira.json'),
+        GSX_MOCK_JIRA_AFTER_FIRST: path.join(dir, 'jira-after.json'),
         ...env,
       },
     },
@@ -109,6 +172,8 @@ function scenario(
     runs: jsonl(path.join(state, 'telemetry', 'runs.jsonl')),
     ledger: JSON.parse(read(path.join(state, 'batch.json')) || '{}'),
     lockLeft: fs.existsSync(path.join(state, 'LOCK')),
+    dir,
+    state,
   };
 }
 
@@ -118,9 +183,7 @@ test(
   () => {
     const s = scenario([
       result('AUTOPILOT: CONTINUE GSX-1 merged'),
-      jira('GSX-1', 'Done', ['auto-merged']),
       result('AUTOPILOT: CONTINUE GSX-2 merged'),
-      jira('GSX-2', 'Done', ['auto-merged']),
       result('AUTOPILOT: IDLE nothing'),
     ]);
     assert.equal(s.final.terminal, 'idle');
@@ -142,23 +205,16 @@ test(
   opts,
   () => {
     const outs = [];
-    for (const i of [1, 2, 3])
-      outs.push(
-        result(`AUTOPILOT: CONTINUE GSX-${i} merged`),
-        jira(`GSX-${i}`, 'Done', ['auto-merged']),
-      );
+    for (const i of [1, 2, 3]) outs.push(result(`AUTOPILOT: CONTINUE GSX-${i} merged`));
     const s = scenario(outs, { auth: { ...AUTH, maxTickets: 2 } });
     assert.equal(s.final.terminal, 'batch-complete');
     assert.equal(s.final.ticketsDone, 2);
-    assert.equal(s.calls.length, 4); // 2 runs + 2 Jira lookups; the third ticket is never started
+    assert.equal(s.calls.length, 2); // 2 runs; reconciliation is deterministic (no model turn); the third ticket is never started
   },
 );
 
 test('batch overrun by claim: a ticket the gate never started is not counted', opts, () => {
-  const s = scenario(
-    [result('AUTOPILOT: CONTINUE GSX-4 merged'), jira('GSX-4', 'Done', ['auto-merged'])],
-    { github: merged(4) },
-  );
+  const s = scenario([result('AUTOPILOT: CONTINUE GSX-4 merged')], { github: ghMerged(4) });
   assert.equal(s.final.terminal, 'unreconciled');
   assert.equal(s.final.ticketsDone, 0);
   assert.deepEqual(s.ledger.completed, []);
@@ -173,23 +229,48 @@ test('no authorization, or an expired one, means no run at all', opts, () => {
   assert.equal(expired.calls.length, 0);
 });
 
-test('claim contradicted by Jira or GitHub stops the batch and does not count', opts, () => {
-  const jiraWrong = scenario([
-    result('AUTOPILOT: CONTINUE GSX-1 merged'),
-    jira('GSX-1', 'In Progress', []),
-  ]);
-  assert.equal(jiraWrong.final.terminal, 'unreconciled');
-  const noPr = scenario(
-    [result('AUTOPILOT: CONTINUE GSX-1 merged'), jira('GSX-1', 'Done', ['auto-merged'])],
-    { github: [] },
-  );
-  assert.equal(noPr.final.terminal, 'unreconciled');
-  const ownerButMerged = scenario([
-    result('AUTOPILOT: CONTINUE GSX-1 needs-owner'),
-    jira('GSX-1', 'In Progress', ['needs-owner']),
-  ]);
-  assert.equal(ownerButMerged.final.terminal, 'unreconciled');
-});
+test(
+  'claim contradicted by Jira, GitHub or the ledger stops the batch and does not count',
+  opts,
+  () => {
+    const bad = (opts2, claim = 'merged') =>
+      scenario([result(`AUTOPILOT: CONTINUE GSX-1 ${claim}`)], opts2).final.terminal;
+    assert.equal(
+      bad({ jiraOverride: { 'GSX-1': reviewed(1, { status: 'In Progress', labels: [] }) } }),
+      'unreconciled',
+    );
+    assert.equal(bad({ github: [] }), 'unreconciled');
+    assert.equal(
+      bad({ github: [{ ...ghMerged(1)[0], headRefOid: 'b'.repeat(40) }] }),
+      'unreconciled',
+    );
+    // a merged PR on GitHub for the branch prefix that the gate never approved is not enough
+    assert.equal(
+      bad({ mergedTickets: [], github: ghMerged(1), jiraOverride: { 'GSX-1': reviewed(1) } }),
+      'unreconciled',
+    );
+    assert.equal(
+      bad({ jiraOverride: { 'GSX-1': { ...reviewed(1), key: undefined } } }),
+      'unreconciled',
+    ); // missing ticket id
+    assert.equal(
+      bad({ jiraOverride: { 'GSX-1': reviewed(1, { status: 'Done' }) } }),
+      'unreconciled',
+    ); // agents never mark Done
+    assert.equal(bad({ jiraOverride: { 'GSX-1': undefined } }), 'unreconciled'); // Jira unreadable: unverified
+    assert.equal(
+      bad(
+        {
+          jiraOverride: {
+            'GSX-1': reviewed(1, { status: 'In Progress', labels: ['needs-owner'] }),
+          },
+        },
+        'needs-owner',
+      ),
+      'unreconciled',
+    ); // claimed needs-owner but the gate verified a merge
+  },
+);
 
 test('conflicting completion markers are never counted', opts, () => {
   const s = scenario([
@@ -228,12 +309,7 @@ test('usage limit resumes the same session instead of starting over', opts, () =
     result: "You've hit your limit",
   });
   const s = scenario(
-    [
-      limit,
-      result('AUTOPILOT: CONTINUE GSX-3 merged'),
-      jira('GSX-3', 'Done', ['auto-merged']),
-      result('AUTOPILOT: IDLE x'),
-    ],
+    [limit, result('AUTOPILOT: CONTINUE GSX-3 merged'), result('AUTOPILOT: IDLE x')],
     { exits: { 1: 1 } },
   );
   assert.deepEqual(
@@ -333,4 +409,203 @@ test('a stash dropped by a run is restored and the batch stops', opts, () => {
   });
   assert.equal(s.final.terminal, 'recovery-restored');
   assert.match(git('stash', 'list'), /autopilot-wip GSX-20/);
+});
+
+// ---- Regressions for the source-acceptance blockers: authority, resource limits, recovery ----
+const gitRepo = () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'gsx-repo-'));
+  const git = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8' });
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.email', 't@example.com');
+  git('config', 'user.name', 't');
+  fs.writeFileSync(path.join(repo, 'a.txt'), '1');
+  git('add', '.');
+  git('commit', '-qm', 'init');
+  return { repo, git };
+};
+const branchWithCommit = ({ repo, git }, name) => {
+  git('checkout', '-q', '-b', name);
+  fs.writeFileSync(path.join(repo, 'b.txt'), name);
+  git('add', '.');
+  git('commit', '-qm', name);
+  const sha = git('rev-parse', 'HEAD').trim();
+  git('checkout', '-q', 'main');
+  return sha;
+};
+
+test('no live Jira approval, a revoked one, or an unreadable Jira means no run', opts, () => {
+  const none = scenario([result('AUTOPILOT: IDLE x')], {
+    jiraOverride: { 'GSX-100': { ...workstream(AUTH), comments: [] } },
+  });
+  assert.equal(none.r.status, 5);
+  assert.equal(none.calls.length, 0);
+  const revoked = scenario([result('AUTOPILOT: IDLE x')], {
+    jiraOverride: {
+      'GSX-100': workstream(AUTH, [
+        {
+          id: '10',
+          author: ['owner-acct'],
+          created: '2026-12-16T00:00:00Z',
+          body: 'AUTOPILOT-REVOKE t1',
+        },
+      ]),
+    },
+  });
+  assert.equal(revoked.r.status, 5);
+  const noJira = scenario([result('AUTOPILOT: IDLE x')], {
+    jiraOverride: { 'GSX-100': undefined },
+  });
+  assert.equal(noJira.r.status, 5);
+  assert.equal(noJira.calls.length, 0);
+});
+
+test('autoMerge omitted, or no cost ceiling, is not an authorization', opts, () => {
+  const noOptIn = { ...AUTH };
+  delete noOptIn.autoMerge;
+  assert.equal(scenario([result('AUTOPILOT: IDLE x')], { auth: noOptIn }).r.status, 5);
+  assert.equal(
+    scenario([result('AUTOPILOT: IDLE x')], {
+      auth: { ...AUTH, limits: { maxRuntimeMinutes: 60 } },
+    }).r.status,
+    5,
+  );
+});
+
+test(
+  'authority revoked in Jira after a run is re-checked before the next claim/resume',
+  opts,
+  () => {
+    const s = scenario([result('AUTOPILOT: RETRY github down'), result('AUTOPILOT: IDLE x')], {
+      prepare: (_st, dir) =>
+        fs.writeFileSync(
+          path.join(dir, 'jira-after.json'),
+          JSON.stringify({ 'GSX-100': { ...workstream(AUTH), comments: [] } }),
+        ),
+      env: { GSX_MOCK_JIRA_SWAP: '1' },
+    });
+    assert.equal(s.final.terminal, 'authority-lost');
+    assert.equal(s.calls.length, 1);
+  },
+);
+
+test('expired authorization on a persisted checkpoint is not resumed', opts, () => {
+  const s = scenario([result('AUTOPILOT: IDLE x')], {
+    auth: { ...AUTH, expiresAt: new Date(Date.now() - 1000).toISOString() },
+    prepare: (st) =>
+      fs.writeFileSync(
+        path.join(st, 'state.json'),
+        JSON.stringify({
+          authId: 't1',
+          status: 'waiting-limit',
+          sessionId: 'sess-saved',
+          resumeAt: new Date(0).toISOString(),
+        }),
+      ),
+  });
+  assert.equal(s.r.status, 5);
+  assert.equal(s.calls.length, 0);
+});
+
+test('restart does not reset the batch: ticket, runtime and cost bounds carry over', opts, () => {
+  const tickets = scenario([result('AUTOPILOT: IDLE x')], {
+    auth: { ...AUTH, maxTickets: 2 },
+    completed: ['GSX-1', 'GSX-2'],
+  });
+  assert.equal(tickets.final.terminal, 'batch-complete');
+  assert.equal(tickets.calls.length, 0);
+  const time = scenario([result('AUTOPILOT: IDLE x')], {
+    prepare: (st) =>
+      fs.writeFileSync(
+        path.join(st, 'usage.json'),
+        JSON.stringify({ authId: 't1', minutes: 500, usd: 0 }),
+      ),
+  });
+  assert.equal(time.final.terminal, 'runtime-limit');
+  assert.equal(time.calls.length, 0);
+  const cost = scenario([result('AUTOPILOT: IDLE x')], {
+    prepare: (st) =>
+      fs.writeFileSync(
+        path.join(st, 'usage.json'),
+        JSON.stringify({ authId: 't1', minutes: 1, usd: 25 }),
+      ),
+  });
+  assert.equal(cost.final.terminal, 'budget-limit');
+});
+
+test(
+  'every run carries the remaining budget cap, and a foreground run is killed at its time cap',
+  opts,
+  () => {
+    const s = scenario([result('AUTOPILOT: IDLE x')]);
+    assert.match(s.calls[0], /--max-budget-usd 20/);
+    const slow = scenario([result('AUTOPILOT: IDLE x')], {
+      flags: ['-MaxRunSeconds', '3'],
+      env: { GSX_MOCK_SLEEP: '40' },
+    });
+    assert.equal(slow.final.terminal, 'run-timeout');
+  },
+);
+
+test('a branch or stash that cannot be restored stops the batch as a failure', opts, () => {
+  const g = gitRepo();
+  branchWithCommit(g, 'GSX-9-wip');
+  const s = scenario([result('AUTOPILOT: IDLE x')], {
+    workDir: g.repo,
+    env: { GSX_MOCK_LOSE_BRANCH: 'GSX-9-wip' }, // deletes the branch and prunes its commit
+  });
+  assert.equal(s.final.terminal, 'recovery-failed');
+});
+
+test(
+  'an apparent CONTINUE does not excuse a deleted branch unless its exact head is the verified merge',
+  opts,
+  () => {
+    const g = gitRepo();
+    const sha = branchWithCommit(g, 'GSX-1-x');
+    const unverified = scenario([result('AUTOPILOT: CONTINUE GSX-1 merged')], {
+      workDir: g.repo,
+      env: { GSX_MOCK_DELETE_BRANCH: 'GSX-1-x' },
+    });
+    assert.equal(unverified.final.terminal, 'recovery-restored'); // head differs from the merged head: work preserved
+    assert.match(g.git('branch', '--list', 'GSX-1-x'), /GSX-1-x/);
+    const g2 = gitRepo();
+    const sha2 = branchWithCommit(g2, 'GSX-1-x');
+    const verified = scenario(
+      [result('AUTOPILOT: CONTINUE GSX-1 merged'), result('AUTOPILOT: IDLE x')],
+      {
+        workDir: g2.repo,
+        heads: { 1: sha2 },
+        github: [{ ...ghMerged(1)[0], headRefOid: sha2 }],
+        jiraOverride: {
+          'GSX-1': reviewed(1, {
+            comments: [{ id: '1', author: [], created: 't', body: mergeMarker(entryFor(1, sha2)) }],
+          }),
+        },
+        env: { GSX_MOCK_DELETE_BRANCH: 'GSX-1-x' },
+      },
+    );
+    assert.equal(verified.final.terminal, 'idle');
+    assert.doesNotMatch(g2.git('branch', '--list', 'GSX-1-x'), /GSX-1-x/);
+    assert.ok(sha && sha2);
+  },
+);
+
+test('work lost by a run that was killed mid-flight is checked on the next start', opts, () => {
+  const g = gitRepo();
+  const sha = branchWithCommit(g, 'GSX-9-wip');
+  g.git('branch', '-D', 'GSX-9-wip'); // lost while the previous runner was dead
+  const s = scenario([result('AUTOPILOT: IDLE x')], {
+    workDir: g.repo,
+    prepare: (st) =>
+      fs.writeFileSync(
+        path.join(st, 'recovery.json'),
+        JSON.stringify({
+          status: 'in-run',
+          stashes: [],
+          branches: [{ Name: 'GSX-9-wip', Sha: sha }],
+        }),
+      ),
+  });
+  assert.equal(s.final.terminal, 'recovery-restored');
+  assert.match(g.git('branch', '--list', 'GSX-9-wip'), /GSX-9-wip/);
 });
