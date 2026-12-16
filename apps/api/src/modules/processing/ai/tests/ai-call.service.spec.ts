@@ -36,6 +36,21 @@ describe('AiCallService', () => {
     );
   });
 
+  it('rejects an answer cut off at max_tokens even when the text parses', async () => {
+    const client = {
+      complete: jest.fn(async () => ({
+        text: '{"ok":true}',
+        tokensIn: 1,
+        tokensOut: 1,
+        stopReason: 'max_tokens',
+      })),
+    };
+    await expect(new AiCallService(client).run(request, schema)).rejects.toBeInstanceOf(
+      AiOutputInvalidError,
+    );
+    expect(client.complete).toHaveBeenCalledTimes(MAX_ATTEMPTS);
+  });
+
   it('gives up with AI_OUTPUT_INVALID after the first try and two retries', async () => {
     const client = new MockAiClient(() => '{"ok":false}');
     const promise = new AiCallService(client).run(request, schema);

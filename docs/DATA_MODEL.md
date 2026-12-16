@@ -190,7 +190,7 @@ Created as a `draft` by the extract step. Mutable, soft delete (`deletedAt`), in
 | suggestedAudiences[], suggestedAreas[] | string[] | what the model suggested; matched to Audience/Area rows later |
 | lifecycle | enum `draft` … `rejected` | `draft` |
 | availability, attentionScore, urgencyLane, visualPotential | | defaults `unknown`, 0, `deep`, model's guess; set by the score/availability stories |
-| hasPersonalDataRisk | boolean | default false; set by the PII story |
+| hasPersonalDataRisk | boolean | default false; set by `processing.pii` (GSX-25), never cleared by it |
 | verifiedBy?, verifiedAt?, publishedAt?, version | | |
 | audit fields, deletedAt | | |
 

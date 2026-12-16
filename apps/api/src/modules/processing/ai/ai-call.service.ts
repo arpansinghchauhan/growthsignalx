@@ -52,6 +52,8 @@ export class AiCallService {
       tokensIn += response.tokensIn;
       tokensOut += response.tokensOut;
       try {
+        // A cut-off answer is never trusted, even if what was printed happens to parse.
+        if (response.stopReason === 'max_tokens') throw new Error('answer cut off at max_tokens');
         const data = schema.parse(parseJsonAnswer(response.text));
         return { data, tokensIn, tokensOut, attempts: attempt };
       } catch (error) {

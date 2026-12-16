@@ -1,7 +1,7 @@
 /** DI token for the model client (Feature004 §7). Tests and keyless dev use `MockAiClient`. */
 export const AI_CLIENT = Symbol('AI_CLIENT');
 
-export type AiTask = 'triage' | 'extract';
+export type AiTask = 'triage' | 'extract' | 'pii';
 
 export interface AiImage {
   mediaType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
@@ -23,6 +23,8 @@ export interface AiResponse {
   text: string;
   tokensIn: number;
   tokensOut: number;
+  /** Why the model stopped, when the client knows (`max_tokens` means the answer is cut off). */
+  stopReason?: string | null;
 }
 
 /**

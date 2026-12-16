@@ -46,3 +46,15 @@ export class RecordDraftedEvent extends DomainEvent {
     super();
   }
 }
+
+/** The pii step finished: personal values are stripped and the flags are set. No values here. */
+export class PiiCheckedEvent extends DomainEvent {
+  readonly name = 'processing.pii.checked';
+  constructor(
+    readonly recordId: string,
+    readonly intakeItemId: string,
+    readonly containsPersonalData: boolean,
+  ) {
+    super();
+  }
+}

@@ -12,15 +12,18 @@ import { AI_CLIENT, type AiClient } from './ai/ai-client';
 import { AnthropicAiClient } from './ai/anthropic-ai-client';
 import { MockAiClient } from './ai/mock-ai-client';
 import { ExtractJob } from './jobs/extract.job';
+import { PiiJob } from './jobs/pii.job';
 import { RenderJob } from './jobs/render.job';
 import { TriageJob } from './jobs/triage.job';
 import { DocumentArchivedListener } from './listeners/document-archived.listener';
 import { DocumentRenderedListener } from './listeners/document-rendered.listener';
+import { RecordDraftedListener } from './listeners/record-drafted.listener';
 import { HTML_RENDERER, PlaywrightHtmlRenderer } from './render/html-renderer';
 import { MupdfPdfRenderer, PDF_RENDERER } from './render/pdf-renderer';
 import { IntakeItemRepository } from './repositories/intake-item.repository';
 import { RecordRepository } from './repositories/record.repository';
 import { ExtractService } from './services/extract.service';
+import { PiiService } from './services/pii.service';
 import { IntakeService } from './services/intake.service';
 import { RenderService } from './services/render.service';
 import { RescueService } from './services/rescue.service';
@@ -63,7 +66,10 @@ import { TriageService } from './services/triage.service';
     TriageJob,
     ExtractService,
     ExtractJob,
+    PiiService,
+    PiiJob,
     RescueService,
+    RecordDraftedListener,
     DocumentArchivedListener,
     DocumentRenderedListener,
   ],
@@ -75,11 +81,13 @@ export class ProcessingModule implements OnApplicationBootstrap {
     private readonly renderJob: RenderJob,
     private readonly triageJob: TriageJob,
     private readonly extractJob: ExtractJob,
+    private readonly piiJob: PiiJob,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
     await this.queue.consume(this.renderJob);
     await this.queue.consume(this.triageJob);
     await this.queue.consume(this.extractJob);
+    await this.queue.consume(this.piiJob);
   }
 }

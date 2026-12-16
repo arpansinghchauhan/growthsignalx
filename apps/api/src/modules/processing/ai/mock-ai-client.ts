@@ -11,6 +11,9 @@ export function defaultMockAnswer(request: AiRequest): string {
       reason: 'mock client: no model configured',
     });
   }
+  if (request.task === 'pii') {
+    return JSON.stringify({ containsPersonalData: false, personalValues: [] });
+  }
   return JSON.stringify({
     titleHi: 'नमूना सूचना',
     summaryHi: 'यह बिना मॉडल के चलाया गया नमूना उत्तर है।',
