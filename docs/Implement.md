@@ -24,23 +24,39 @@ Execute every step in order. Never skip Step 6 (code quality) or Step 7 (documen
 
 ---
 
-## Step 1 — Load project context
+## Step 1 — Load project context (progressive; stop at the first tier that answers your question)
 
-Read these in full before writing any code.
+Context is paid for on every turn of the session, so load only what this ticket needs, in this order. Never "read everything first".
 
-| File | What to extract |
+| Tier | Load | When |
+|---|---|---|
+| 0 | `CLAUDE.md` and `ENGINEERING_STANDARDS.md` (short, binding) | always; `CLAUDE.md` is already in context |
+| 1 | The Jira issue: scope, acceptance criteria, linked spec section, blocking issues | always |
+| 2 | `docs/reports/INDEX.md` → the `SUMMARY.md` of the issue's feature, plus the slice reports of its **blocking** issues | always; this replaces reading old status files and logs |
+| 3 | The spec: only the sections the issue names (`grep -n '^## ' docs/features/Feature00N.md`, then read those sections). For commands, stack and layout read `Feature001.md` §3–§5 once. | always for the sections named; never the whole spec unless the issue spans it |
+| 4 | `docs/ARCHITECTURE.md` → "Living conventions": list its headings first, read **Gotchas** and the entries for the layers you touch, and open only the reference files for those layers | when you write code |
+| 5 | ADRs by trigger (table below); `docs/DATA_MODEL.md` and `docs/API_SPEC.md` only when you add or change a model or endpoint, and then only the sections you touch | when the trigger applies |
+| 6 | `docs/ROADMAP.md`, `docs/status/status.md`, earlier `Feature###_IMPLEMENTATION_STATUS.md`, source files outside the reference files | only when a dependency or a known gap is in question |
+
+**ADR triggers.** Read the whole ADR when your work touches its topic. If you are unsure, read it. Never contradict an ADR you have not read.
+
+| Your work touches | Read |
 |---|---|
-| `docs/features/Feature001.md` | Product vision, non-negotiable rules, **tech stack**, **commands table** (install, dev, build, lint, lint-fix, typecheck, format, format-check, test, test-integration, test-e2e, migrate, generate), **repository structure** |
-| `ENGINEERING_STANDARDS.md` | Binding rules: dependency direction, layering, naming, errors, API shape, testing, security, AI-assisted development |
-| `docs/ARCHITECTURE.md` | Components, request lifecycle, job lifecycle, **Living conventions** (reference implementations, patterns, gotchas) |
-| `docs/DATA_MODEL.md` | Implemented models, fields, indexes, relationships, planned models |
-| `docs/API_SPEC.md` | Response envelope, error codes, pagination shape, implemented endpoints |
-| `docs/ADR/*.md` | Decisions already made. Do not contradict one without writing a new ADR that supersedes it. |
-| `docs/ROADMAP.md`, `docs/status/status.md` | What is done, what depends on what |
-| Earlier `docs/features/Feature###_IMPLEMENTATION_STATUS.md` | Known gaps that may affect this feature |
-| Every file listed under "Reference implementations" in `docs/ARCHITECTURE.md` | The patterns to copy |
+| publishing, review, verification, evidence per field | 0003, 0007 |
+| fetching, robots, rate limits, source access | 0004 |
+| PDFs, scans, Hindi documents, AI extraction | 0005 |
+| jobs, queues, workers | 0006 |
+| modules, layering, framework versions | 0001, 0002, 0012, 0013 |
+| hosting, local development | 0008, 0011 |
+| city scoping, multi-city data | 0009 |
+| editions, public pages, domains | 0010 |
+| participation content | 0014 |
+
+Record in the slice report which tiers you needed beyond 3. If a document you did not read turns out to matter, read it then; do not preload it.
 
 If `Feature001` is the feature being implemented, `ARCHITECTURE.md` "Living conventions" may still be empty. That is expected.
+
+**Tool output discipline (applies to every step).** Search before you read (`grep -n`, headings) and read line ranges, not whole files. Do not print whole test logs or whole diffs: run the command, show the summary line, and open only the failing part. For PR facts (changed files, diff statistics, CI state) use `node scripts/review/evidence.mjs <pr>`, not a diff in your context.
 
 ---
 
@@ -49,7 +65,7 @@ If `Feature001` is the feature being implemented, `ARCHITECTURE.md` "Living conv
 Parse `docs/features/<Feature>.md` and write an internal checklist:
 
 - **What it does:** one sentence.
-- **Dependencies:** which earlier features must be complete (check `docs/status/status.md`). If one is missing, stop and report.
+- **Dependencies:** which earlier features must be complete (check the feature `SUMMARY.md` under `docs/reports/` and the issue's blocking issues; `docs/status/status.md` only if still unclear). If one is missing, stop and report.
 - **Layers touched:** schema/migration, DTOs/validation, repository, service, controller/routes, module wiring, jobs/workers, frontend, config, scripts.
 - **New models:** names, fields, indexes, relations, audit fields (`createdAt`, `updatedAt`, `createdBy`, `updatedBy`), soft delete (`deletedAt`) unless the spec says the model is immutable or append-only.
 - **New DTOs:** input and output, with validation rules.
@@ -170,12 +186,13 @@ Run the lint, typecheck and format-check commands from Feature001. All must exit
 6. **`docs/status/status.md`:** add a row to Shipped Features; update test counts and quality status.
 7. **`docs/ARCHITECTURE.md` → "Living conventions":** add any new pattern, reference file, gotcha or tool you established. This is where project-specific knowledge goes. **Only edit this file (Implement.md) if the workflow itself must change for every product.**
 8. **ADR:** if you made a decision that a later feature must follow and no ADR covers it, add `docs/ADR/NNNN-<title>.md`.
+9. **Slice report:** write `docs/reports/<Feature>/<KEY>-<n>.md` from `docs/reports/_TEMPLATE.md` (one report per logical slice, in the same PR), then run `node scripts/reports/build-index.mjs` to refresh the index and feature summary. Do not hand-edit `INDEX.md` or `SUMMARY.md` and do not regenerate any project-wide report. Put the review verdict in after the independent review (a one-line follow-up commit on the PR is fine).
 
 ---
 
 ## Step 8 — Final report
 
-Output:
+Keep it short: the details live in the slice report, so link it instead of repeating it. Output:
 
 ```markdown
 ## Implementation Report — <Feature>
