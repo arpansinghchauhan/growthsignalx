@@ -6,7 +6,7 @@ Spec: [../../features/Feature004.md](../../features/Feature004.md). Slices: 3. G
 |---|---|---|---|---|
 | [GSX-23](GSX-23.md) | Intake model and render step | #18 | merged | 2026-12-16 |
 | [GSX-24](GSX-24.md) | Triage and extract | #20 | merged | 2026-12-16 |
-| [GSX-25](GSX-25.md) | Personal-data detection and stripping | #TBD | in-review | 2026-12-17 |
+| [GSX-25](GSX-25.md) | Personal-data detection and stripping | #22 | in-review | 2026-12-17 |
 
 ## Follow-ups
 

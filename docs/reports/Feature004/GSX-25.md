@@ -2,7 +2,7 @@
 
 - Feature: Feature004
 - Jira: GSX-25
-- PR: #TBD
+- PR: #22
 - Status: in-review
 - Date: 2026-12-17
 
@@ -22,7 +22,7 @@ Spec coverage: Feature004 §4 step 4 and the PII acceptance criterion (documents
 
 ## Independent review
 
-PR: see header. The verdict is the PR comment starting `REVIEW-RECORD`.
+PR: #22. The verdict is the PR comment starting `REVIEW-RECORD`.
 
 ## Decisions and deviations
 
