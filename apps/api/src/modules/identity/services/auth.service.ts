@@ -64,11 +64,7 @@ export class AuthService {
       throw invalidCredentials();
     }
     // Checked before the password, so a locked account tells a guesser nothing.
-    if (user.lockedUntil && user.lockedUntil > now) {
-      throw new AppException('AUTH_LOCKED', 'Too many failed logins; try again later', 423, {
-        lockedUntil: user.lockedUntil.toISOString(),
-      });
-    }
+    this.assertNotLocked(user, now);
     if (!(await this.passwords.verify(user.passwordHash, dto.password))) {
       await this.registerFailure(user, now);
       throw invalidCredentials();
@@ -158,6 +154,7 @@ export class AuthService {
     if (!user.totpSecret) {
       throw new AppException('TOTP_NOT_SET_UP', 'Start TOTP setup first', 409);
     }
+    this.assertNotLocked(user, new Date());
     const secret = this.openSecret(user.totpSecret);
     if (!secret || !verifyTotp(secret, code, Date.now())) {
       await this.registerFailure(user, new Date());
@@ -178,9 +175,18 @@ export class AuthService {
 
   /** Wrong passwords on authenticated endpoints count toward the same lockout as login. */
   private async requirePassword(user: User, password: string, message: string): Promise<void> {
+    this.assertNotLocked(user, new Date());
     if (await this.passwords.verify(user.passwordHash, password)) return;
     await this.registerFailure(user, new Date());
     throw new AppException('AUTH_INVALID_CREDENTIALS', message, 401);
+  }
+
+  private assertNotLocked(user: User, now: Date): void {
+    if (user.lockedUntil && user.lockedUntil > now) {
+      throw new AppException('AUTH_LOCKED', 'Too many failed logins; try again later', 423, {
+        lockedUntil: user.lockedUntil.toISOString(),
+      });
+    }
   }
 
   /** A seed sealed under a rotated SESSION_SECRET cannot be opened; that is an auth failure, not a 500. */

@@ -303,6 +303,12 @@ describe('identity HTTP API', () => {
       for (let i = 0; i < 4; i++)
         await post('auth/totp/setup').set(auth).send({ password: 'wrong password!!' }).expect(401);
       await login('editor@example.org').expect(423);
+      // Locked means locked everywhere, even with the right password.
+      await post('auth/totp/setup').set(auth).send({ password: PASSWORD }).expect(423);
+      await post('auth/password')
+        .set(auth)
+        .send({ currentPassword: PASSWORD, newPassword: 'another long password' })
+        .expect(423);
     });
 
     it('counts wrong passwords on /auth/password and wrong enrolment codes toward the lockout', async () => {
@@ -317,6 +323,7 @@ describe('identity HTTP API', () => {
           .send({ currentPassword: 'wrong password!!', newPassword: 'another long password' })
           .expect(401);
       await login('viewer@example.org').expect(423);
+      await post('auth/totp/verify').set(auth).send({ code: '000000' }).expect(423);
     });
 
     it('answers 401, not 500, when the sealed seed cannot be opened', async () => {

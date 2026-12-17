@@ -27,7 +27,7 @@ Decisions: reused the login failure counter for authenticated endpoints, so no s
 
 ## Unresolved findings
 
-The remaining items of the issue were left out on purpose, see below.
+The remaining items of the issue were left out on purpose, see below. A locked account is refused (423) on `/auth/password` and `/auth/totp/*` too.
 
 ## Dependencies and follow-ups
 
