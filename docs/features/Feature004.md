@@ -1,7 +1,7 @@
 # Feature004 — Document Processing and AI Extraction
 
-- **Status:** In progress (GSX-23 render, GSX-24 triage and extract done)
-- **Last Updated:** 2026-12-16
+- **Status:** In progress (GSX-23 render, GSX-24 triage and extract, GSX-26 dedupe/score/availability done)
+- **Last Updated:** 2026-12-17
 - **Depends on:** Feature001, Feature002, Feature003
 
 ## 1. Summary
@@ -222,10 +222,10 @@ Feature005 builds the review UI. This feature adds a simple read-only `/admin/re
 - [x] No extracted field without `pageNumber` and `quote` is stored (unit test with a mocked model output missing quotes). (`schemas.spec.ts`, `extract.service.spec.ts`; columns are `NOT NULL`)
 - [x] Model output that fails schema validation is retried twice, then the IntakeItem is marked `failed` with `AI_OUTPUT_INVALID`. (`ai-call.service.spec.ts`, `triage.service.spec.ts`, `extract.service.spec.ts`)
 - [ ] PII: documents with allottee lists set both flags, and no extracted field or public text contains a name/phone from them (test).
-- [ ] Dedupe: the same scheme arriving from two sources yields one Record with two RecordSources.
+- [x] Dedupe: the same scheme arriving from two sources yields one Record with two RecordSources. (`dedupe-score.service.spec.ts`; the merge transaction itself has no database test, see status)
 - [ ] editionize: a labour-board camp suggests Jaankar Bano only; a master-plan change suggests both, with two different copies; no copy sentence lacks an evidence reference; a banned word in GrowthSignal X copy is rewritten or flagged (fixtures).
-- [ ] A Kanpur source creates a record linked to Kanpur; a UP-state source creates an `up_state` record with no city rows.
-- [ ] Scoring and availability match the tables above (table-driven unit tests).
+- [ ] A Kanpur source creates a record linked to Kanpur; a UP-state source creates an `up_state` record with no city rows. (Scope is resolved: `dedupe-scope`/`dedupe-matching.spec.ts`; the `RecordCity` rows need a migration the owner must run, see status)
+- [x] Scoring and availability match the tables above (table-driven unit tests). (`scoring.spec.ts`)
 - [x] The rescue action re-runs extraction with the editor's label. (`RescueService`, `extract.service.spec.ts`; the HTTP endpoint is a later story)
 - [ ] `pnpm eval` produces `EVAL_REPORT.md`, and the targets in section 8 are met (or the gap is reported in the status doc with a plan).
 - [x] Every IntakeItem stores `promptVersion`, `model` and token counts. (`triage.service.spec.ts`, `extract.service.spec.ts`)
