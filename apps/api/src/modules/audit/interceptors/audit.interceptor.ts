@@ -49,21 +49,38 @@ export class AuditInterceptor implements NestInterceptor {
       .name.replace(/Controller$/, '')
       .toLowerCase();
     const params = request.params as Record<string, string | undefined>;
+    const entityType = captured.entityType ?? meta?.entityType ?? controller;
+    const entityId = captured.entityId ?? params.id ?? '';
+    if (entityId === '') {
+      // A create whose service did not call `capture({ entityId })`: the row is still written, but flag it.
+      this.logger.warn({
+        message: 'Audit entry has no entity id',
+        event: 'audit.entity_id_missing',
+        action: meta?.action ?? handler,
+        entityType,
+      });
+    }
     try {
       await this.audit.record({
         actorId: request.user?.id ?? null,
         action: meta?.action ?? `admin.${controller}.${handler}`,
-        entityType: captured.entityType ?? meta?.entityType ?? controller,
-        entityId: captured.entityId ?? params.id ?? '',
+        entityType,
+        entityId,
         before: captured.before,
         after: captured.after,
         ip: request.ip ?? null,
       });
     } catch (error) {
       // The change is already made; failing the request would invite a retry that repeats it.
+      // The change is not rolled back, so the log has a gap: this is the alert to act on.
       this.logger.error({
         message: 'Audit entry could not be written',
+        event: 'audit.write_failed',
+        severity: 'alert',
+        requestId: this.context.get()?.requestId,
         action: meta?.action ?? handler,
+        entityType,
+        entityId,
         error: error instanceof Error ? error.message : String(error),
       });
     }
