@@ -11,11 +11,22 @@ import { PDF_RENDERER, RenderError, type PdfRenderer } from '../render/pdf-rende
 import { IntakeItemRepository } from '../repositories/intake-item.repository';
 
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+const OCTET_TYPES = new Set(['application/octet-stream', 'binary/octet-stream']);
 const HTML_TYPES = new Set(['text/html', 'application/xhtml+xml']);
 
 /** `pages/<documentId>/001.png`: page numbers are 1-based, as a reader counts them. */
 export function pageImageKey(documentId: string, pageNumber: number): string {
   return `pages/${documentId}/${String(pageNumber).padStart(3, '0')}.png`;
+}
+
+/** Government servers often send PDFs as octet-stream: trust the `%PDF-` magic bytes or a .pdf address. */
+function looksLikePdf(bytes: Buffer, document: Document): boolean {
+  if (bytes.subarray(0, 1024).includes('%PDF-')) return true;
+  try {
+    return new URL(document.originUrl).pathname.toLowerCase().endsWith('.pdf');
+  } catch {
+    return false;
+  }
 }
 
 interface Pages {
@@ -62,7 +73,10 @@ export class RenderService {
     if (item.status === 'new') await this.intake.update(item.id, { status: 'in_processing' });
 
     try {
-      const rendered = await this.renderDocument(document, item.rawText !== null);
+      const rendered = await this.renderDocument(
+        document,
+        item.rawText !== null && item.rawText !== '',
+      );
       if (rendered.keys.length > 0 || document.pageImageKeys.length === 0) {
         await this.documents.setPages(document.id, rendered.pageCount, rendered.keys);
       }
@@ -88,7 +102,9 @@ export class RenderService {
       return { pageCount: 1, keys: [document.storageKey] };
     }
     const original = await this.storage.get(document.storageKey);
-    if (mime === 'application/pdf') return this.renderPdf(document, original);
+    if (mime === 'application/pdf' || (OCTET_TYPES.has(mime) && looksLikePdf(original, document))) {
+      return this.renderPdf(document, original);
+    }
     if (HTML_TYPES.has(mime)) return this.renderHtml(document, original, textStored);
     throw new RenderError(`Unsupported file type: ${mime}`);
   }
