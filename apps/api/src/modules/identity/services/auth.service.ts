@@ -64,11 +64,7 @@ export class AuthService {
       throw invalidCredentials();
     }
     // Checked before the password, so a locked account tells a guesser nothing.
-    if (user.lockedUntil && user.lockedUntil > now) {
-      throw new AppException('AUTH_LOCKED', 'Too many failed logins; try again later', 423, {
-        lockedUntil: user.lockedUntil.toISOString(),
-      });
-    }
+    this.assertNotLocked(user, now);
     if (!(await this.passwords.verify(user.passwordHash, dto.password))) {
       await this.registerFailure(user, now);
       throw invalidCredentials();
@@ -124,9 +120,7 @@ export class AuthService {
     newPassword: string,
   ): Promise<void> {
     const user = await this.activeUser(caller.id);
-    if (!(await this.passwords.verify(user.passwordHash, currentPassword))) {
-      throw new AppException('AUTH_INVALID_CREDENTIALS', 'Current password is wrong', 401);
-    }
+    await this.requirePassword(user, currentPassword, 'Current password is wrong');
     if (newPassword === currentPassword) {
       throw new AppException('VALIDATION_FAILED', 'Validation failed', 400, {
         errors: ['newPassword must differ from the current password'],
@@ -140,8 +134,10 @@ export class AuthService {
     await this.sessions.revokeAllForUser(user.id, new Date(), caller.sessionId);
   }
 
-  async totpSetup(caller: AuthUser): Promise<{ otpauthUri: string }> {
+  async totpSetup(caller: AuthUser, password: string): Promise<{ otpauthUri: string }> {
     const user = await this.activeUser(caller.id);
+    // A stolen access token alone must not be able to enrol an attacker's authenticator.
+    await this.requirePassword(user, password, 'Password is wrong');
     if (user.totpEnabled) {
       throw new AppException('TOTP_ALREADY_ENABLED', 'TOTP is already enabled', 409);
     }
@@ -158,7 +154,10 @@ export class AuthService {
     if (!user.totpSecret) {
       throw new AppException('TOTP_NOT_SET_UP', 'Start TOTP setup first', 409);
     }
-    if (!verifyTotp(this.box.open(user.totpSecret), code, Date.now())) {
+    this.assertNotLocked(user, new Date());
+    const secret = this.openSecret(user.totpSecret);
+    if (!secret || !verifyTotp(secret, code, Date.now())) {
+      await this.registerFailure(user, new Date());
       throw new AppException('AUTH_TOTP_INVALID', 'The code is not valid', 401);
     }
     return toUserDto(await this.users.update(user.id, { totpEnabled: true }));
@@ -166,11 +165,39 @@ export class AuthService {
 
   private async checkTotp(user: User, code: string | undefined, now: Date): Promise<void> {
     if (!code) throw new AppException('AUTH_TOTP_REQUIRED', 'A TOTP code is required', 401);
-    const secret = user.totpSecret ? this.box.open(user.totpSecret) : null;
+    const secret = user.totpSecret ? this.openSecret(user.totpSecret) : null;
     if (!secret || !verifyTotp(secret, code, now.getTime())) {
       // A wrong code after a right password still counts toward the lockout.
       await this.registerFailure(user, now);
       throw new AppException('AUTH_TOTP_INVALID', 'The code is not valid', 401);
+    }
+  }
+
+  /** Wrong passwords on authenticated endpoints count toward the same lockout as login. */
+  private async requirePassword(user: User, password: string, message: string): Promise<void> {
+    this.assertNotLocked(user, new Date());
+    if (await this.passwords.verify(user.passwordHash, password)) return;
+    await this.registerFailure(user, new Date());
+    throw new AppException('AUTH_INVALID_CREDENTIALS', message, 401);
+  }
+
+  private assertNotLocked(user: User, now: Date): void {
+    if (user.lockedUntil && user.lockedUntil > now) {
+      throw new AppException('AUTH_LOCKED', 'Too many failed logins; try again later', 423, {
+        lockedUntil: user.lockedUntil.toISOString(),
+      });
+    }
+  }
+
+  /** A seed sealed under a rotated SESSION_SECRET cannot be opened; that is an auth failure, not a 500. */
+  private openSecret(sealed: string): string | null {
+    try {
+      return this.box.open(sealed);
+    } catch {
+      this.logger.error({
+        message: 'Sealed TOTP seed could not be opened; was SESSION_SECRET rotated?',
+      });
+      return null;
     }
   }
 
