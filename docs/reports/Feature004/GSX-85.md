@@ -2,7 +2,7 @@
 
 - Feature: Feature004
 - Jira: GSX-85
-- PR: #PRNUM
+- PR: #38
 - Status: in-review
 - Date: 2026-12-17
 
