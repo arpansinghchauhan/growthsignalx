@@ -120,6 +120,7 @@ describe('audit log and city-scoped access', () => {
         passwordHash: await passwords.hash(PASSWORD),
         createdBy: null,
       });
+      user.mustChangePassword = false; // past the first login
       ids[role] = user.id;
     }
     cityRoles.assigned.set(ids.editor, [CITY_IDS.kanpur]);

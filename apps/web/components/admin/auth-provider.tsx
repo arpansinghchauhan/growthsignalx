@@ -22,7 +22,8 @@ import {
   type LoginResult,
 } from '../../lib/admin-api';
 
-export type AuthStatus = 'loading' | 'signedOut' | 'signedIn';
+/** `unavailable`: the page-load refresh could not reach the API, so we do not know if a session exists. */
+export type AuthStatus = 'loading' | 'signedOut' | 'signedIn' | 'unavailable';
 
 export interface AuthContextValue {
   status: AuthStatus;
@@ -46,10 +47,13 @@ export function useAuth(): AuthContextValue {
  * One refresh at a time. The API treats an old refresh token as theft and ends the session, so two
  * parallel refreshes (React strict mode, two failing calls) would sign the user out.
  */
-let inFlight: Promise<LoginResult | null> | null = null;
-function refreshOnce(): Promise<LoginResult | null> {
+type Refreshed = LoginResult | null | 'network';
+let inFlight: Promise<Refreshed> | null = null;
+function refreshOnce(): Promise<Refreshed> {
   inFlight ??= refreshSession()
-    .catch(() => null)
+    .catch((error: unknown): Refreshed =>
+      error instanceof ApiError && error.code === 'NETWORK' ? 'network' : null,
+    )
     .finally(() => {
       inFlight = null;
     });
@@ -62,10 +66,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AdminUser | null>(null);
   const token = useRef<string | null>(null);
 
-  const accept = useCallback((result: LoginResult | null) => {
+  const accept = useCallback((outcome: Refreshed): LoginResult | null => {
+    const result = outcome === 'network' ? null : outcome;
     token.current = result?.accessToken ?? null;
     setUser(result?.user ?? null);
-    setStatus(result ? 'signedIn' : 'signedOut');
+    setStatus(result ? 'signedIn' : outcome === 'network' ? 'unavailable' : 'signedOut');
     return result;
   }, []);
 
@@ -85,9 +90,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (currentPassword, newPassword) => {
       if (!token.current) throw new ApiError('UNAUTHENTICATED', 401);
       await changePasswordCall(token.current, currentPassword, newPassword);
-      setUser(await fetchMe(token.current));
+      // The access token still says "must change your password"; a refresh issues a clean one.
+      const renewed = accept(await refreshOnce());
+      if (!renewed) throw new ApiError('UNAUTHENTICATED', 401);
+      setUser(await fetchMe(renewed.accessToken));
     },
-    [],
+    [accept],
   );
 
   const signOut = useCallback(async () => {

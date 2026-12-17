@@ -3,7 +3,7 @@ import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import type { AuthUser } from '../../../core/auth/auth-user';
 import { CurrentUser } from '../../../core/auth/current-user.decorator';
-import { Public } from '../../../core/auth/public.decorator';
+import { AllowPasswordChange, Public } from '../../../core/auth/public.decorator';
 import type { AppConfig } from '../../../core/config/app-config';
 import { APP_CONFIG } from '../../../core/config/config.module';
 import { ApiEnvelope } from '../../../core/docs/api-envelope.decorator';
@@ -65,6 +65,7 @@ export class AuthController {
     }
   }
 
+  @AllowPasswordChange()
   @Post('logout')
   @HttpCode(200)
   @ApiOperation({ summary: 'Revoke the current session' })
@@ -77,6 +78,7 @@ export class AuthController {
     return null;
   }
 
+  @AllowPasswordChange()
   @Get('me')
   @ApiOperation({ summary: 'The signed-in user' })
   @ApiEnvelope(UserDto)
@@ -84,6 +86,7 @@ export class AuthController {
     return this.auth.me(caller);
   }
 
+  @AllowPasswordChange()
   @Post('password')
   @HttpCode(200)
   @ApiOperation({ summary: 'Change your own password; other sessions end' })

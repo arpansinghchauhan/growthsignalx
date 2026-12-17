@@ -65,7 +65,7 @@ Features add their own codes here (Implement.md Step 7).
 | POST | `/auth/refresh` | Public (cookie) | — | Rotates the cookie and returns a new `LoginResponseDto`. An old token used again ends the session. 401 clears the cookie. |
 | POST | `/auth/logout` | Required | viewer | Revokes the current session, clears the cookie. `data: null` |
 | GET | `/auth/me` | Required | viewer | `UserDto` |
-| POST | `/auth/password` | Required | viewer | `ChangePasswordDto` `{ currentPassword, newPassword (12–128) }`; ends the other sessions; clears `mustChangePassword` |
+| POST | `/auth/password` | Required | viewer | `ChangePasswordDto` `{ currentPassword, newPassword (12–128) }`; ends the other sessions; clears `mustChangePassword` (also open while it is set, with `/auth/me` and `/auth/logout`; every other route answers 403 `PASSWORD_CHANGE_REQUIRED` until the token is refreshed) |
 | POST | `/auth/totp/setup` | Required | viewer | Body `TotpSetupRequestDto` `{ password }` (wrong password → 401 and counts toward the lockout). Returns `TotpSetupDto` `{ otpauthUri }` (holds the secret; shown only here) |
 | POST | `/auth/totp/verify` | Required | viewer | `TotpVerifyDto` `{ code }` → `UserDto` with `totpEnabled: true` |
 | GET | `/admin/users?page&limit` | Required | admin | `UserPageDto` |
