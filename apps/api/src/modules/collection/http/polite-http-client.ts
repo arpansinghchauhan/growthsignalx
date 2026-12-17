@@ -12,6 +12,8 @@ export interface PoliteClientOptions {
   /** Contact page for the User-Agent (`BOT_CONTACT_URL`). */
   botContactUrl: string;
   transport?: HttpTransport;
+  /** Loads a page in a real browser (`needsJs` sources only). Gap, robots.txt and retries still apply. */
+  renderTransport?: HttpTransport;
   clock?: Clock;
   minGapMs?: number;
   retries?: number;
@@ -99,16 +101,20 @@ export function classify(error: unknown): FetchError {
  */
 export class PoliteHttpClient {
   private readonly logger = new Logger(PoliteHttpClient.name);
-  private readonly options: Required<Omit<PoliteClientOptions, 'transport' | 'clock'>>;
+  private readonly options: Required<
+    Omit<PoliteClientOptions, 'transport' | 'renderTransport' | 'clock'>
+  >;
   private readonly transport: HttpTransport;
+  private readonly renderTransport: HttpTransport | undefined;
   private readonly clock: Clock;
   private readonly gate: HostGate;
   private readonly robots = new Map<string, { rules: RobotsRules; expiresAt: number }>();
 
   constructor(options: PoliteClientOptions) {
-    const { transport, clock, ...rest } = options;
+    const { transport, renderTransport, clock, ...rest } = options;
     this.options = { ...DEFAULTS, ...rest };
     this.transport = transport ?? fetchTransport;
+    this.renderTransport = renderTransport;
     this.clock = clock ?? systemClock;
     this.gate = new HostGate(this.clock, this.options.minGapMs);
   }
@@ -122,12 +128,19 @@ export class PoliteHttpClient {
     return `${this.options.botName}-bot/1.0 (+${this.options.botContactUrl})`;
   }
 
-  /** Fetches a page or file. Throws FetchError for every failure, with the kind to record. */
-  async get(url: string): Promise<HttpResponse> {
+  /**
+   * Fetches a page or file. Throws FetchError for every failure, with the kind to record.
+   * `render: true` loads the page in the browser transport (a `needsJs` source); robots.txt is
+   * always read with the plain transport.
+   */
+  async get(url: string, { render = false }: { render?: boolean } = {}): Promise<HttpResponse> {
+    if (render && !this.renderTransport) {
+      throw new FetchError('parse', 'this source needs a browser and none is configured');
+    }
     let current = this.parse(url);
     for (let hop = 0; hop <= this.options.maxRedirects; hop++) {
       await this.assertAllowed(current);
-      const response = await this.requestWithRetries(current);
+      const response = await this.requestWithRetries(current, render);
       if (response.status >= 300 && response.status < 400 && response.location) {
         current = this.parse(new URL(response.location, current).toString());
         continue;
@@ -215,12 +228,15 @@ export class PoliteHttpClient {
   }
 
   /** One logical request: network errors and 5xx are retried with a growing pause, nothing else. */
-  private async requestWithRetries(url: URL): Promise<Awaited<ReturnType<HttpTransport>>> {
+  private async requestWithRetries(
+    url: URL,
+    render = false,
+  ): Promise<Awaited<ReturnType<HttpTransport>>> {
     const { retries, retryBaseMs } = this.options;
     for (let attempt = 0; ; attempt++) {
       let failure: FetchError;
       try {
-        const response = await this.once(url);
+        const response = await this.once(url, render);
         if (response.status < 500 || this.blockedReason(url, response)) return response;
         failure = new FetchError('http_5xx', `HTTP ${response.status}`, response.status);
         if (attempt >= retries) return response;
@@ -238,10 +254,11 @@ export class PoliteHttpClient {
     }
   }
 
-  private async once(url: URL): Promise<Awaited<ReturnType<HttpTransport>>> {
+  private async once(url: URL, render = false): Promise<Awaited<ReturnType<HttpTransport>>> {
     const release = await this.gate.acquire(url.host);
     try {
-      return await this.transport({
+      const transport = render ? this.renderTransport! : this.transport;
+      return await transport({
         url: url.toString(),
         userAgent: this.userAgent,
         connectTimeoutMs: this.options.connectTimeoutMs,

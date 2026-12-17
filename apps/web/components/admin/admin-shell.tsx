@@ -1,11 +1,14 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, type ReactNode } from 'react';
 import hi from '../../i18n/hi.json';
 import { useAuth } from './auth-provider';
 
 const NAV = ['queue', 'intake', 'sources', 'health', 'users'] as const;
+/** Pages that exist so far; the other entries are placeholders. */
+const PAGES: Partial<Record<(typeof NAV)[number], string>> = { sources: '/admin/sources' };
 const t = hi.admin;
 
 /** The signed-in frame: nav placeholder and sign-out. Sends everyone else to the login page. */
@@ -54,7 +57,15 @@ export function AdminShell({ children }: { children: ReactNode }) {
         <nav aria-label={t.shell.nav} className="w-48 border-r border-line bg-surface p-4">
           <ul className="space-y-2 text-ink-2">
             {NAV.map((key) => (
-              <li key={key}>{t.nav[key]}</li>
+              <li key={key}>
+                {PAGES[key] ? (
+                  <Link href={PAGES[key]} className="text-ink underline">
+                    {t.nav[key]}
+                  </Link>
+                ) : (
+                  t.nav[key]
+                )}
+              </li>
             ))}
           </ul>
         </nav>

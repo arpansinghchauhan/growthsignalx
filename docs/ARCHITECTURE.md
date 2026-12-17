@@ -74,6 +74,7 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 
 ### Reference implementations
 - Source config sync (`SourcesService.syncFromConfig`) runs on boot in the api and the scheduler; writes use `skipDuplicates` so concurrent boots are safe, and rows record `system:source-sync` as actor.
+- Collection scheduling and admin (GSX-81): `CollectionSchedulerModule` (scheduler process only) ticks every 15 s, reads each active source's IST cron (`services/cron.ts`, five fields, no names) and enqueues `collection.fetch` through `FetchJobProducer` (the sending side of `FetchJobDefinition`, so the scheduler and api never load the fetching stack). The job key is `source + IST hour`, so restarts and a second scheduler make no second run; at most 10 missed minutes are made up. `CollectionAdminModule` (api only) holds `/admin/sources` and `/admin/documents`; a source of another city answers 403 through `CityAccess.assertAllowed`. `needsJs` sources load pages through `BrowserTransport` (one Chromium per worker, started on first use) passed to `PoliteHttpClient` as `renderTransport`: same gap, robots.txt, retries and captcha detection. The page is `apps/web/components/admin/sources-table.tsx`.
 - Storage with swappable drivers and one contract test for all of them: `apps/api/src/core/storage/`.
 - Typed config and the only environment reader: `apps/api/src/core/config/`.
 - A non-HTTP process: `apps/api/src/worker.ts` + `worker.module.ts` (booted by `bootstrap.ts`).
@@ -152,6 +153,8 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - Neon project `growthsignalx` (`dry-credit-69397119`). Dev = default branch, tests = branch `test`. Details and new-machine steps: ADR-0011.
 
 ### Gotchas
+- A `notes` value saved from `/admin/sources` is overwritten by the next config sync when `sources.yaml` carries different notes (including none); the sync owns every config field. A separate admin-notes column would need a migration.
+- Only `active` sources are scheduled. A source set `unavailable` (3 failures, `tls` or `blocked`) stops being fetched on schedule; an editor's manual run works, except after a TLS failure, where an admin must resume it first (`SOURCE_UNAVAILABLE_TLS`).
 - The HTML screenshot needs Playwright's Chromium (`pnpm exec playwright install chromium` on the worker host and in the deploy image). CI does not install it, so `test/render.int-spec.ts` checks the HTML path only where the browser exists.
 - Event listeners do not cross processes: the intake listener works because the fetch job and `ProcessingModule` both run in the worker. If a sweeper is ever needed for documents whose event was lost, it belongs to a later story.
 - The `collection.fetch` job runs one source for up to 15 minutes (pg-boss limit); a run archives at most 150 new items (`MAX_NEW_ITEMS_PER_RUN`) and the next run continues, because the 3 s per-host gap makes a long list slow.

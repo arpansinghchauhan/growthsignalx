@@ -73,7 +73,7 @@ export class FetchService {
       http: {
         get: async (url) => {
           try {
-            const response = await this.http.get(url);
+            const response = await this.http.get(url, { render: source.needsJs });
             httpStatus = response.status;
             return response;
           } catch (error) {

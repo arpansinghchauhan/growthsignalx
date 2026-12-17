@@ -88,3 +88,21 @@ All Feature003 §11 parser-fixture and `listingExtra` criteria are now met.
 | Lint / typecheck / format | Clean | |
 | Docs updated | Done | Feature003 criterion, status, ARCHITECTURE, slice reports under docs/reports/ |
 | Known gaps | | `docs/REACHABILITY.md` does not exist yet: it must be generated from the India server (GSX-49) with `BRAND_NAME` and `BOT_CONTACT_URL` set. The script refuses to run without them (no placeholder identity on real sites). Still open for Feature003: scheduler enqueueing, admin sources endpoints (§8) and sources page (§10) |
+
+## GSX-81 — Collection wiring: scheduler, admin endpoints and page, browser helper (2026-12-17)
+
+| Item | Status | Notes |
+|---|---|---|
+| Schema / migration | Not in this story | No schema change |
+| DTOs | Done | `SourceDto`, `SourcePageDto`, `UpdateSourceDto`, `ListSourcesQueryDto`, `RunSourceResultDto`, `FetchRunDto`, `FetchRunPageDto`, `DocumentDto` (`dto/source-admin.dto.ts`) |
+| Repositories | Done | `SourceRepository` (`findSchedulable`, `listForAdmin`, `updateByAdmin`), `FetchRunRepository` (`pageForSource`, `latestForSource`) |
+| Services | Done | `CollectionSchedulerService`, `SourcesAdminService`, `DocumentsAdminService`, cron reader (`services/cron.ts`), `BrowserTransport` |
+| Controllers / routes | Done | six routes under `/admin/sources` and `/admin/documents`, see API_SPEC |
+| Jobs / schedules | Done | the scheduler enqueues `collection.fetch` from each source's IST cron; `FetchJobProducer` is the sending side |
+| Frontend | Done | `/admin/sources` table with Run now and Pause/Resume, nav link |
+| Unit tests | 51 api, 10 web | cron 12, scheduler 9, browser transport 7, render routing 5, admin HTTP 25 (these include the role, city-scope and audit checks); web `admin-sources.test.tsx` 10 |
+| Integration tests | 0 new | `test/entrypoints.int-spec.ts` still boots the scheduler and api with the new modules |
+| E2E tests | 0 | the page is covered by component tests with a stubbed API |
+| Lint / typecheck / format | Clean | |
+| Docs updated | Done | API_SPEC, ARCHITECTURE, status, Feature003 |
+| Known gaps | | `notes` edited in the admin are overwritten by the next config sync when the file has other notes (a separate column needs a migration). No source needs the browser in v1, so `BrowserTransport` is covered by unit tests with a mocked Playwright only. |

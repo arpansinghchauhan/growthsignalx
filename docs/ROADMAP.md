@@ -3,7 +3,7 @@
 ## v1 — Jaankar Bano, Kanpur launch, multi-city ready (target: mid-January 2027, civic-only)
 - [x] Feature001 — Project foundation
 - [x] Feature002 — Identity, access and audit
-- [ ] Feature003 — Source registry and collection
+- [x] Feature003 — Source registry and collection
 - [ ] Feature004 — Document processing and AI extraction
 - [ ] Feature005 — Intake, review and corrections
 - [ ] Feature006 — Public website (Jaankar Bano edition, with edition resolution built in)

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { RequestContextService } from '../../../core/context/request-context.service';
-import { BaseRepository } from '../../../core/database/base.repository';
-import type { Source } from '../../../core/database/generated/client';
+import { BaseRepository, Page } from '../../../core/database/base.repository';
+import type { Source, SourceStatus } from '../../../core/database/generated/client';
 import { PrismaService } from '../../../core/database/prisma.service';
 import type { SourceValues } from '../services/source-config';
 
@@ -66,6 +66,59 @@ export class SourceRepository extends BaseRepository<Source> {
         data: { status: 'paused', updatedBy: actor },
       }),
     ]);
+  }
+
+  /** Sources the scheduler may enqueue: active, with a schedule, run by a program. */
+  findSchedulable(): Promise<Source[]> {
+    return this.prisma.source.findMany({
+      where: {
+        deletedAt: null,
+        status: 'active',
+        schedule: { not: null },
+        method: { in: ['html_list', 'html_js', 'rss', 'api'] },
+      },
+      orderBy: { key: 'asc' },
+    });
+  }
+
+  /**
+   * A page of sources for the admin list. `cityIds` limits the result to those cities plus state and
+   * national sources (`null` = no limit); `cityId` narrows to one city.
+   */
+  listForAdmin(query: {
+    cityIds: string[] | null;
+    cityId?: string;
+    status?: SourceStatus;
+    page?: number;
+    limit?: number;
+  }): Promise<Page<Source>> {
+    const filters: object[] = [];
+    if (query.cityIds) filters.push({ OR: [{ cityId: null }, { cityId: { in: query.cityIds } }] });
+    if (query.cityId) filters.push({ cityId: query.cityId });
+    if (query.status) filters.push({ status: query.status });
+    return this.findMany({
+      where: { AND: filters },
+      orderBy: [{ priority: 'asc' }, { key: 'asc' }],
+      page: query.page,
+      limit: query.limit,
+    });
+  }
+
+  /** The admin's two edits: pause or resume, and notes. Config fields are never written here. */
+  async updateByAdmin(
+    id: string,
+    changes: { status?: 'active' | 'paused'; notes?: string | null },
+    updatedBy: string,
+  ): Promise<Source> {
+    return this.prisma.source.update({
+      where: { id },
+      data: {
+        ...changes,
+        // A resumed source starts again with a clean failure count.
+        ...(changes.status === 'active' ? { consecutiveFailures: 0 } : {}),
+        updatedBy,
+      },
+    });
   }
 
   findByKey(key: string): Promise<Source | null> {
