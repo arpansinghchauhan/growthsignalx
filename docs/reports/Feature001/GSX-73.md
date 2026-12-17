@@ -2,7 +2,7 @@
 
 - Feature: Feature001
 - Jira: GSX-73
-- PR: #TBD
+- PR: #29
 - Status: in-review
 - Date: 2026-12-17
 
