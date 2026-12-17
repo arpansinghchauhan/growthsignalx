@@ -619,7 +619,7 @@ const standingAuth = (o = {}) => {
     id: 's1',
     scope: 'standing',
     eligibility: { project: 'GSX', issueTypes: ['Story'], labels: ['v1', 'v1.1'] },
-    limits: { maxRunMinutes: 60, maxRunUsd: 5, maxDailyMinutes: 240, maxDailyUsd: 20 },
+    limits: { maxRunMinutes: 60, maxDailyMinutes: 240 },
     ...o,
   };
 };
@@ -648,8 +648,9 @@ test('standing grant: mixing in bounded fields or weakening safety terms is reje
     { eligibility: { project: 'GSX', issueTypes: [], labels: ['v1'] } },
     { eligibility: { project: 'GSX', issueTypes: ['Story'], labels: ['needs-owner'] } },
     { eligibility: { project: 'ABC', issueTypes: ['Story'], labels: ['v1'] } },
-    { limits: { maxRunMinutes: 60, maxRunUsd: 5, maxDailyMinutes: 240 } },
-    { limits: { maxRunMinutes: 60, maxRunUsd: 50, maxDailyMinutes: 240, maxDailyUsd: 20 } },
+    { limits: { maxRunMinutes: 60 } },
+    { limits: { maxRunMinutes: 300, maxDailyMinutes: 240 } },
+    { limits: { maxRunMinutes: 60, maxDailyMinutes: 240, maxRunUsd: -1 } },
     { autoMerge: false },
     { deploymentEffect: 'maybe' },
     { scope: 'forever' },
@@ -729,4 +730,12 @@ test('standing grant: work-available lists only eligible, unfinished stories and
   );
   assert.deepEqual(w, { tickets: ['GSX-4'], prs: [12] });
   assert.deepEqual(workAvailable(a, led, [], []), { tickets: [], prs: [] });
+});
+
+test('subscription mode: dollar limits are optional and never required', () => {
+  assert.equal(validateAuthorization(standingAuth(), NOW).ok, true);
+  const withUsd = standingAuth({
+    limits: { maxRunMinutes: 60, maxDailyMinutes: 240, maxRunUsd: 5, maxDailyUsd: 20 },
+  });
+  assert.equal(validateAuthorization(withUsd, NOW).ok, true);
 });

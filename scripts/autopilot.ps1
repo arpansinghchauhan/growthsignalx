@@ -19,6 +19,7 @@ param(
   [int]$MaxLimitWaits = 12,         # give up after this many limit waits in a row
   [int]$MaxRetries = 6,             # RETRY outcomes in a row (15 minutes apart); standing grants back off for an hour instead of stopping
   [int]$IdleCheckMinutes = 30,      # standing grant: how often to look for new work when none is eligible (no model run is spent)
+  [int]$MinFreeMemoryMB = 3072,     # wait (never stop) before each run until this much physical memory is free; 0 = off
   [int]$MaxIdleChecks = 0,          # tests only: stop after this many idle checks in a row (0 = never)
   [int]$MaxCrashes = 3,             # runs in a row with no result line
   [string]$Model,                   # e.g. sonnet; overrides config
@@ -151,8 +152,8 @@ try {
     $standing = $true
     # An explicit -MaxTickets is a runner-level bound for a supervised first run; by default there is none.
     if (-not $PSBoundParameters.ContainsKey('MaxTickets')) { $MaxTickets = [int]::MaxValue }
-    $maxRunMin = [double]$auth.limits.maxRunMinutes; $maxRunUsd = [double]$auth.limits.maxRunUsd
-    $maxDayMin = [double]$auth.limits.maxDailyMinutes; $maxDayUsd = [double]$auth.limits.maxDailyUsd
+    $maxRunMin = [double]$auth.limits.maxRunMinutes
+    $maxDayMin = [double]$auth.limits.maxDailyMinutes   # time caps only: dollar figures are informational on a subscription
   } else {
     if ($auth.maxTickets -lt $MaxTickets) { $MaxTickets = [int]$auth.maxTickets }
     # The grant's ceilings are enforced, never merely printed; runtime and cost carry across restarts (usage.json).
@@ -173,7 +174,13 @@ try {
   if ($cfg.fallbackModel -and $can['--fallback-model']) { $baseArgs += @('--fallback-model', $cfg.fallbackModel) }
   if ($cfg.disableSlashCommands -and $can['--disable-slash-commands']) { $baseArgs += '--disable-slash-commands' }
 
-  if ($terminal -eq 'unknown' -and (-not $can['--max-budget-usd'] -or -not $can['--output-format'])) { $terminal = 'unsupported-limit'; Write-Host 'The installed CLI cannot enforce the budget or return structured usage. Stopping.' }
+  if ($terminal -eq 'unknown' -and -not $can['--output-format']) { $terminal = 'unsupported-limit'; Write-Host 'The installed CLI cannot return structured usage. Stopping.' }
+  if ($terminal -eq 'unknown' -and -not $standing -and -not $can['--max-budget-usd']) { $terminal = 'unsupported-limit'; Write-Host 'The installed CLI cannot enforce the budget of a bounded grant. Stopping.' }
+  # Subscription only: any API key or cloud-provider route would bill per token, so refuse to run with one configured.
+  $paid = @('ANTHROPIC_API_KEY','ANTHROPIC_AUTH_TOKEN','CLAUDE_CODE_USE_BEDROCK','CLAUDE_CODE_USE_VERTEX','CLAUDE_CODE_USE_FOUNDRY') | Where-Object { [Environment]::GetEnvironmentVariable($_) }
+  if ($terminal -eq 'unknown' -and $paid) { $terminal = 'paid-api-configured'; Write-Host ("A paid API route is configured ({0}). Autopilot uses the subscription only. Remove it and start again." -f ($paid -join ', ')) }
+  # Keep test workers small: leftover Jest/Vitest worker pools were the cause of repeated low-memory kills.
+  if (-not $env:GSX_TEST_WORKERS) { $env:GSX_TEST_WORKERS = '2' }
   $prompt = Get-Content (Join-Path $repo 'docs\AUTOPILOT.md') -Raw
   if ($terminal -eq 'unknown') { $prompt += "`n`n## Authorization for this batch`n" + ((& node $gate summary --state-dir $StateDir) -join "`n") }
   $resumePrompt = 'You were interrupted by a usage limit. Continue exactly where you stopped: check git status, the open PR and the Jira issue first, do not redo finished steps, and end with the single AUTOPILOT result line.'
@@ -188,6 +195,13 @@ try {
       if ($rr.Failed) { $terminal = 'recovery-failed'; Write-Host 'Recovery of work from an interrupted run failed. Stopping for the owner.' }
       elseif ($rr.Restored) { $terminal = 'recovery-restored'; Write-Host 'Work lost by an interrupted run was restored. Stopping for the owner.' }
     }
+  }
+  # Standing grants settle a run that was cut off (crash, kill, reboot) from its measured elapsed time; no dollar figure is invented.
+  # Safe here: this process holds the single-instance lock, so nothing else is running.
+  if ($terminal -eq 'unknown' -and $standing) {
+    $si = $null; try { $si = (& node $usageTool 'settle-interrupted' $StateDir) | ConvertFrom-Json } catch {}
+    if (-not $si -or -not $si.ok) { $terminal = 'usage-unknown'; Write-Host 'Could not settle the accounting of an interrupted run. Stopping for the owner.' }
+    elseif ($si.settled) { Write-Host ("Settled an interrupted run from measured time ({0:N1} min); its dollar estimate is unknown and informational." -f [double]$si.minutes) }
   }
   $waits = 0; $retries = 0; $crashes = 0; $resumes = 0; $resumeId = $null
   # Standing mode: look for work with a deterministic, model-free gate call before every fresh run.
@@ -212,11 +226,11 @@ try {
     if (-not $use.ok) { $terminal = 'usage-unknown'; Write-Host "Usage evidence unavailable: $($use.reason). Stopping."; break }
     if ($standing) {
       # Daily caps renew at 00:00 UTC without owner action; reaching one waits, it never stops or loses state.
-      $dayMin = [double]$use.today.minutes; $dayUsd = [double]$use.today.usd
-      if ($dayMin -ge $maxDayMin -or $dayUsd -ge $maxDayUsd) {
+      $dayMin = [double]$use.today.minutes
+      if ($dayMin -ge $maxDayMin) {
         $until = ([datetime]$use.today.nextResetAt).ToUniversalTime()
         $secs = [Math]::Max(60, ($until - (Get-Date).ToUniversalTime()).TotalSeconds)
-        Write-Host ("Daily cap reached ({0:N1} min, USD {1:N2}). Waiting until {2:u}." -f $dayMin, $dayUsd, $until)
+        Write-Host ("Daily time cap reached ({0:N1} min). Waiting until {1:u}." -f $dayMin, $until)
         $idleChecks++
         if ($MaxIdleChecks -gt 0 -and $idleChecks -ge $MaxIdleChecks) { $terminal = 'daily-cap'; break }
         Write-State @{ authId = $authId; status = 'waiting-daily-cap'; resumeAt = $until.ToString('s'); sessionId = $resumeId; ticketsDone = $done }
@@ -249,13 +263,28 @@ try {
       if ([double]$use.usd -ge $budgetCap) { $terminal = 'budget-limit'; Write-Host "Cost ceiling of USD $budgetCap reached. Stopping."; break }
     }
 
+    if ($MinFreeMemoryMB -gt 0) {
+      $freeMB = { [int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024) }
+      if ((& $freeMB) -lt $MinFreeMemoryMB) {
+        Write-Host ("Free memory {0} MB is below {1} MB. Waiting before the next run (nothing is lost)." -f (& $freeMB), $MinFreeMemoryMB)
+        Write-State @{ authId = $authId; status = 'waiting-memory'; sessionId = $resumeId; ticketsDone = $done }
+        while ((& $freeMB) -lt $MinFreeMemoryMB) {
+          $idleChecks++
+          if ($MaxIdleChecks -gt 0 -and $idleChecks -ge $MaxIdleChecks) { $terminal = 'memory-wait'; break }
+          if (-not (Wait-Interruptible 60)) { $terminal = 'stopped'; break }
+        }
+        if ($terminal -ne 'unknown') { break }
+      }
+    }
     $runId = 'run-{0}-{1}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), ([guid]::NewGuid().ToString('N'))
     $log = Join-Path $StateDir "$runId.json"
     $cliArgs = @() + $baseArgs
-    $remainingBudget = if ($standing) { [Math]::Floor([Math]::Min($maxRunUsd, $maxDayUsd - $dayUsd) * 10000) / 10000 } else { [Math]::Floor(($budgetCap - [double]$use.usd) * 10000) / 10000 }
-    if ($cfg.maxBudgetUsd -gt 0) { $remainingBudget = [Math]::Min($remainingBudget, [double]$cfg.maxBudgetUsd) }
-    if ($remainingBudget -le 0) { $terminal = 'budget-limit'; break }
-    $cliArgs += @('--max-budget-usd', $remainingBudget.ToString('0.0000', [Globalization.CultureInfo]::InvariantCulture))
+    if (-not $standing) {
+      $remainingBudget = [Math]::Floor(($budgetCap - [double]$use.usd) * 10000) / 10000
+      if ($cfg.maxBudgetUsd -gt 0) { $remainingBudget = [Math]::Min($remainingBudget, [double]$cfg.maxBudgetUsd) }
+      if ($remainingBudget -le 0) { $terminal = 'budget-limit'; break }
+      $cliArgs += @('--max-budget-usd', $remainingBudget.ToString('0.0000', [Globalization.CultureInfo]::InvariantCulture))
+    }
     if ($resumeId -and $can['--resume']) { $sessionId = $resumeId; $cliArgs += @('--resume', $resumeId); $stdin = $resumePrompt; $mode = 'resume' }
     else { $sessionId = [guid]::NewGuid().ToString(); if ($can['--session-id']) { $cliArgs += @('--session-id', $sessionId) }; $stdin = $prompt; $mode = 'fresh' }
     Write-Host ("`n=== {0} ({1}) {2}/{3} tickets done; log {4}" -f $runId, $mode, $done, $MaxTickets, $log)
