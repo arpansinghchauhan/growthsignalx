@@ -22,6 +22,9 @@ const conn = () => {
       Authorization: 'Basic ' + Buffer.from(`${email}:${token}`).toString('base64'),
       'Content-Type': 'application/json',
       Accept: 'application/json',
+      // Node's fetch sends Accept-Language: *, and Jira then answers in the account's UI language (issue types and
+      // statuses such as 故事/待办). Eligibility compares English names, so ask for English explicitly.
+      'Accept-Language': 'en',
     },
   };
 };
