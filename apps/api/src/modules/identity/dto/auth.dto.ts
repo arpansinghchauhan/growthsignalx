@@ -51,6 +51,14 @@ export class ChangePasswordDto {
   newPassword!: string;
 }
 
+export class TotpSetupRequestDto {
+  @ApiProperty({ description: 'Your current password; required to start enrolment' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(PASSWORD_MAX)
+  password!: string;
+}
+
 export class TotpSetupDto {
   @ApiProperty({ description: 'Open in an authenticator app; contains the secret, shown only now' })
   otpauthUri!: string;

@@ -12,6 +12,7 @@ import {
   LoginDto,
   LoginResponseDto,
   TotpSetupDto,
+  TotpSetupRequestDto,
   TotpVerifyDto,
 } from '../dto/auth.dto';
 import { UserDto } from '../dto/user.dto';
@@ -98,8 +99,11 @@ export class AuthController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Start TOTP enrolment: returns the otpauth URI' })
   @ApiEnvelope(TotpSetupDto)
-  totpSetup(@CurrentUser() caller: AuthUser): Promise<TotpSetupDto> {
-    return this.auth.totpSetup(caller);
+  totpSetup(
+    @CurrentUser() caller: AuthUser,
+    @Body() dto: TotpSetupRequestDto,
+  ): Promise<TotpSetupDto> {
+    return this.auth.totpSetup(caller, dto.password);
   }
 
   @Post('totp/verify')

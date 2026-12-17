@@ -66,7 +66,7 @@ Features add their own codes here (Implement.md Step 7).
 | POST | `/auth/logout` | Required | viewer | Revokes the current session, clears the cookie. `data: null` |
 | GET | `/auth/me` | Required | viewer | `UserDto` |
 | POST | `/auth/password` | Required | viewer | `ChangePasswordDto` `{ currentPassword, newPassword (12–128) }`; ends the other sessions; clears `mustChangePassword` |
-| POST | `/auth/totp/setup` | Required | viewer | `TotpSetupDto` `{ otpauthUri }` (holds the secret; shown only here) |
+| POST | `/auth/totp/setup` | Required | viewer | Body `TotpSetupRequestDto` `{ password }` (wrong password → 401 and counts toward the lockout). Returns `TotpSetupDto` `{ otpauthUri }` (holds the secret; shown only here) |
 | POST | `/auth/totp/verify` | Required | viewer | `TotpVerifyDto` `{ code }` → `UserDto` with `totpEnabled: true` |
 | GET | `/admin/users?page&limit` | Required | admin | `UserPageDto` |
 | POST | `/admin/users` | Required | admin | `CreateUserDto` `{ email, name, role, password }` → `UserDto` (201); `mustChangePassword` is true |
