@@ -33,7 +33,12 @@ export function loadEditionConfigs(configDir: string): EditionConfigs {
   const dir = join(configDir, 'editions');
   const owners = new Map<string, string>();
   const defaults: string[] = [];
-  const editions = readdirSync(dir)
+  const files = readdirSync(dir);
+  const misnamed = files.filter((name) => name.endsWith('.yml'));
+  if (misnamed.length) {
+    throw new Error(`Edition files must end in .yaml, found: ${misnamed.join(', ')} in ${dir}`);
+  }
+  const editions = files
     .filter((name) => name.endsWith('.yaml'))
     .sort()
     .map((name): EditionValues => {
