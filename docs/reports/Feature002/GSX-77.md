@@ -2,7 +2,7 @@
 
 - Feature: Feature002
 - Jira: GSX-77
-- PR: pending
+- PR: #31
 - Status: in-review
 - Date: 2026-12-17
 

@@ -7,7 +7,7 @@ Spec: [../../features/Feature002.md](../../features/Feature002.md). Slices: 4. G
 | [GSX-15](GSX-15.md) | Users, roles, sessions: login with optional TOTP, lockout, refresh-token rotation | #10 | merged | 2026-12-15 |
 | [GSX-16](GSX-16.md) | Audit log and city-scoped access (UserCityRole, CITY_FORBIDDEN) | #11 | merged | 2026-12-15 |
 | [GSX-17](GSX-17.md) | Admin login UI and bootstrap admin | #13 | merged | 2026-12-15 |
-| [GSX-77](GSX-77.md) | Auth hardening follow-ups from GSX-15 review | pending | in-review | 2026-12-17 |
+| [GSX-77](GSX-77.md) | Auth hardening follow-ups from GSX-15 review | #31 | in-review | 2026-12-17 |
 
 ## Follow-ups
 
