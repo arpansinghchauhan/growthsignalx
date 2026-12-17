@@ -144,6 +144,36 @@ describe('FetchService', () => {
       expect(h.sources.rows[0]!.status).toBe('unavailable');
     });
 
+    it('a robots.txt refusal skips that item only: the run goes on and the source stays active', async () => {
+      h.adapter.bodies.set(
+        item(1).url,
+        new FetchError('blocked', 'robots.txt does not allow /a', undefined, true),
+      );
+      const result = await run();
+      expect(h.adapter.fetched).toEqual([item(1).url, item(2).url]);
+      expect(result).toMatchObject({ itemsNew: 1, error: null });
+      expect(h.runs.rows[0]!.errorKind).toBeNull();
+      expect(h.sources.rows[0]).toMatchObject({ status: 'active', consecutiveFailures: 0 });
+    });
+
+    it('when robots.txt refuses every item the run fails but the source is not marked unavailable at once', async () => {
+      for (const n of [1, 2]) {
+        h.adapter.bodies.set(
+          item(n).url,
+          new FetchError('blocked', 'robots.txt does not allow /a', undefined, true),
+        );
+      }
+      await run();
+      expect(h.runs.rows[0]).toMatchObject({ errorKind: 'blocked', itemsNew: 0 });
+      expect(h.sources.rows[0]).toMatchObject({ status: 'active', consecutiveFailures: 1 });
+    });
+
+    it('records the run and the source counters together', async () => {
+      await run();
+      expect(h.runs.rows).toHaveLength(1);
+      expect(h.sources.rows[0]!.lastSuccessAt).toEqual(h.runs.rows[0]!.finishedAt);
+    });
+
     it('keeps the items archived before a blocked one, and still records the failure', async () => {
       h.adapter.bodies.set(item(2).url, new FetchError('blocked', 'robots.txt does not allow'));
       await run();

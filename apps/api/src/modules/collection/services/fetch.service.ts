@@ -8,7 +8,6 @@ import { FetchRunFailedEvent, SourceUnavailableEvent } from '../events/collectio
 import { FetchError } from '../http/fetch-error';
 import { PoliteHttpClient } from '../http/polite-http-client';
 import { DocumentRepository } from '../repositories/document.repository';
-import { FetchRunRepository } from '../repositories/fetch-run.repository';
 import { SourceRepository } from '../repositories/source.repository';
 import { ArchiveService, sha256Of } from './archive.service';
 
@@ -35,7 +34,6 @@ export class FetchService {
   constructor(
     private readonly sources: SourceRepository,
     private readonly documents: DocumentRepository,
-    private readonly runs: FetchRunRepository,
     private readonly registry: AdapterRegistry,
     private readonly archive: ArchiveService,
     private readonly http: PoliteHttpClient,
@@ -88,35 +86,33 @@ export class FetchService {
     const outcome = await this.collect(source, adapter, context, startedAt);
     const finishedAt = this.now();
     const error = outcome.error;
-    const run = await this.runs.create({
-      sourceId: source.id,
-      startedAt,
-      finishedAt,
-      httpStatus,
-      itemsSeen: outcome.itemsSeen,
-      itemsNew: outcome.itemsNew,
-      errorKind: error?.kind ?? null,
-      error: error ? error.message.slice(0, MAX_ERROR_LENGTH) : null,
-      jobId: this.context.get()?.requestId ?? 'unknown',
-    });
-
-    const failures = source.consecutiveFailures + 1;
-    const markUnavailable =
-      error !== null && (error.stopsRun || failures >= FAILURES_BEFORE_UNAVAILABLE);
-    await this.sources.recordRun({
-      sourceId: source.id,
-      at: finishedAt,
-      succeeded: error === null,
-      newItems: outcome.itemsNew,
-      markUnavailable,
-      reactivate: error === null && source.status === 'unavailable',
-    });
+    const { run, becameUnavailable } = await this.sources.recordRun(
+      {
+        sourceId: source.id,
+        at: finishedAt,
+        succeeded: error === null,
+        newItems: outcome.itemsNew,
+        stopsRun: error?.stopsRun ?? false,
+        failureLimit: FAILURES_BEFORE_UNAVAILABLE,
+      },
+      {
+        sourceId: source.id,
+        startedAt,
+        finishedAt,
+        httpStatus,
+        itemsSeen: outcome.itemsSeen,
+        itemsNew: outcome.itemsNew,
+        errorKind: error?.kind ?? null,
+        error: error ? error.message.slice(0, MAX_ERROR_LENGTH) : null,
+        jobId: this.context.get()?.requestId ?? 'unknown',
+      },
+    );
 
     if (error) {
       const failed = new FetchRunFailedEvent(source.id, run.id, error.kind);
       this.events.emit(failed.name, failed);
       this.logger.warn({ message: 'fetch run failed', sourceKey: source.key, kind: error.kind });
-      if (markUnavailable && source.status !== 'unavailable') {
+      if (becameUnavailable) {
         const unavailable = new SourceUnavailableEvent(source.id, error.kind);
         this.events.emit(unavailable.name, unavailable);
       }
