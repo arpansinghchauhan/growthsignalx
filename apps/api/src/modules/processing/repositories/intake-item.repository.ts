@@ -27,6 +27,15 @@ export class IntakeItemRepository {
     return this.prisma.intakeItem.findUnique({ where: { documentId } });
   }
 
+  /** Items still `new` since before `olderThan`: their render job was lost (oldest first). */
+  findStaleNew(olderThan: Date, limit: number): Promise<IntakeItem[]> {
+    return this.prisma.intakeItem.findMany({
+      where: { status: 'new', createdAt: { lt: olderThan } },
+      orderBy: { createdAt: 'asc' },
+      take: limit,
+    });
+  }
+
   /** One item per document: a second call for the same document adds nothing. */
   async createForDocumentIfNew(data: NewDocumentIntake): Promise<boolean> {
     const { count } = await this.prisma.intakeItem.createMany({

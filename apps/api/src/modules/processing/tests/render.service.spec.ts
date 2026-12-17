@@ -1,6 +1,4 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { RenderError } from '../render/pdf-renderer';
+import { MupdfPdfRenderer, RenderError } from '../render/pdf-renderer';
 import { document, item, PNG, renderHarness } from './fakes';
 
 describe('RenderService', () => {
@@ -33,10 +31,52 @@ describe('RenderService', () => {
     }
   });
 
-  it('has no text-extraction path for PDFs in the renderer contract or the mupdf code', () => {
-    const source = readFileSync(join(__dirname, '../render/pdf-renderer.ts'), 'utf8');
-    expect(source).not.toMatch(/asText|toStructuredText|getText|extractText|\.text\(/);
-    expect(source).toMatch(/toPixmap/);
+  it('has no text-extraction path for PDFs: the renderer shape is pages and a count only', async () => {
+    expect(Object.getOwnPropertyNames(MupdfPdfRenderer.prototype).sort()).toEqual([
+      'constructor',
+      'render',
+    ]);
+    const h = renderHarness({});
+    h.pdf.render.mockResolvedValue({ pageCount: 1, pages: [PNG] });
+    await h.service.run('item-1');
+    const rendered = await h.pdf.render.mock.results[0]!.value;
+    expect(Object.keys(rendered).sort()).toEqual(['pageCount', 'pages']);
+  });
+
+  it('renders an octet-stream file that starts with %PDF- as a PDF', async () => {
+    const h = renderHarness({ document: document({ mimeType: 'application/octet-stream' }) });
+    h.stored.set('documents/x/2026/12/abc.pdf', Buffer.from('%PDF-1.7 ...'));
+    h.pdf.render.mockResolvedValue({ pageCount: 1, pages: [PNG] });
+    await h.service.run('item-1');
+    expect(h.pdf.render).toHaveBeenCalled();
+    expect(h.documents.setPages).toHaveBeenCalledWith('doc-1', 1, expect.any(Array));
+  });
+
+  it('fails an octet-stream file that is not a PDF as unsupported', async () => {
+    const h = renderHarness({
+      document: document({
+        mimeType: 'application/octet-stream',
+        originUrl: 'https://example.test/download?id=7',
+      }),
+    });
+    h.stored.set('documents/x/2026/12/abc.pdf', Buffer.from('MZ binary'));
+    await h.service.run('item-1');
+    expect(h.pdf.render).not.toHaveBeenCalled();
+    expect(h.intakeRepo.update).toHaveBeenCalledWith(
+      'item-1',
+      expect.objectContaining({ status: 'failed' }),
+    );
+  });
+
+  it('renders an HTML page again when its stored text is empty', async () => {
+    const h = renderHarness({
+      document: document({ mimeType: 'text/html', pageImageKeys: ['pages/doc-1/001.png'] }),
+      item: item({ rawText: '' }),
+    });
+    h.stored.set('pages/doc-1/001.png', PNG);
+    h.html.render.mockResolvedValue({ screenshot: PNG, text: 'निविदा' });
+    await h.service.run('item-1');
+    expect(h.html.render).toHaveBeenCalled();
   });
 
   it('keeps the page count of a long PDF and renders only the configured pages', async () => {
