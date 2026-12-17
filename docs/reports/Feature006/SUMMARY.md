@@ -4,7 +4,7 @@ Spec: [../../features/Feature006.md](../../features/Feature006.md). Slices: 1. G
 
 | Ticket | Title | PR | Status | Date |
 |---|---|---|---|---|
-| [GSX-34](GSX-34.md) | Component library and the jaankar theme (cards, badges, source box, evidence viewer, states) | #27 | in-review | 2026-12-17 |
+| [GSX-34](GSX-34.md) | Component library and the jaankar theme (cards, badges, source box, evidence viewer, states) | #28 | in-review | 2026-12-17 |
 
 ## Follow-ups
 
