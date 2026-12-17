@@ -3,16 +3,33 @@ import { Reflector } from '@nestjs/core';
 import type { AuthUser } from '../../../core/auth/auth-user';
 import { CITY_SCOPE, CityScopeGuard } from '../../../core/auth/city-scope';
 import type { AppException } from '../../../core/exceptions/app.exception';
+import { UserRepository } from '../repositories/user.repository';
 import { UserCityRoleRepository } from '../repositories/user-city-role.repository';
 import { CityAccessService } from '../services/city-access.service';
 import { CITY_IDS, FakeUserCityRoleRepository } from './fakes';
 
-const user = (role: AuthUser['role'], id = 'u1'): AuthUser => ({ id, role, sessionId: 's1' });
+const tokenRoles = new Map<string, AuthUser['role']>();
+const user = (role: AuthUser['role'], id = 'u1'): AuthUser => {
+  tokenRoles.set(id, role);
+  return { id, role, sessionId: 's1' };
+};
 
 describe('CityAccessService', () => {
   const roles = new FakeUserCityRoleRepository();
-  const access = new CityAccessService(roles as unknown as UserCityRoleRepository);
+  // The account's role now. A user not listed here is an active user whose role is the one in the token.
+  const accounts = new Map<string, { role: string; isActive: boolean }>();
+  const users = {
+    findById: async (id: string) => {
+      const row = accounts.get(id);
+      return row ? { id, ...row } : { id, role: tokenRoles.get(id) ?? 'editor', isActive: true };
+    },
+  };
+  const access = new CityAccessService(
+    roles as unknown as UserCityRoleRepository,
+    users as unknown as UserRepository,
+  );
   beforeEach(() => {
+    accounts.clear();
     roles.assigned.clear();
     roles.assigned.set('u1', [CITY_IDS.kanpur]);
   });
@@ -47,6 +64,21 @@ describe('CityAccessService', () => {
   it('refuses an editor with no assignment at all', async () => {
     const error = await failure(access.assertAllowed(user('editor', 'nobody'), CITY_IDS.kanpur));
     expect(error?.code).toBe('CITY_FORBIDDEN');
+  });
+
+  it('uses the role now, so a demoted admin loses every city at once', async () => {
+    accounts.set('a1', { role: 'viewer', isActive: true });
+    roles.assigned.clear();
+    const error = await failure(access.assertAllowed(user('admin', 'a1'), CITY_IDS.lucknow));
+    expect(error?.code).toBe('CITY_FORBIDDEN');
+    expect(await access.visibleCityIds(user('admin', 'a1'))).toEqual([]);
+  });
+
+  it('refuses a deactivated user whatever the token says', async () => {
+    accounts.set('a1', { role: 'admin', isActive: false });
+    const error = await failure(access.assertAllowed(user('admin', 'a1'), CITY_IDS.kanpur));
+    expect(error?.code).toBe('CITY_FORBIDDEN');
+    expect(await access.visibleCityIds(user('admin', 'a1'))).toEqual([]);
   });
 
   it('limits a list to the assigned cities, and not at all for an admin', async () => {
@@ -92,6 +124,34 @@ describe('CityScopeGuard', () => {
     await expect(
       new CityScopeGuard(reflector, access).canActivate(contextFor(request)),
     ).rejects.toThrow('CITY_FORBIDDEN');
+  });
+
+  it('in required mode refuses a request naming no city, except for an admin', async () => {
+    scope({ source: 'query', key: 'cityId', required: true });
+    await expect(
+      new CityScopeGuard(reflector, access).canActivate(
+        contextFor({ user: user('editor'), query: {} }),
+      ),
+    ).rejects.toMatchObject({ code: 'CITY_REQUIRED', status: 400 });
+    await expect(
+      new CityScopeGuard(reflector, access).canActivate(
+        contextFor({ user: user('viewer'), query: { cityId: '' } }),
+      ),
+    ).rejects.toMatchObject({ code: 'CITY_REQUIRED' });
+    await expect(
+      new CityScopeGuard(reflector, access).canActivate(
+        contextFor({ user: user('admin'), query: {} }),
+      ),
+    ).resolves.toBe(true);
+  });
+
+  it('without required mode a request naming no city still passes', async () => {
+    scope({ source: 'query', key: 'cityId' });
+    await expect(
+      new CityScopeGuard(reflector, access).canActivate(
+        contextFor({ user: user('editor'), query: {} }),
+      ),
+    ).resolves.toBe(true);
   });
 
   it('refuses a scoped route that has no signed-in user', async () => {

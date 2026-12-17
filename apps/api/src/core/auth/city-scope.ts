@@ -30,15 +30,27 @@ export type CityScopeSource = 'params' | 'query' | 'body';
 interface CityScopeTarget {
   source: CityScopeSource;
   key: string;
+  required?: boolean;
+}
+
+export interface CityScopeOptions {
+  /**
+   * Fail closed: a request that names no city is refused with 400 `CITY_REQUIRED` unless the caller is
+   * an admin (who is not limited to cities). Use it on routes that act on one city's data.
+   */
+  required?: boolean;
 }
 
 /**
  * Checks the city id found in `params`, `query` or `body` under `key` before the handler runs.
- * A request that names no city passes: it is then the service's job to limit what it returns
- * with `CityAccess.visibleCityIds`.
+ * By default a request that names no city passes: it is then the service's job to limit what it returns
+ * with `CityAccess.visibleCityIds`. With `{ required: true }` it fails closed for non-admins instead.
  */
-export const CityScoped = (source: CityScopeSource, key: string) =>
-  applyDecorators(SetMetadata(CITY_SCOPE, { source, key }), UseGuards(CityScopeGuard));
+export const CityScoped = (source: CityScopeSource, key: string, options: CityScopeOptions = {}) =>
+  applyDecorators(
+    SetMetadata(CITY_SCOPE, { source, key, required: options.required === true }),
+    UseGuards(CityScopeGuard),
+  );
 
 @Injectable()
 export class CityScopeGuard implements CanActivate {
@@ -61,7 +73,12 @@ export class CityScopeGuard implements CanActivate {
 
     const source = request[target.source] as Record<string, unknown> | undefined;
     const value = source?.[target.key];
-    if (value === undefined || value === null || value === '') return true;
+    if (value === undefined || value === null || value === '') {
+      if (target.required && user.role !== 'admin') {
+        throw new AppException('CITY_REQUIRED', `${target.key} is required`, 400);
+      }
+      return true;
+    }
     if (typeof value !== 'string') {
       throw new AppException('VALIDATION_FAILED', 'Validation failed', 400, {
         errors: [`${target.key} must be a string`],

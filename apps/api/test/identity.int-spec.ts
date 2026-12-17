@@ -25,6 +25,29 @@ const { hash } = require('@node-rs/argon2');
 })().catch((error) => { console.error(error.name); process.exit(1); });
 `;
 
+/** replaceForUser against the real database: a failure part-way must leave the old assignments untouched. */
+const ROLLBACK = `
+const { randomUUID } = require('node:crypto');
+const { PrismaPg } = require('@prisma/adapter-pg');
+const { PrismaClient } = require('./dist/core/database/generated/client');
+const { UserCityRoleRepository } = require('./dist/modules/identity/repositories/user-city-role.repository');
+(async () => {
+  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
+  const repo = new UserCityRoleRepository(prisma, { get: () => null });
+  const user = await prisma.user.findFirst({ where: { email: process.env.SEED_EMAIL } });
+  const city = await prisma.city.findFirst({ where: { deletedAt: null } });
+  await prisma.userCityRole.deleteMany({ where: { userId: user.id } });
+  await repo.replaceForUser(user.id, [city.id]);
+  let failed = false;
+  try { await repo.replaceForUser(user.id, [randomUUID()]); } catch { failed = true; }
+  const after = await repo.activeCityIds(user.id);
+  const previous = await repo.replaceForUser(user.id, []);
+  await prisma.userCityRole.deleteMany({ where: { userId: user.id } });
+  console.log(JSON.stringify({ failed, kept: after.length === 1 && after[0] === city.id, previous: previous.length }));
+  await prisma.$disconnect();
+})().catch((error) => { console.error(error.name); process.exit(1); });
+`;
+
 let api: ChildProcess;
 
 async function call(path: string, init: { body?: object; token?: string; cookie?: string } = {}) {
@@ -103,5 +126,18 @@ describe('identity against the test database', () => {
     const locked = await call('auth/login', { body: { email: EMAIL, password: PASSWORD } });
     expect(locked.status).toBe(423);
     expect(locked.body.error.code).toBe('AUTH_LOCKED');
+  });
+
+  it('replaceForUser rolls back when a later write fails, and reports the previous cities', () => {
+    const out = execFileSync(process.execPath, ['-e', ROLLBACK], {
+      cwd: apiDir,
+      env: { ...testEnv(), SEED_EMAIL: EMAIL },
+      encoding: 'utf8',
+    });
+    expect(JSON.parse(out.trim().split('\n').pop() as string)).toEqual({
+      failed: true,
+      kept: true,
+      previous: 1,
+    });
   });
 });

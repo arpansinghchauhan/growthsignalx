@@ -64,6 +64,8 @@ class AdminProbeController {
   }
 }
 
+const sessions = new FakeSessionRepository();
+
 describe('audit log and city-scoped access', () => {
   let app: INestApplication;
   let users: FakeUserRepository;
@@ -89,7 +91,7 @@ describe('audit log and city-scoped access', () => {
       .overrideProvider(UserRepository)
       .useValue(users)
       .overrideProvider(SessionRepository)
-      .useValue(new FakeSessionRepository())
+      .useValue(sessions)
       .overrideProvider(UserCityRoleRepository)
       .useValue(cityRoles)
       .overrideProvider(AuditLogRepository)
@@ -180,6 +182,20 @@ describe('audit log and city-scoped access', () => {
         before: { role: 'viewer', name: 'viewer' },
         after: { role: 'editor', name: 'Renamed' },
       });
+    });
+
+    it('revokes the sessions of a user whose role changes', async () => {
+      const auth = await tokenFor('admin');
+      const session = await sessions.create({
+        userId: ids.viewer,
+        refreshTokenHash: 'h',
+        expiresAt: new Date(Date.now() + 60_000),
+      } as never);
+      await api('patch', `admin/users/${ids.viewer}`)
+        .set('Authorization', auth)
+        .send({ role: 'editor' })
+        .expect(200);
+      expect((await sessions.findById(session.id))?.revokedAt).toBeInstanceOf(Date);
     });
 
     it('records a delete with the user as it was and no after', async () => {

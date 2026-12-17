@@ -77,6 +77,8 @@ export class UsersService {
   async update(id: string, dto: UpdateUserDto): Promise<UserDto> {
     const user = await this.users.findByIdOrThrow(id);
     const before = toUserDto(user); // taken now: the row may be updated in place
+    const previousRole = user.role;
+    const wasActive = user.isActive;
     const demotes = dto.role !== undefined && dto.role !== 'admin';
     const deactivates = dto.isActive === false;
     if (user.role === 'admin' && user.isActive && (demotes || deactivates)) {
@@ -87,13 +89,16 @@ export class UsersService {
       role: dto.role,
       isActive: dto.isActive,
     });
-    if (dto.role !== undefined && dto.role !== user.role) {
+    if (dto.role !== undefined && dto.role !== previousRole) {
       this.events.emit(
         'identity.user.roleChanged',
-        new UserRoleChangedEvent(id, user.role, dto.role),
+        new UserRoleChangedEvent(id, previousRole, dto.role),
       );
+      // A demoted (or promoted) user must sign in again: refresh tokens issued under the old role die now.
+      // City rights are read from the current role on every call (CityAccessService), so they end at once.
+      await this.sessions.revokeAllForUser(id, new Date());
     }
-    if (deactivates && user.isActive) {
+    if (deactivates && wasActive) {
       await this.sessions.revokeAllForUser(id, new Date());
       this.events.emit('identity.user.deactivated', new UserDeactivatedEvent(id));
     }
@@ -130,11 +135,19 @@ export class UsersService {
     if (unknown.length) {
       throw new AppException('NOT_FOUND', 'City not found', 404, { citySlugs: unknown });
     }
-    const before = await this.currentSlugs(id);
-    await this.cityRoles.replaceForUser(
-      id,
-      slugs.map((slug) => ids.get(slug) as string),
-    );
+    const cityIds = slugs.map((slug) => ids.get(slug) as string);
+    // The previous slugs are read inside the same transaction as the replacement, so two concurrent
+    // calls cannot record a wrong "before". A city removed in between becomes 404, not 500.
+    let previous: string[];
+    try {
+      previous = await this.cityRoles.replaceForUser(id, cityIds);
+    } catch (error) {
+      if ((error as { code?: string } | null)?.code === 'P2003') {
+        throw new AppException('NOT_FOUND', 'City not found', 404, { citySlugs: slugs });
+      }
+      throw error;
+    }
+    const before = [...(await this.cities.slugsByIds(previous)).values()].sort();
     this.audit.capture({
       entityType: 'User',
       entityId: id,
@@ -142,12 +155,6 @@ export class UsersService {
       after: { citySlugs: slugs },
     });
     return { userId: id, citySlugs: slugs };
-  }
-
-  private async currentSlugs(userId: string): Promise<string[]> {
-    const cityIds = await this.cityRoles.activeCityIds(userId);
-    const slugs = await this.cities.slugsByIds(cityIds);
-    return [...slugs.values()].sort();
   }
 
   /** The user being changed is an active admin, so at least one other must remain. */
