@@ -112,8 +112,7 @@ export class SourcesAdminService {
   private async visible(user: AuthUser, key: string): Promise<Source> {
     const source = await this.sources.findByKey(key);
     if (!source) throw notFound(key);
-    // A source of a city the caller may not see is reported as unknown only for state/national checks;
-    // CityAccess answers 403 CITY_FORBIDDEN, the same as every other city-scoped route.
+    // A source of a city the caller may not work on answers 403 CITY_FORBIDDEN, like every other city-scoped route.
     await this.access.assertAllowed(user, source.cityId);
     return source;
   }

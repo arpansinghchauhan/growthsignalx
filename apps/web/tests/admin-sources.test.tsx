@@ -194,3 +194,13 @@ describe('/admin/sources', () => {
     await waitFor(() => expect(calls.at(-1)!.path).toContain('page=2'));
   });
 });
+
+describe('/admin/sources unavailable source', () => {
+  it('offers Resume, not Pause, for an unavailable source', async () => {
+    items = [source('kda_home', { status: 'unavailable' })];
+    await mount('admin');
+    const row = within(rowOf('kda_home'));
+    expect(row.getByRole('button', { name: t.resume })).toBeTruthy();
+    expect(row.queryByRole('button', { name: t.pause })).toBeNull();
+  });
+});

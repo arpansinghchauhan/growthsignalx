@@ -167,10 +167,10 @@ export function SourcesTable() {
                           className={buttonClass}
                           disabled={busy !== null}
                           onClick={() =>
-                            void act(source, source.status === 'paused' ? 'resume' : 'pause')
+                            void act(source, source.status !== 'active' ? 'resume' : 'pause')
                           }
                         >
-                          {source.status === 'paused' ? t.resume : t.pause}
+                          {source.status !== 'active' ? t.resume : t.pause}
                         </button>
                       )}
                     </div>
