@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  dayUsage,
   initialUsage,
   reportedCost,
   reserveUsage,
@@ -44,4 +45,26 @@ test('run reservation survives interruption and settlement must match exact gran
   ])
     assert.throws(() => verifyUsage(damaged, auth));
   assert.throws(() => verifyUsage(done, { ...auth, limits: { maxBudgetUsd: 100 } }));
+});
+
+test('daily buckets renew by themselves while lifetime totals are preserved', () => {
+  const a = auth;
+  let st = initialUsage(a);
+  const day1 = new Date('2026-12-17T10:00:00Z');
+  const day2 = new Date('2026-12-18T00:00:01Z');
+  const raw = JSON.stringify({ type: 'result', total_cost_usd: 2 });
+  st = reserveUsage(st, a, 'r1');
+  st = settleUsage(st, a, 'r1', 10, raw, day1);
+  assert.deepEqual(dayUsage(st, day1), {
+    minutes: 10,
+    usd: 2,
+    nextResetAt: '2026-12-18T00:00:00.000Z',
+  });
+  assert.equal(dayUsage(st, day2).usd, 0);
+  st = reserveUsage(st, a, 'r2');
+  st = settleUsage(st, a, 'r2', 5, raw, day2);
+  assert.equal(st.usd, 4);
+  assert.equal(st.minutes, 15);
+  assert.equal(dayUsage(st, day2).usd, 2);
+  assert.throws(() => verifyUsage({ ...st, days: { x: { minutes: -1, usd: 0 } } }, a));
 });

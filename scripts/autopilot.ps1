@@ -2,7 +2,8 @@
   Runs Claude Code unattended, one Jira ticket per fresh session, following docs/AUTOPILOT.md.
   Works in Windows PowerShell 5.1. Needs node (the repo already requires it).
 
-  Usage (repo root):  .\scripts\autopilot.ps1 -MaxTickets 3
+  Usage (repo root):  .\scripts\autopilot.ps1            (standing grant: runs until revoked or STOP)
+                      .\scripts\autopilot.ps1 -MaxTickets 1   (supervised first run: stop after one ticket; also bounds a legacy grant)
   Stop gracefully:    create  %USERPROFILE%\.gsx-autopilot\STOP   (checked before every run and during every wait)
   A STOP file left from an earlier stop is NOT cleared silently: pass -ClearStop to start anyway.
 
@@ -16,7 +17,9 @@ param(
   [int]$MaxResumes = 2,             # resume the same session after a usage limit this many times, then start fresh
   [int]$LimitWaitMinutes = 30,      # wait when a limit message gives no reset time
   [int]$MaxLimitWaits = 12,         # give up after this many limit waits in a row
-  [int]$MaxRetries = 6,             # RETRY outcomes in a row (15 minutes apart)
+  [int]$MaxRetries = 6,             # RETRY outcomes in a row (15 minutes apart); standing grants back off for an hour instead of stopping
+  [int]$IdleCheckMinutes = 30,      # standing grant: how often to look for new work when none is eligible (no model run is spent)
+  [int]$MaxIdleChecks = 0,          # tests only: stop after this many idle checks in a row (0 = never)
   [int]$MaxCrashes = 3,             # runs in a row with no result line
   [string]$Model,                   # e.g. sonnet; overrides config
   [string]$Effort,                  # low|medium|high|xhigh|max; overrides config
@@ -128,7 +131,7 @@ if (Test-Path $lockFile) {
 try { $lock = [IO.File]::Open($lockFile, 'CreateNew', 'Write', 'Read') } catch { Write-Host 'Could not take the LOCK (another instance started at the same moment). Exiting.'; exit 4 }
 $bytes = $utf8.GetBytes((@{ pid = $PID; started = (Get-Date).ToString('s') } | ConvertTo-Json)); $lock.Write($bytes, 0, $bytes.Length); $lock.Flush()
 
-$terminal = 'unknown'; $done = 0
+$terminal = 'unknown'; $done = 0; $standing = $false; $idleChecks = 0
 try {
   # ---- Settings: config file, then parameters ---------------------------------------------------
   if (-not $ConfigPath) { $ConfigPath = Join-Path $PSScriptRoot 'autopilot.config.json' }
@@ -143,6 +146,13 @@ try {
   if (-not $auth -or -not $auth.ok) {
     $terminal = 'not-authorized'; $MaxTickets = 0
     Write-Host ("No valid, live authorization in {0}: {1}. See docs/AUTOPILOT.md section 0a." -f (Join-Path $StateDir 'AUTHORIZATION.json'), $(if ($auth) { $auth.reason } else { 'unreadable' }))
+  } elseif ($auth.scope -eq 'standing') {
+    # Standing grant: no ticket or lifetime ceiling and no expiry; every run and every UTC day is capped instead.
+    $standing = $true
+    # An explicit -MaxTickets is a runner-level bound for a supervised first run; by default there is none.
+    if (-not $PSBoundParameters.ContainsKey('MaxTickets')) { $MaxTickets = [int]::MaxValue }
+    $maxRunMin = [double]$auth.limits.maxRunMinutes; $maxRunUsd = [double]$auth.limits.maxRunUsd
+    $maxDayMin = [double]$auth.limits.maxDailyMinutes; $maxDayUsd = [double]$auth.limits.maxDailyUsd
   } else {
     if ($auth.maxTickets -lt $MaxTickets) { $MaxTickets = [int]$auth.maxTickets }
     # The grant's ceilings are enforced, never merely printed; runtime and cost carry across restarts (usage.json).
@@ -180,6 +190,8 @@ try {
     }
   }
   $waits = 0; $retries = 0; $crashes = 0; $resumes = 0; $resumeId = $null
+  # Standing mode: look for work with a deterministic, model-free gate call before every fresh run.
+  function Test-WorkAvailable { try { $w = (& node $gate work-available --state-dir $StateDir) | ConvertFrom-Json; if ($LASTEXITCODE -ne 0 -or -not $w.ok) { return $null }; return $w } catch { return $null } }
 
   # ---- Persisted checkpoint: continue an interrupted batch after a runner restart ---------------
   if (Test-Path $stateFile) {
@@ -198,13 +210,49 @@ try {
     if (-not $g0.ok -or $g0.grantDigest -ne $auth.grantDigest) { $terminal = 'authority-lost'; Write-Host "Authority is no longer valid: $($g0.reason). Stopping; work stays on its branch."; break }
     $use = Usage-Command 'get'
     if (-not $use.ok) { $terminal = 'usage-unknown'; Write-Host "Usage evidence unavailable: $($use.reason). Stopping."; break }
-    if ([double]$use.minutes -ge $MaxRuntimeMinutes) { $terminal = 'runtime-limit'; Write-Host "Runtime limit of $MaxRuntimeMinutes minutes (cumulative across restarts) reached. Stopping."; break }
-    if ([double]$use.usd -ge $budgetCap) { $terminal = 'budget-limit'; Write-Host "Cost ceiling of USD $budgetCap reached. Stopping."; break }
+    if ($standing) {
+      # Daily caps renew at 00:00 UTC without owner action; reaching one waits, it never stops or loses state.
+      $dayMin = [double]$use.today.minutes; $dayUsd = [double]$use.today.usd
+      if ($dayMin -ge $maxDayMin -or $dayUsd -ge $maxDayUsd) {
+        $until = ([datetime]$use.today.nextResetAt).ToUniversalTime()
+        $secs = [Math]::Max(60, ($until - (Get-Date).ToUniversalTime()).TotalSeconds)
+        Write-Host ("Daily cap reached ({0:N1} min, USD {1:N2}). Waiting until {2:u}." -f $dayMin, $dayUsd, $until)
+        $idleChecks++
+        if ($MaxIdleChecks -gt 0 -and $idleChecks -ge $MaxIdleChecks) { $terminal = 'daily-cap'; break }
+        Write-State @{ authId = $authId; status = 'waiting-daily-cap'; resumeAt = $until.ToString('s'); sessionId = $resumeId; ticketsDone = $done }
+        if (-not (Wait-Interruptible $secs)) { $terminal = 'stopped'; break }
+        continue
+      }
+      if (-not $resumeId) {
+        $work = Test-WorkAvailable
+        if ($null -eq $work) {
+          $retries++
+          $naptime = if ($retries -gt $MaxRetries) { 3600 } else { 900 }
+          Write-Host "Could not read the backlog (Jira or GitHub unavailable). Trying again in $([int]($naptime / 60)) minutes."
+          Write-State @{ authId = $authId; status = 'waiting-retry'; retries = $retries; ticketsDone = $done }
+          if (-not (Wait-Interruptible $naptime)) { $terminal = 'stopped'; break }
+          continue
+        }
+        $retries = 0
+        if ([int]$work.count -eq 0) {
+          $idleChecks++
+          if ($MaxIdleChecks -gt 0 -and $idleChecks -ge $MaxIdleChecks) { $terminal = 'idle'; Write-Host 'No eligible work (idle check limit).'; break }
+          Write-Host "No eligible work. Checking the backlog again in $IdleCheckMinutes minutes."
+          Write-State @{ authId = $authId; status = 'idle-waiting'; lastCheck = (Get-Date).ToString('s'); nextCheck = (Get-Date).AddMinutes($IdleCheckMinutes).ToString('s'); ticketsDone = $done }
+          if (-not (Wait-Interruptible ($IdleCheckMinutes * 60))) { $terminal = 'stopped'; break }
+          continue
+        }
+        $idleChecks = 0
+      }
+    } else {
+      if ([double]$use.minutes -ge $MaxRuntimeMinutes) { $terminal = 'runtime-limit'; Write-Host "Runtime limit of $MaxRuntimeMinutes minutes (cumulative across restarts) reached. Stopping."; break }
+      if ([double]$use.usd -ge $budgetCap) { $terminal = 'budget-limit'; Write-Host "Cost ceiling of USD $budgetCap reached. Stopping."; break }
+    }
 
     $runId = 'run-{0}-{1}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), ([guid]::NewGuid().ToString('N'))
     $log = Join-Path $StateDir "$runId.json"
     $cliArgs = @() + $baseArgs
-    $remainingBudget = [Math]::Floor(($budgetCap - [double]$use.usd) * 10000) / 10000
+    $remainingBudget = if ($standing) { [Math]::Floor([Math]::Min($maxRunUsd, $maxDayUsd - $dayUsd) * 10000) / 10000 } else { [Math]::Floor(($budgetCap - [double]$use.usd) * 10000) / 10000 }
     if ($cfg.maxBudgetUsd -gt 0) { $remainingBudget = [Math]::Min($remainingBudget, [double]$cfg.maxBudgetUsd) }
     if ($remainingBudget -le 0) { $terminal = 'budget-limit'; break }
     $cliArgs += @('--max-budget-usd', $remainingBudget.ToString('0.0000', [Globalization.CultureInfo]::InvariantCulture))
@@ -215,7 +263,7 @@ try {
 
     $stashBefore = @(Get-StashSnapshot); $branchBefore = @(Get-BranchSnapshot)
     Save-Recovery $stashBefore $branchBefore 'in-run'   # persisted BEFORE the process starts
-    $capSec = ([double]$MaxRuntimeMinutes - [double]$use.minutes) * 60
+    $capSec = if ($standing) { [Math]::Min($maxRunMin, $maxDayMin - $dayMin) * 60 } else { ([double]$MaxRuntimeMinutes - [double]$use.minutes) * 60 }
     if ($MaxRunSeconds -gt 0) { $capSec = [Math]::Min($capSec, $MaxRunSeconds) }
     $reservation = Usage-Command 'reserve' @($runId)
     if (-not $reservation.ok) { $terminal = 'usage-unknown'; Write-Host 'Could not reserve run accounting. Stopping.'; break }
@@ -248,7 +296,7 @@ try {
     if (-not $rr.Failed) { Save-Recovery (Get-StashSnapshot) (Get-BranchSnapshot) 'checked' }
     if ($rr.Failed) { $terminal = 'recovery-failed'; Write-Host 'Stopping the batch: a run removed unfinished work and it could NOT be restored. The owner must look.'; break }
     if ($rr.Restored) { $terminal = 'recovery-restored'; Write-Host 'Stopping the batch: a run removed unfinished work. It was restored; the owner should look.'; break }
-    if ([double]$accounted.usd -gt $budgetCap) { $terminal = 'budget-limit'; break }
+    if (-not $standing -and [double]$accounted.usd -gt $budgetCap) { $terminal = 'budget-limit'; break }
     $resumeId = $null
 
     switch ($r.outcome) {
@@ -261,20 +309,30 @@ try {
         else { $terminal = 'unreconciled'; Write-Host ("Claim '{0} {1}' does not match reality: {2}. Stopping; see {3}" -f $r.ticket, $r.claim, ($(if (-not $rec.ok) { $rec.reasons } elseif ($g) { $g.reason } else { 'authority lost before completion' }) -join '; '), $log) }
       }
       { $_ -in 'CONFLICT', 'UNVERIFIED' } { $terminal = 'unreconciled'; Write-Host "Completion marker not trustworthy ($($r.outcome)): $($r.detail). Stopping; see $log" }
-      'IDLE'     { $terminal = 'idle'; Write-Host 'Nothing left that autopilot may do.' }
+      'IDLE'     {
+        if (-not $standing) { $terminal = 'idle'; Write-Host 'Nothing left that autopilot may do.' }
+        else {
+          # The backlog check said there was work but the run found none it may do (blocked, needs-owner): do not spin.
+          $idleChecks++
+          if ($MaxIdleChecks -gt 0 -and $idleChecks -ge $MaxIdleChecks) { $terminal = 'idle'; break }
+          Write-State @{ authId = $authId; status = 'idle-waiting'; lastRun = $runId; lastCheck = (Get-Date).ToString('s'); nextCheck = (Get-Date).AddMinutes($IdleCheckMinutes).ToString('s'); ticketsDone = $done }
+          if (-not (Wait-Interruptible ($IdleCheckMinutes * 60))) { $terminal = 'stopped'; break }
+        }
+      }
       'STOP'     { $terminal = 'stopped-by-autopilot'; Write-Host "Autopilot stopped itself: $($r.detail). See $log" }
       'RETRY'    {
         $retries++
-        if ($retries -gt $MaxRetries) { $terminal = 'retries-exhausted'; break }
-        Write-Host 'Temporary problem. Retrying in 15 minutes.'
+        if ($retries -gt $MaxRetries -and -not $standing) { $terminal = 'retries-exhausted'; break }
+        $naptime = if ($retries -gt $MaxRetries) { 3600 } else { 900 }
+        Write-Host "Temporary problem. Retrying in $([int]($naptime / 60)) minutes."
         Write-State @{ authId = $authId; status = 'waiting-retry'; runId = $runId; retries = $retries }
-        if (-not (Wait-Interruptible 900)) { $terminal = 'stopped'; break }
+        if (-not (Wait-Interruptible $naptime)) { $terminal = 'stopped'; break }
       }
       'LIMIT'    {
         $waits++
-        if ($waits -gt $MaxLimitWaits) { $terminal = 'limit-exhausted'; Write-Host 'Usage limit persists. Stopping; all work is preserved on its branch, stash or session.'; break }
+        if ($waits -gt $MaxLimitWaits -and -not $standing) { $terminal = 'limit-exhausted'; Write-Host 'Usage limit persists. Stopping; all work is preserved on its branch, stash or session.'; break }
         $resumable = ($resumes -lt $MaxResumes) -and $can['--resume'] -and $sessionId
-        Write-Host ("Usage limit. Waiting {0} min ({1}/{2}); next run will {3}." -f [int]($r.sleepSeconds / 60), $waits, $MaxLimitWaits, $(if ($resumable) { "resume session $sessionId" } else { 'start fresh' }))
+        Write-Host ("Usage limit. Waiting {0} min (wait {1}); next run will {2}." -f [int]($r.sleepSeconds / 60), $waits, $(if ($resumable) { "resume session $sessionId" } else { 'start fresh' }))
         Write-State @{ authId = $authId; status = 'waiting-limit'; runId = $runId; sessionId = $sessionId; resumeAt = (Get-Date).AddSeconds($r.sleepSeconds).ToString('s'); waits = $waits; resumes = $resumes }
         $crashes = 0
         if (-not (Wait-Interruptible $r.sleepSeconds)) { $terminal = 'stopped'; break }

@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { run } from '../review/gh.mjs';
+import { ticketInScope } from './gate.lib.mjs';
 import { grantDigest } from './jira.lib.mjs';
 import { fixturesEnabled, getIssue } from './jira.mjs';
 import { reconcile } from './reconcile.lib.mjs';
@@ -27,7 +28,7 @@ try {
   const ledger = read(path.join(dir, 'batch.json'));
   const auth = read(path.join(dir, 'AUTHORIZATION.json'));
   if (
-    !auth.tickets.includes(ticket) ||
+    !ticketInScope(auth, ticket) ||
     ledger.authId !== auth.id ||
     ledger.grantDigest !== grantDigest(auth) ||
     ledger.fixtureOnly !== Boolean(fixturesEnabled())

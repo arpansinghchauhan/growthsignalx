@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { validateAuthorization } from './gate.lib.mjs';
 import {
+  dayUsage,
   initialUsage,
   reserveUsage,
   settleUsage,
@@ -33,7 +34,7 @@ try {
       next = settleUsage(state, auth, runId, Number(minutes), fs.readFileSync(log, 'utf8'));
     else throw new Error('expected init|get|reserve|settle');
     if (cmd !== 'get') writeUsage(file, next);
-    console.log(JSON.stringify({ ok: true, ...next }));
+    console.log(JSON.stringify({ ok: true, ...next, today: dayUsage(next) }));
   }
 } catch (e) {
   console.log(JSON.stringify({ ok: false, reason: String(e.message).slice(0, 160) }));
