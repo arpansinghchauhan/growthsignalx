@@ -1,5 +1,9 @@
 import type { Source } from '../../../core/database/generated/client';
-import type { RunOutcome, SourceSyncPlan } from '../repositories/source.repository';
+import {
+  SOURCE_SYNC_ACTOR,
+  type RunOutcome,
+  type SourceSyncPlan,
+} from '../repositories/source.repository';
 
 /** The Source table in memory, with the behaviour of SourceRepository. */
 export class FakeSourceRepository {
@@ -23,8 +27,8 @@ export class FakeSourceRepository {
         lastNewItemAt: null,
         createdAt: now,
         updatedAt: now,
-        createdBy: null,
-        updatedBy: null,
+        createdBy: SOURCE_SYNC_ACTOR,
+        updatedBy: SOURCE_SYNC_ACTOR,
         deletedAt: null,
       });
     }
@@ -32,10 +36,16 @@ export class FakeSourceRepository {
       Object.assign(
         this.rows.find((row) => row.key === source.key)!,
         source,
+        {
+          updatedBy: SOURCE_SYNC_ACTOR,
+        },
       );
     }
     for (const row of this.rows) {
-      if (pause.includes(row.key) && row.status !== 'paused') row.status = 'paused';
+      if (pause.includes(row.key) && row.status !== 'paused') {
+        row.status = 'paused';
+        row.updatedBy = SOURCE_SYNC_ACTOR;
+      }
     }
   }
 
