@@ -37,3 +37,21 @@ Feature004 is built story by story. This file records what exists so far.
 | Lint / typecheck / format | Clean | |
 | Docs updated | Done | DATA_MODEL, API_SPEC (error codes), ARCHITECTURE, status, Feature004 criteria, `.env.example` |
 | Known gaps | | pii, dedupe, score, editionize, availability are later stories: a drafted record has `hasPersonalDataRisk = false` because nothing has checked it yet, so nothing may be published before GSX-25 and Feature005's gate. Areas, audiences and city links are only suggested names. The eval (`pnpm eval`) is GSX-28. No test runs the real Anthropic client |
+
+## GSX-26 — Dedupe, attention score, urgency lane, availability, city scope (2026-12-17)
+
+| Item | Status | Notes |
+|---|---|---|
+| Schema / migration | Not in this story | No migration: `RecordCity` (city links) needs a new table, and migrations are never autonomous; the owner must add it (see known gaps) |
+| DTOs | Not in this story | No endpoint |
+| Repositories | Done | `RecordPipelineRepository` (candidates, merge in one transaction, save score, dated ids) |
+| Services | Done | `DedupeService`, `ScoreService` (score, lane, availability, nightly `refreshAll`); pure rules in `dedupe/matching.ts`, `dedupe/scope.ts`, `scoring/score.ts`; config in `scoring/scoring-config.ts` |
+| Controllers / routes | Not in this story | |
+| Jobs / schedules | Partly | `processing.dedupe` (queued by `RecordDraftedListener`, then queues `processing.score`), `processing.score`, `records.availability` (consumed, one pass per IST day). Nothing enqueues the nightly pass yet: the scheduler process has no schedule facility |
+| Frontend | Backend-only. No frontend changes | |
+| Unit tests | 75 new | `scoring.spec.ts`, `dedupe-matching.spec.ts`, `dedupe-score.service.spec.ts` |
+| Integration tests | 0 | Jest cannot run Prisma; `mergeDuplicate` and the candidate query are not run against a database |
+| E2E tests | 0 | |
+| Lint / typecheck / format | Clean | |
+| Docs updated | Done | Feature004 criteria, ARCHITECTURE, status |
+| Known gaps | | (1) `RecordCity` rows: scope is set from the source (`resolveScope`), the city of a city record is still reachable only through its `RecordSource` → `Source.cityId`. (2) Nightly availability trigger. (3) Candidate lookup matches `officialLink` only when written identically in the database; the same-body path compares normalised links. (4) `pg_trgm` is not installed, so title similarity is computed in the worker over at most 300 candidates of the same body. (5) pii runs separately (GSX-25) and also starts from `processing.record.drafted`; the two do not yet wait for each other |

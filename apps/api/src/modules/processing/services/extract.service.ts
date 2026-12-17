@@ -12,6 +12,7 @@ import { AiCallService, AiOutputInvalidError } from '../ai/ai-call.service';
 import { PILLAR_BY_TYPE, isContentType } from '../ai/content-types';
 import { EXTRACT_PROMPT_VERSION, extractPrompt } from '../ai/prompt-loader';
 import { cleanFields, extractSchema } from '../ai/schemas';
+import { resolveScope } from '../dedupe/scope';
 import { IntakeItemFailedEvent, RecordDraftedEvent } from '../events/processing-events';
 import { IntakeItemRepository } from '../repositories/intake-item.repository';
 import { RecordRepository, type NewEvidence } from '../repositories/record.repository';
@@ -126,7 +127,7 @@ export class ExtractService {
         slug: `${slugify(data.titleHi, 70) || 'record'}-${recordId.slice(0, 8)}`,
         contentType: label,
         pillar: PILLAR_BY_TYPE[label],
-        scope: scopeOf(item),
+        scope: resolveScope(source?.cityId, item.localRelevance),
         issuingBody: data.issuingBody,
         tags: data.tags,
         titleHi: data.titleHi,
@@ -159,9 +160,4 @@ export class ExtractService {
     const event = new IntakeItemFailedEvent(item.id, 'extract', reason);
     this.events.emit(event.name, event);
   }
-}
-
-function scopeOf(item: IntakeItem): 'city' | 'city_area' | 'up_state' | 'national' {
-  const relevance = item.localRelevance;
-  return relevance && relevance !== 'none' ? relevance : 'city';
 }

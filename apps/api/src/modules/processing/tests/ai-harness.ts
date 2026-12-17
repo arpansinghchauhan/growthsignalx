@@ -44,7 +44,12 @@ export function aiHarness(options: AiHarnessOptions) {
   };
   const documents = { findById: jest.fn(async () => doc) };
   const sources = {
-    findById: jest.fn(async () => ({ id: 'src-1', name: 'Kanpur DM', tier: 'A' })),
+    findById: jest.fn(async () => ({
+      id: 'src-1',
+      name: 'Kanpur DM',
+      tier: 'A',
+      cityId: 'city-kanpur',
+    })),
   };
   const records = { createDraft: jest.fn(async () => undefined) };
   const storage = { get: jest.fn(async () => Buffer.from('png')) };
