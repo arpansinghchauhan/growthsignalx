@@ -12,7 +12,7 @@ export const SPELLINGS: Record<string, string> = {
   आंबेडकर: 'ambedkar',
   सिंह: 'singh',
   सिंहपुर: 'singhpur',
-  फूलबाग: 'phoolbagh',
+  फूलबाग: 'phool-bagh',
 
   // Hindi words.
   योजना: 'yojana',

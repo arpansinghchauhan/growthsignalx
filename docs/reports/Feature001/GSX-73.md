@@ -8,7 +8,7 @@
 
 ## Implementation summary
 
-- `spellings.ts`: added the loanwords from the GSX-12 review (home-guard, admit, result, free, machine, interview, apprentice, counselling, registry, subsidy, phone, smartphone, file, fund, toolkit, pump, drone, circle, rate, record, award, warden), the spelling `phoolbagh`, and the plural variants of योजना (योजनायें, योजनाये, योजनाए, योजनाएं all give `yojanayen`).
+- `spellings.ts`: added the loanwords from the GSX-12 review (home-guard, admit, result, free, machine, interview, apprentice, counselling, registry, subsidy, phone, smartphone, file, fund, toolkit, pump, drone, circle, rate, record, award, warden), the spelling `phool-bagh`, and the plural variants of योजना (योजनायें, योजनाये, योजनाए, योजनाएं all give `yojanayen`).
 - `COMPOUND_ENDINGS` now includes नगर, so श्यामनगर gives `shyamnagar`, गोविंदनगर `govindnagar`; महानगर still gives `mahanagar`.
 - `slugify` throws `RangeError` for a non-positive or non-integer `maxLength` instead of returning a cut slug.
 
@@ -24,7 +24,7 @@ See the PR review record.
 
 ## Decisions and deviations
 
-Decisions: compound words stay joined without a hyphen (the existing rule for लोकसभा), so the nagar localities are `shyamnagar`, not `shyam-nagar`. `सर्किल रेट` is two words, so each word has its own entry. The ticket did not give a spelling for फूलबाग; `phoolbagh` follows the common local spelling.
+Decisions: compound words stay joined without a hyphen (the existing rule for लोकसभा), so the nagar localities are `shyamnagar`, not `shyam-nagar`. `सर्किल रेट` is two words, so each word has its own entry. फूलबाग is `phool-bagh` as required by the ticket's pilot acceptance. Shyam Nagar and Govind Nagar are joined (`shyamnagar`, `govindnagar`), matching the existing compound rule; the owner should confirm this canonical choice. The areas seed is empty, so localities are unchecked against it. No stored slugs are rewritten.
 
 Deviations: none.
 
