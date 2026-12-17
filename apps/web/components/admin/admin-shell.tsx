@@ -15,9 +15,24 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const allowed = status === 'signedIn' && user !== null && !user.mustChangePassword;
 
   useEffect(() => {
-    if (status !== 'loading' && !allowed) router.replace('/admin/login');
+    if (status !== 'loading' && status !== 'unavailable' && !allowed)
+      router.replace('/admin/login');
   }, [status, allowed, router]);
 
+  if (status === 'unavailable') {
+    return (
+      <div role="alert" className="p-6 text-ink-2">
+        <p>{t.shell.unreachable}</p>
+        <button
+          type="button"
+          className="mt-3 rounded-ctl border border-line px-3 py-1 text-ink"
+          onClick={() => window.location.reload()}
+        >
+          {t.shell.retry}
+        </button>
+      </div>
+    );
+  }
   if (!allowed) return <p className="p-6 text-ink-2">{t.loading}</p>;
 
   return (

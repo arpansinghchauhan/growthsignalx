@@ -91,13 +91,16 @@ describe('identity HTTP API', () => {
   afterEach(() => jest.useRealTimers());
 
   async function seed(email: string, role: 'admin' | 'editor' | 'viewer') {
-    return users.create({
+    const user = await users.create({
       email,
       name: email.split('@')[0],
       role,
       passwordHash: await passwords.hash(PASSWORD),
       createdBy: null,
     });
+    // A seeded account is past its first login, as the fake repository defaults to a new account.
+    user.mustChangePassword = false;
+    return user;
   }
 
   const post = (path: string) => request(app.getHttpServer()).post(`/api/v1/${path}`);
@@ -435,6 +438,47 @@ describe('identity HTTP API', () => {
       await login('editor@example.org', {}, 'a brand new passphrase').expect(200);
       const me = await get('auth/me').set(auth).expect(200);
       expect(me.body.data.mustChangePassword).toBe(false);
+    });
+  });
+
+  describe('mustChangePassword enforcement', () => {
+    it('lets a flagged token reach only /auth/me, /auth/password and /auth/logout', async () => {
+      users.rows.find((u) => u.email === 'editor@example.org')!.mustChangePassword = true;
+      const flagged = await signIn('editor@example.org');
+      const auth = { Authorization: `Bearer ${flagged.token}` };
+
+      const blocked = await get('admin/users').set(auth).expect(403);
+      expect(blocked.body.error.code).toBe('PASSWORD_CHANGE_REQUIRED');
+      const blockedTotp = await post('auth/totp/setup').set(auth).send({ password: PASSWORD });
+      expect(blockedTotp.status).toBe(403);
+      expect(blockedTotp.body.error.code).toBe('PASSWORD_CHANGE_REQUIRED');
+      const me = await get('auth/me').set(auth).expect(200);
+      expect(me.body.data.mustChangePassword).toBe(true);
+
+      await post('auth/password')
+        .set(auth)
+        .send({ currentPassword: PASSWORD, newPassword: 'a brand new passphrase' })
+        .expect(200);
+      // The old token still says "must change" until it is renewed; the refreshed one is free.
+      await get('admin/users').set(auth).expect(403);
+      const renewed = await post('auth/refresh').set('Cookie', flagged.cookie).expect(200);
+      const fresh = { Authorization: `Bearer ${renewed.body.data.accessToken}` };
+      await get('auth/me').set(fresh).expect(200);
+    });
+
+    it('lets a flagged token log out', async () => {
+      users.rows.find((u) => u.email === 'editor@example.org')!.mustChangePassword = true;
+      const flagged = await signIn('editor@example.org');
+      await post('auth/logout')
+        .set({ Authorization: `Bearer ${flagged.token}` })
+        .expect(200);
+    });
+
+    it('does not restrict a user who has no flag', async () => {
+      const ok = await signIn('admin@example.org');
+      await get('admin/users')
+        .set({ Authorization: `Bearer ${ok.token}` })
+        .expect(200);
     });
   });
 

@@ -223,7 +223,12 @@ export class AuthService {
   }
 
   private issue(user: User, sessionId: string, secret: string, expiresAt: Date, now: Date): Tokens {
-    const caller: AuthUser = { id: user.id, role: user.role, sessionId };
+    const caller: AuthUser = {
+      id: user.id,
+      role: user.role,
+      sessionId,
+      mustChangePassword: user.mustChangePassword,
+    };
     return {
       accessToken: this.tokens.signAccess(caller, now),
       expiresIn: ACCESS_TTL_SECONDS,

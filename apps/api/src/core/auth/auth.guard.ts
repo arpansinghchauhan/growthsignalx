@@ -4,7 +4,7 @@ import { RequestContextService } from '../context/request-context.service';
 import { AppException } from '../exceptions/app.exception';
 import { AuthUser, Role, roleAtLeast, TOKEN_VERIFIER, TokenVerifier } from './auth-user';
 import type { AuthedRequest } from './current-user.decorator';
-import { IS_PUBLIC } from './public.decorator';
+import { ALLOW_PASSWORD_CHANGE, IS_PUBLIC } from './public.decorator';
 import { MIN_ROLE } from './roles.decorator';
 
 const BEARER = /^Bearer ([A-Za-z0-9._-]+)$/;
@@ -30,6 +30,13 @@ export class AuthGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<AuthedRequest>();
     const user = this.authenticate(request.headers.authorization);
     if (!user) throw new AppException('UNAUTHENTICATED', 'Authentication required', 401);
+
+    if (
+      user.mustChangePassword &&
+      !this.reflector.getAllAndOverride<boolean>(ALLOW_PASSWORD_CHANGE, targets)
+    ) {
+      throw new AppException('PASSWORD_CHANGE_REQUIRED', 'Change your password first', 403);
+    }
 
     const minimum = this.reflector.getAllAndOverride<Role>(MIN_ROLE, targets) ?? 'viewer';
     if (!roleAtLeast(user.role, minimum)) {

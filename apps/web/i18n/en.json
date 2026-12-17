@@ -37,6 +37,8 @@
     "shell": {
       "nav": "Main menu",
       "signOut": "Sign out",
+      "unreachable": "Could not reach the server. Check your connection and try again.",
+      "retry": "Try again",
       "welcome": "Welcome",
       "soon": "This part is coming soon."
     },
