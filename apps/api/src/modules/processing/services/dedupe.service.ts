@@ -23,6 +23,14 @@ export function factsOf(record: PipelineRecord): DedupeFacts {
   };
 }
 
+/** Two records of one body are the same notice only within one scope and, for city scopes, one city. */
+export function sameScope(a: PipelineRecord, b: PipelineRecord): boolean {
+  if (a.scope !== b.scope) return false;
+  if (a.scope !== 'city' && a.scope !== 'city_area') return true;
+  const cities = new Set(a.sources.map((row) => row.source.cityId).filter(Boolean));
+  return b.sources.some((row) => row.source.cityId && cities.has(row.source.cityId));
+}
+
 /**
  * `processing.dedupe` (Feature004 §4 step 5). A new draft that matches an older record is folded
  * into it as a supporting source and does not become a second record. Returns the id of the record
@@ -53,6 +61,8 @@ export class DedupeService {
     for (const candidate of candidates) {
       const reason = matchReason(factsOf(candidate), facts);
       if (!reason) continue;
+      // A shared body issues similar notices for several cities: only a link is city-proof.
+      if (reason === 'title_and_dates' && !sameScope(candidate, record)) continue;
       // Only a candidate of the same content type is the same notice.
       if (candidate.contentType !== record.contentType) continue;
       const correction = isCorrigendum(record.titleHi, record.summaryHi);

@@ -22,6 +22,7 @@ function record(overrides: Partial<PipelineRecord> = {}): PipelineRecord {
     lifecycle: 'draft',
     availability: 'unknown',
     evidence: [],
+    sources: [{ source: { cityId: 'kanpur' } }],
     ...overrides,
   };
 }
@@ -51,6 +52,28 @@ describe('DedupeService', () => {
         correction: false,
       }),
     );
+  });
+
+  it('does not fold a notice of another city or scope on the title path', async () => {
+    const lucknow = record({ id: 'rec-lko', sources: [{ source: { cityId: 'lucknow' } }] });
+    const state = record({ id: 'rec-up', scope: 'up_state', sources: [] });
+    const h = dedupeHarness(record(), [lucknow, state]);
+    expect(await h.service.run('rec-new')).toBe('rec-new');
+    expect(h.repo.mergeDuplicate).not.toHaveBeenCalled();
+  });
+
+  it('folds state-wide notices of one body without a city', async () => {
+    const a = record({ id: 'rec-a', scope: 'up_state', sources: [] });
+    const h = dedupeHarness(record({ scope: 'up_state', sources: [] }), [a]);
+    expect(await h.service.run('rec-new')).toBe('rec-a');
+  });
+
+  it('asks for the newest candidates first', async () => {
+    const src = (await import('node:fs')).readFileSync(
+      join(__dirname, '../repositories/record-pipeline.repository.ts'),
+      'utf8',
+    );
+    expect(src).toContain("orderBy: { createdAt: 'desc' }");
   });
 
   it('updates the existing evidence for a corrigendum', async () => {

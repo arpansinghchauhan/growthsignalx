@@ -19,6 +19,7 @@ export interface PipelineRecord {
   lifecycle: string;
   availability: Availability;
   evidence: { fieldName: string; value: Prisma.JsonValue }[];
+  sources: { source: { cityId: string | null } }[];
 }
 
 const PIPELINE_SELECT = {
@@ -32,6 +33,7 @@ const PIPELINE_SELECT = {
   lifecycle: true,
   availability: true,
   evidence: { select: { fieldName: true, value: true } },
+  sources: { select: { source: { select: { cityId: true } } } },
 } satisfies Prisma.RecordSelect;
 
 /** Most candidates one dedupe check compares; a body rarely has more live notices than this. */
@@ -72,7 +74,9 @@ export class RecordPipelineRepository {
     return this.prisma.record.findMany({
       where: { id: { not: excludeId }, deletedAt: null, lifecycle: { not: 'rejected' }, OR: or },
       select: PIPELINE_SELECT,
-      orderBy: { createdAt: 'asc' },
+      // Newest first: when a body has more live records than the cap, the recent ones are the
+      // likeliest twins of a new notice.
+      orderBy: { createdAt: 'desc' },
       take: CANDIDATE_LIMIT,
     });
   }

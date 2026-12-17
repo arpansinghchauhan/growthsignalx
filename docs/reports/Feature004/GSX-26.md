@@ -21,7 +21,7 @@ Spec coverage: Feature004 §4 steps 5–7, §5. Criteria met: same scheme from t
 
 ## Independent review
 
-See the PR (REVIEW-RECORD comment).
+Round 1 BLOCK (candidate window kept the oldest 300; title path ignored city and scope): fixed by ordering newest first and requiring the same scope and city on the title path. See the PR (REVIEW-RECORD comment).
 
 ## Decisions and deviations
 
@@ -33,7 +33,8 @@ Deviations: no `RecordCity` rows and no nightly trigger (see unresolved findings
 
 1. `RecordCity` table and its rows need a migration (never autonomous): the owner must add it, then the extract step can write the links from `Source.cityId`.
 2. Nothing enqueues `records.availability` nightly: the scheduler has no schedule facility yet.
-3. pii (GSX-25) and dedupe both start from `processing.record.drafted` and do not wait for each other.
+3. Review notes left open: `isCorrigendum` is a substring match (a title like "Metro extension" could reset evidence of a matched record); an extension notice with only a new last date matches only through the official link; `mergeDuplicate` does not carry personal-data flags over, so GSX-25 must re-check the surviving record; `refreshAll` stops at the first failing record.
+4. pii (GSX-25) and dedupe both start from `processing.record.drafted` and do not wait for each other.
 
 ## Dependencies and follow-ups
 
