@@ -204,6 +204,9 @@ const DEVANAGARI_WORD = /^[ऀ-ॿ]/;
  * nothing to transliterate; the caller chooses the fallback and keeps slugs unique.
  */
 export function slugify(title: string, maxLength = 80): string {
+  if (!Number.isInteger(maxLength) || maxLength < 1) {
+    throw new RangeError('maxLength must be a positive integer');
+  }
   const text = toNfc(title)
     .replace(/[‌‍]/g, '')
     .replace(/[०-९]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))

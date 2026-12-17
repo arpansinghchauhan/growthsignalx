@@ -78,6 +78,31 @@ describe('slugify', () => {
     expect(slugify('abcdefghij', 4)).toBe('abcd');
   });
 
+  it.each([
+    ['होमगार्ड', 'home-guard'],
+    ['एडमिट कार्ड', 'admit-card'],
+    ['रिजल्ट', 'result'],
+    ['फ्री मशीन', 'free-machine'],
+    ['इंटरव्यू', 'interview'],
+    ['सर्किल रेट', 'circle-rate'],
+    ['स्मार्टफोन', 'smartphone'],
+    ['वार्डन', 'warden'],
+    ['सब्सिडी', 'subsidy'],
+    ['फूलबाग', 'phoolbagh'],
+    ['श्यामनगर', 'shyamnagar'],
+    ['गोविंदनगर', 'govindnagar'],
+    ['महानगर', 'mahanagar'],
+    ['योजनायें', 'yojanayen'],
+    ['योजनाये', 'yojanayen'],
+    ['योजनाएं', 'yojanayen'],
+  ])('spells %s as %s', (word, slug) => {
+    expect(slugify(word)).toBe(slug);
+  });
+
+  it.each([0, -1, 1.5, Number.NaN])('rejects maxLength %s', (maxLength) => {
+    expect(() => slugify('कानपुर', maxLength)).toThrow(RangeError);
+  });
+
   it('returns an empty string when nothing can be transliterated', () => {
     expect(slugify('— ₹ ।')).toBe('');
   });
