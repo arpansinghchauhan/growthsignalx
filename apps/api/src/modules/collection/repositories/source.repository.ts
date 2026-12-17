@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { RequestContextService } from '../../../core/context/request-context.service';
 import { BaseRepository, Page } from '../../../core/database/base.repository';
-import type { Source, SourceStatus } from '../../../core/database/generated/client';
+import type { FetchRun, Source, SourceStatus } from '../../../core/database/generated/client';
 import { PrismaService } from '../../../core/database/prisma.service';
 import type { SourceValues } from '../services/source-config';
+import type { NewFetchRun } from './fetch-run.repository';
 
 /** A source as it is stored: the config values with the city slug turned into an id. */
 export type SourceRowValues = Omit<SourceValues, 'citySlug'> & { cityId: string | null };
@@ -24,10 +25,16 @@ export interface RunOutcome {
   at: Date;
   succeeded: boolean;
   newItems: number;
-  /** Sets the status to `unavailable` (never over a manual pause). */
-  markUnavailable: boolean;
-  /** Sets the status back to `active` (never over a manual pause). */
-  reactivate: boolean;
+  /** The failure ends the run at once and marks the source unavailable (TLS, captcha, login). */
+  stopsRun: boolean;
+  /** Consecutive failed runs after which the source becomes `unavailable`. */
+  failureLimit: number;
+}
+
+export interface RecordedRun {
+  run: FetchRun;
+  /** True when this run moved the source to `unavailable` (so the caller announces it once). */
+  becameUnavailable: boolean;
 }
 
 @Injectable()
@@ -125,27 +132,45 @@ export class SourceRepository extends BaseRepository<Source> {
     return this.prisma.source.findFirst({ where: { key, deletedAt: null } });
   }
 
-  /** Counters and status after a fetch run. A manual pause is never overwritten. */
-  async recordRun(outcome: RunOutcome): Promise<void> {
+  /**
+   * Writes the FetchRun and the source's counters and status in one transaction, so a crash cannot
+   * leave a run without its counters or the other way round. The failure count is incremented in
+   * SQL and the decision uses the value the database returns, so two runs of one source cannot
+   * both read the same old count. A manual pause is never overwritten.
+   */
+  async recordRun(outcome: RunOutcome, run: NewFetchRun): Promise<RecordedRun> {
     const { sourceId, at, succeeded, newItems } = outcome;
-    const counters = succeeded
-      ? {
-          consecutiveFailures: 0,
-          lastSuccessAt: at,
-          ...(newItems > 0 ? { lastNewItemAt: at } : {}),
-        }
-      : { consecutiveFailures: { increment: 1 } };
-    const status = outcome.markUnavailable ? 'unavailable' : outcome.reactivate ? 'active' : null;
-    await this.prisma.$transaction([
-      this.prisma.source.update({ where: { id: sourceId }, data: counters }),
-      ...(status
-        ? [
-            this.prisma.source.updateMany({
-              where: { id: sourceId, status: { not: 'paused' } },
-              data: { status },
-            }),
-          ]
-        : []),
-    ]);
+    return this.prisma.$transaction(async (tx) => {
+      const created = await tx.fetchRun.create({ data: run });
+      const updated = await tx.source.update({
+        where: { id: sourceId },
+        data: succeeded
+          ? {
+              consecutiveFailures: 0,
+              lastSuccessAt: at,
+              ...(newItems > 0 ? { lastNewItemAt: at } : {}),
+            }
+          : { consecutiveFailures: { increment: 1 } },
+        select: { consecutiveFailures: true, status: true },
+      });
+      const unavailable =
+        !succeeded && (outcome.stopsRun || updated.consecutiveFailures >= outcome.failureLimit);
+      const status = unavailable
+        ? 'unavailable'
+        : succeeded && updated.status === 'unavailable'
+          ? 'active'
+          : null;
+      if (status) {
+        await tx.source.updateMany({
+          where: { id: sourceId, status: { not: 'paused' } },
+          data: { status },
+        });
+      }
+      return {
+        run: created,
+        becameUnavailable:
+          unavailable && updated.status !== 'unavailable' && updated.status !== 'paused',
+      };
+    });
   }
 }

@@ -20,7 +20,6 @@ const { RequestContextService } = require('./dist/core/context/request-context.s
 const { AdapterRegistry } = require('./dist/modules/collection/adapters/adapter-registry');
 const { SourceRepository } = require('./dist/modules/collection/repositories/source.repository');
 const { DocumentRepository } = require('./dist/modules/collection/repositories/document.repository');
-const { FetchRunRepository } = require('./dist/modules/collection/repositories/fetch-run.repository');
 const { ArchiveService } = require('./dist/modules/collection/services/archive.service');
 const { FetchService } = require('./dist/modules/collection/services/fetch.service');
 const { FetchError } = require('./dist/modules/collection/http/fetch-error');
@@ -59,7 +58,7 @@ const KEY = 'int_fetch_probe';
   };
   const documents = new DocumentRepository(prisma);
   const service = new FetchService(
-    new SourceRepository(prisma, context), documents, new FetchRunRepository(prisma),
+    new SourceRepository(prisma, context), documents,
     new AdapterRegistry([adapter]), new ArchiveService(documents, storage, events),
     { get: async () => { throw new Error('no network in tests'); } }, events, context,
   );
