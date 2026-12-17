@@ -47,5 +47,146 @@
       "health": "Health",
       "users": "Users"
     }
+  },
+  "ui": {
+    "common": {
+      "loading": "Loading…",
+      "retry": "Try again",
+      "verified": "Verified",
+      "dismiss": "Close",
+      "official": "Official"
+    },
+    "type": {
+      "scheme": "Scheme",
+      "opportunity": "Opportunity",
+      "deadline": "Last date",
+      "alert": "Alert",
+      "priceChange": "Price change"
+    },
+    "status": {
+      "open": "Open",
+      "closing": "Closing soon",
+      "closed": "Closed"
+    },
+    "deadline": {
+      "today": "Last day today",
+      "left": "{n} days left",
+      "closed": "Closed"
+    },
+    "card": {
+      "source": "Source: {dept}",
+      "verifiedMark": "✓ Verified",
+      "area": "Area: {area}",
+      "error": "This notice could not be shown right now.",
+      "loadingLabel": "Loading notice"
+    },
+    "alert": {
+      "area": "Area",
+      "window": "Time",
+      "source": "Source",
+      "dismiss": "Close alert",
+      "label": "Alert"
+    },
+    "source": {
+      "title": "Proof and source",
+      "department": "Department",
+      "document": "Document",
+      "documentDate": "Document date",
+      "verifiedOn": "Date we checked it",
+      "officialLink": "Official link",
+      "savedCopy": "Our saved copy",
+      "hideCopy": "Hide saved copy",
+      "noCopy": "A saved copy of this document is not available."
+    },
+    "viewer": {
+      "title": "Saved copy",
+      "page": "Page {n} of {total}",
+      "prev": "Previous page",
+      "next": "Next page",
+      "loading": "Loading page…",
+      "error": "The page could not be opened.",
+      "empty": "There is no page to show.",
+      "pageAlt": "Page {n} of the saved document"
+    },
+    "eligibility": {
+      "title": "Eligibility",
+      "intro": "You may be eligible if…",
+      "empty": "Eligibility details are not available yet."
+    },
+    "documents": {
+      "title": "Documents needed",
+      "print": "Print",
+      "empty": "The document list is not available yet."
+    },
+    "how": {
+      "title": "How to apply",
+      "online": "Online",
+      "offline": "At an office",
+      "empty": "How to apply is not available yet.",
+      "address": "Address"
+    },
+    "share": {
+      "label": "Share",
+      "whatsapp": "Send on WhatsApp",
+      "copy": "Copy link",
+      "copied": "Link copied",
+      "copyFailed": "The link could not be copied",
+      "text": "{title}\n{benefit}\nLast date: {lastDate}\n{url}"
+    },
+    "filters": {
+      "label": "Who is it for",
+      "all": "All",
+      "audience": {
+        "students": "Students",
+        "jobs": "Jobs",
+        "farmers": "Farmers",
+        "women": "Women",
+        "seniors": "Senior citizens",
+        "workers": "Workers",
+        "business": "Business",
+        "housing": "Housing"
+      }
+    },
+    "area": {
+      "label": "My area",
+      "choose": "Choose an area",
+      "change": "Change",
+      "search": "Search for an area",
+      "empty": "No area with that name was found.",
+      "loading": "Loading areas…",
+      "error": "The list of areas could not be opened."
+    },
+    "search": {
+      "label": "Search",
+      "placeholder": "Search schemes, departments or areas",
+      "submit": "Search"
+    },
+    "empty": {
+      "title": "Nothing found yet",
+      "body": "Change the filters, or see all schemes.",
+      "all": "All schemes"
+    },
+    "error": {
+      "title": "Something went wrong",
+      "body": "The information could not be opened right now."
+    },
+    "correction": {
+      "text": "This notice was corrected on {date}",
+      "history": "See history"
+    },
+    "footer": {
+      "label": "Disclaimer",
+      "text": "This information is checked against government sources. We are not part of the government. Check the official website before you apply. Do not pay any fee to an agent."
+    },
+    "apply": {
+      "go": "Apply",
+      "notice": "See official notice",
+      "interstitialTitle": "You are going to a government website",
+      "domain": "Website",
+      "noFee": "Do not pay any fee to an agent",
+      "continue": "Continue",
+      "cancel": "Go back"
+    },
+    "offline": "Offline — showing older information"
   }
 }
