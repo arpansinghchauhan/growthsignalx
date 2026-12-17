@@ -50,10 +50,42 @@ export function verifyUsage(state, auth, { allowPending = false } = {}) {
   return state;
 }
 
-export function reserveUsage(state, auth, runId) {
+export function reserveUsage(state, auth, runId, now = new Date()) {
   verifyUsage(state, auth);
   if (!runId) throw new Error('run ID required');
-  return { ...state, pendingRun: runId };
+  return { ...state, pendingRun: runId, pendingSince: now.toISOString() };
+}
+
+/**
+ * A run cut off by a crash, kill or reboot never reported its cost. Rather than demanding an arbitrary dollar
+ * settlement, record its measured elapsed time (capped at the per-run limit), leave its dollar estimate unknown
+ * (it is informational on a subscription), and keep an audit entry. Totals only ever grow; nothing is reset.
+ */
+export function settleInterrupted(
+  state,
+  auth,
+  runId,
+  { now = new Date(), maxMinutes = Infinity } = {},
+) {
+  verifyUsage(state, auth, { allowPending: true });
+  if (state.pendingRun === null) return { state, settled: false };
+  if (state.pendingRun !== runId) throw new Error('run accounting does not match reservation');
+  const since = Date.parse(state.pendingSince ?? '');
+  const elapsed = Number.isFinite(since) ? Math.max(0, (now.getTime() - since) / 60000) : 0;
+  const minutes = Math.min(elapsed, maxMinutes);
+  const today = dayUsage(state, now);
+  const next = {
+    ...state,
+    minutes: state.minutes + minutes,
+    days: { ...state.days, [dayKey(now)]: { minutes: today.minutes + minutes, usd: today.usd } },
+    interrupted: [
+      ...(state.interrupted ?? []),
+      { runId, minutes, usd: null, at: now.toISOString() },
+    ],
+    pendingRun: null,
+    pendingSince: null,
+  };
+  return { state: verifyUsage(next, auth), settled: true, minutes };
 }
 
 export function reportedCost(raw) {
@@ -78,6 +110,7 @@ export function settleUsage(state, auth, runId, minutes, raw, now = new Date()) 
       [dayKey(now)]: { minutes: today.minutes + minutes, usd: today.usd + cost },
     },
     pendingRun: null,
+    pendingSince: null,
   };
   return verifyUsage(next, auth);
 }

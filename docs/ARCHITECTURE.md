@@ -63,6 +63,8 @@ Details: Feature003 (collection), Feature004 (processing), Feature005 (review), 
 - **prod:** a server in India (ADR-0008), docker-compose prod file, managed backups.
 
 ## 6. Living conventions
+
+- **Autopilot runs on the flat-rate Claude subscription only** (owner decision, 17 Dec 2026): estimated dollar cost is informational, never a limit; no API key or paid extra usage; usage limits are waited out and resumed automatically; interrupted runs settle from measured time. Details: `docs/AUTOPILOT.md` §0a and §6.
 Implement.md Step 7 updates this section after every feature. It is the project's memory: reference files to copy, patterns, gotchas.
 
 ### Issue tracker

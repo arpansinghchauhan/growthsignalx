@@ -97,15 +97,16 @@ export function validateAuthorization(a, now = new Date()) {
     );
   const L = a.limits ?? {};
   if (isStanding(a)) {
-    // No lifetime ceiling (that would be a renewal in disguise): every run and every UTC day is capped instead.
-    if (
-      !['maxRunMinutes', 'maxRunUsd', 'maxDailyMinutes', 'maxDailyUsd'].every((k) => positive(L[k]))
-    )
-      return bad(
-        'limits.maxRunMinutes, maxRunUsd, maxDailyMinutes and maxDailyUsd must be positive',
-      );
-    if (L.maxRunUsd > L.maxDailyUsd || L.maxRunMinutes > L.maxDailyMinutes)
+    // No lifetime ceiling (that would be a renewal in disguise): every run and every UTC day is capped by TIME.
+    // Dollar figures are Claude-reported API-equivalent estimates on a flat-rate subscription: informational only,
+    // never enforced (limits.maxRunUsd / maxDailyUsd may remain in an older grant and are ignored).
+    if (!['maxRunMinutes', 'maxDailyMinutes'].every((k) => positive(L[k])))
+      return bad('limits.maxRunMinutes and limits.maxDailyMinutes must be positive');
+    if (L.maxRunMinutes > L.maxDailyMinutes)
       return bad('a per-run limit cannot exceed its daily limit');
+    for (const k of ['maxRunUsd', 'maxDailyUsd'])
+      if (L[k] !== undefined && !positive(L[k]))
+        return bad(`limits.${k}, when present, must be positive`);
   } else if (!positive(L.maxRuntimeMinutes) || !positive(L.maxBudgetUsd))
     return bad(
       'limits.maxRuntimeMinutes and limits.maxBudgetUsd must be positive (cost/effort ceiling)',
@@ -138,7 +139,7 @@ const scopeLines = (a) =>
       ];
 const limitLine = (a) =>
   isStanding(a)
-    ? `Limits: per run ${a.limits.maxRunMinutes} min / USD ${a.limits.maxRunUsd}; per UTC day ${a.limits.maxDailyMinutes} min / USD ${a.limits.maxDailyUsd} (work waits for the next day when reached).`
+    ? `Limits: per run ${a.limits.maxRunMinutes} min; per UTC day ${a.limits.maxDailyMinutes} min (work waits for the next day when reached). Subscription-only: no dollar limit is enforced, estimated cost is informational, and paid API or extra usage is never used.`
     : `Limits: ${a.limits.maxRuntimeMinutes} min, USD ${a.limits.maxBudgetUsd}.`;
 
 export const authorizationSummary = (a) =>

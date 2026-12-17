@@ -148,6 +148,7 @@ function scenario(
       state,
       '-SleepScale',
       '0.0001',
+      ...(flags.includes('-MinFreeMemoryMB') ? [] : ['-MinFreeMemoryMB', '0']),
       ...(workDir ? ['-WorkDir', workDir] : []),
       ...flags,
     ],
@@ -649,7 +650,7 @@ const STANDING = {
   autoMerge: true,
   deploymentEffect: 'none',
   deploymentBehavior: { autoDeployOnMerge: false, evidenceRef: 'synthetic-owner-check' },
-  limits: { maxRunMinutes: 60, maxRunUsd: 5, maxDailyMinutes: 240, maxDailyUsd: 20 },
+  limits: { maxRunMinutes: 60, maxDailyMinutes: 240 },
   recoveryPath: 'revert the merge commit through a new PR',
 };
 const story = (i, o = {}) => ({
@@ -702,24 +703,28 @@ test('standing grant: a blocked or needs-owner story is skipped without a run', 
   assert.equal(owner.calls.length, 0);
 });
 
-test('standing grant: the daily cap waits for the next UTC day instead of stopping', opts, () => {
-  const today = new Date().toISOString().slice(0, 10);
-  const s = standing([result('AUTOPILOT: IDLE x')], {
-    flags: ['-MaxIdleChecks', '2'],
-    prepare: (st) =>
-      fs.writeFileSync(
-        path.join(st, 'usage.json'),
-        JSON.stringify({
-          ...initialUsage(STANDING),
-          minutes: 5,
-          usd: 25,
-          days: { [today]: { minutes: 5, usd: 25 } },
-        }),
-      ),
-  });
-  assert.equal(s.final.terminal, 'daily-cap');
-  assert.equal(s.calls.length, 0);
-});
+test(
+  'standing grant: the daily time cap waits for the next UTC day instead of stopping',
+  opts,
+  () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const s = standing([result('AUTOPILOT: IDLE x')], {
+      flags: ['-MaxIdleChecks', '2'],
+      prepare: (st) =>
+        fs.writeFileSync(
+          path.join(st, 'usage.json'),
+          JSON.stringify({
+            ...initialUsage(STANDING),
+            minutes: 250,
+            usd: 0,
+            days: { [today]: { minutes: 250, usd: 0 } },
+          }),
+        ),
+    });
+    assert.equal(s.final.terminal, 'daily-cap');
+    assert.equal(s.calls.length, 0);
+  },
+);
 
 test('standing grant: a persistent usage limit is waited out, never given up on', opts, () => {
   const limit = JSON.stringify({
@@ -763,3 +768,94 @@ test(
     assert.equal(mixed.r.status, 5);
   },
 );
+
+test(
+  'subscription mode: a huge estimated dollar cost never blocks work and no budget flag is passed',
+  opts,
+  () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const s = standing([result('AUTOPILOT: CONTINUE GSX-1 merged'), result('AUTOPILOT: IDLE x')], {
+      prepare: (st) =>
+        fs.writeFileSync(
+          path.join(st, 'usage.json'),
+          JSON.stringify({
+            ...initialUsage(STANDING),
+            minutes: 10,
+            usd: 5000,
+            days: { [today]: { minutes: 10, usd: 5000 } },
+          }),
+        ),
+    });
+    assert.equal(s.final.terminal, 'idle');
+    assert.equal(s.final.ticketsDone, 1);
+    assert.ok(s.calls.length >= 1);
+    assert.ok(s.calls.every((c) => !/--max-budget-usd/.test(c)));
+  },
+);
+
+test(
+  'subscription mode: an old grant that still lists dollar limits keeps working, ignoring them',
+  opts,
+  () => {
+    const old = { ...STANDING, limits: { ...STANDING.limits, maxRunUsd: 1, maxDailyUsd: 1 } };
+    const today = new Date().toISOString().slice(0, 10);
+    const s = standing([result('AUTOPILOT: CONTINUE GSX-1 merged'), result('AUTOPILOT: IDLE x')], {
+      auth: old,
+      prepare: (st) =>
+        fs.writeFileSync(
+          path.join(st, 'usage.json'),
+          JSON.stringify({
+            ...initialUsage(old),
+            usd: 99,
+            days: { [today]: { minutes: 1, usd: 99 } },
+          }),
+        ),
+    });
+    assert.equal(s.final.ticketsDone, 1);
+    assert.equal(s.final.terminal, 'idle');
+  },
+);
+
+test(
+  'interrupted run: settled from measured time at restart, no dollar settlement needed',
+  opts,
+  () => {
+    const since = new Date(Date.now() - 20 * 60000).toISOString();
+    const s = standing([result('AUTOPILOT: IDLE x')], {
+      prepare: (st) =>
+        fs.writeFileSync(
+          path.join(st, 'usage.json'),
+          JSON.stringify({
+            ...initialUsage(STANDING),
+            usd: 3,
+            pendingRun: 'run-cut-off',
+            pendingSince: since,
+          }),
+        ),
+    });
+    assert.equal(s.final.terminal, 'idle');
+    const u = JSON.parse(fs.readFileSync(path.join(s.state, 'usage.json'), 'utf8'));
+    assert.equal(u.pendingRun, null);
+    assert.equal(u.interrupted.length, 1);
+    assert.equal(u.interrupted[0].runId, 'run-cut-off');
+    assert.equal(u.interrupted[0].usd, null);
+    assert.ok(u.minutes >= 19.9 && u.minutes <= 61, String(u.minutes)); // capped by maxRunMinutes (60)
+    assert.equal(u.usd, 3); // estimate untouched: unknown is never invented
+  },
+);
+
+test('subscription mode: a configured API key or cloud route is refused', opts, () => {
+  const s = standing([result('AUTOPILOT: IDLE x')], {
+    env: { ANTHROPIC_API_KEY: 'test-not-real' },
+  });
+  assert.equal(s.final.terminal, 'paid-api-configured');
+  assert.equal(s.calls.length, 0);
+});
+
+test('memory gate: the runner waits for free memory instead of starting a run', opts, () => {
+  const s = standing([result('AUTOPILOT: IDLE x')], {
+    flags: ['-MinFreeMemoryMB', '99999999', '-MaxIdleChecks', '1'],
+  });
+  assert.equal(s.calls.length, 0);
+  assert.equal(s.final.terminal, 'memory-wait'); // in production it waits until memory is free or STOP
+});
