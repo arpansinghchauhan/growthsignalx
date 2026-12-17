@@ -71,6 +71,7 @@ Implement.md Step 7 updates this section after every feature. It is the project'
 - Branches `GSX-<n>-<slug>`; commits start with `GSX-<n>:`. Claude Code moves issues to In Review, never to Done.
 
 ### Reference implementations
+- Source config sync (`SourcesService.syncFromConfig`) runs on boot in the api and the scheduler; writes use `skipDuplicates` so concurrent boots are safe, and rows record `system:source-sync` as actor.
 - Storage with swappable drivers and one contract test for all of them: `apps/api/src/core/storage/`.
 - Typed config and the only environment reader: `apps/api/src/core/config/`.
 - A non-HTTP process: `apps/api/src/worker.ts` + `worker.module.ts` (booted by `bootstrap.ts`).

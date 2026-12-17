@@ -8,6 +8,9 @@ import type { SourceValues } from '../services/source-config';
 /** A source as it is stored: the config values with the city slug turned into an id. */
 export type SourceRowValues = Omit<SourceValues, 'citySlug'> & { cityId: string | null };
 
+/** Recorded as createdBy/updatedBy on rows the config sync writes. */
+export const SOURCE_SYNC_ACTOR = 'system:source-sync';
+
 export interface SourceSyncPlan {
   create: SourceRowValues[];
   /** Changed sources. Only config fields are written: status and counters are never touched. */
@@ -41,16 +44,26 @@ export class SourceRepository extends BaseRepository<Source> {
     return this.prisma.source.findMany();
   }
 
-  /** All or nothing. */
+  /**
+   * All or nothing. `skipDuplicates` lets a second booting process (api and scheduler start together)
+   * lose the create race without a unique violation.
+   */
   async applySync({ create, update, pause }: SourceSyncPlan): Promise<void> {
+    const actor = SOURCE_SYNC_ACTOR;
     await this.prisma.$transaction([
-      this.prisma.source.createMany({ data: create }),
+      this.prisma.source.createMany({
+        data: create.map((source) => ({ ...source, createdBy: actor, updatedBy: actor })),
+        skipDuplicates: true,
+      }),
       ...update.map((source) =>
-        this.prisma.source.update({ where: { key: source.key }, data: source }),
+        this.prisma.source.update({
+          where: { key: source.key },
+          data: { ...source, updatedBy: actor },
+        }),
       ),
       this.prisma.source.updateMany({
         where: { key: { in: pause }, status: { not: 'paused' } },
-        data: { status: 'paused' },
+        data: { status: 'paused', updatedBy: actor },
       }),
     ]);
   }
