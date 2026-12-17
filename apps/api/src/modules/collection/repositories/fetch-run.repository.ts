@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { Page } from '../../../core/database/base.repository';
 import type { FetchErrorKind, FetchRun } from '../../../core/database/generated/client';
 import { PrismaService } from '../../../core/database/prisma.service';
 
@@ -21,5 +22,24 @@ export class FetchRunRepository {
 
   create(data: NewFetchRun): Promise<FetchRun> {
     return this.prisma.fetchRun.create({ data });
+  }
+
+  /** Newest first. */
+  async pageForSource(sourceId: string, page = 1, limit = 20): Promise<Page<FetchRun>> {
+    const where = { sourceId };
+    const [items, total] = await Promise.all([
+      this.prisma.fetchRun.findMany({
+        where,
+        orderBy: { startedAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      this.prisma.fetchRun.count({ where }),
+    ]);
+    return { items, total, page, limit };
+  }
+
+  latestForSource(sourceId: string): Promise<FetchRun | null> {
+    return this.prisma.fetchRun.findFirst({ where: { sourceId }, orderBy: { startedAt: 'desc' } });
   }
 }
