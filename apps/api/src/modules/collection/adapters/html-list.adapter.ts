@@ -1,12 +1,15 @@
 import type { Adapter, AdapterContext, FetchedDocument, ListedItem } from './adapter';
 import { fetchItemAsFile } from './adapter';
 import { FetchError } from '../http/fetch-error';
+import { isCollectableLink } from './html-utils';
 
 export type PageParser = (html: string, pageUrl: string) => ListedItem[];
 
 export interface HtmlListOptions {
   /** Listing pages that follow the first one, at `<url>page/N/`; a crawl stops at the first known item. */
   paged?: { maxPages: number };
+  /** Hosts (and their subdomains) the source's documents may live on. Other links are dropped. */
+  allowedHosts?: readonly string[];
 }
 
 /** Never crawl more pages than this in one run, whatever the options say. */
@@ -46,7 +49,9 @@ export class HtmlListAdapter implements Adapter {
         throw error;
       }
 
-      const found = this.parse(html, address).filter((item) => !seen.has(item.url));
+      const found = this.parse(html, address).filter(
+        (item) => !seen.has(item.url) && isCollectableLink(item.url, this.options.allowedHosts),
+      );
       if (found.length === 0) break;
       for (const item of found) {
         seen.add(item.url);

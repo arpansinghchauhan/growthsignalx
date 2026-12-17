@@ -16,11 +16,14 @@ const HEADERS: Array<[Column, RegExp]> = [
 // The layout the district site had on 14 Dec 2026 (Feature003 §6): Title, Description, Start Date, End Date, File.
 const DEFAULT_ORDER: Column[] = ['title', 'description', 'start', 'end', 'file'];
 
-function columnsOf(headerCells: string[]): Column[] {
+/** The columns the header names, or null when it does not name every column exactly once. */
+function columnsOf(headerCells: string[]): Column[] | null {
   const found = headerCells.map((text) => HEADERS.find(([, pattern]) => pattern.test(text))?.[0]);
   const complete =
-    found.every((c): c is Column => c !== undefined) && new Set(found).size === found.length;
-  return complete ? (found as Column[]) : DEFAULT_ORDER;
+    found.length > 0 &&
+    found.every((c): c is Column => c !== undefined) &&
+    new Set(found).size === found.length;
+  return complete ? (found as Column[]) : null;
 }
 
 /**
@@ -36,25 +39,30 @@ export function parseDistrictNotices(html: string, pageUrl: string): ListedItem[
     const rows = $(table).find('tr').toArray();
     if (rows.length === 0) return;
     const headerCells = $(rows[0]).find('th');
-    const columns = columnsOf(headerCells.toArray().map((cell) => cleanText($(cell).text())));
+    const named = columnsOf(headerCells.toArray().map((cell) => cleanText($(cell).text())));
+    const columns = named ?? DEFAULT_ORDER;
     const body = headerCells.length > 0 ? rows.slice(1) : rows;
 
     for (const row of body) {
       const cells = $(row).children('td').toArray();
       if (cells.length < 2) continue; // a "No data found" row spans the table
+      // The default layout is a guess: trust it only for a row that has exactly its columns.
+      if (!named && cells.length !== DEFAULT_ORDER.length) continue;
       const cell = (column: Column) => {
         const index = columns.indexOf(column);
         return index >= 0 ? cells[index] : undefined;
       };
       const fileCell = cell('file');
+      // A table with a File column lists documents: a row whose File cell holds no document link is
+      // not an item. Only a table without one falls back to the row's first link.
+      if (columns.includes('file') && !fileCell) continue;
       const links = (fileCell ? $(fileCell) : $(row)).find('a[href]').toArray();
-      const url =
-        links
-          .map((a) => absoluteUrl($(a).attr('href'), pageUrl))
-          .find((u): u is string => u !== null && isDocumentLink(u)) ??
-        links
-          .map((a) => absoluteUrl($(a).attr('href'), pageUrl))
-          .find((u): u is string => u !== null);
+      const addresses = links
+        .map((a) => absoluteUrl($(a).attr('href'), pageUrl))
+        .filter((u): u is string => u !== null);
+      const url = fileCell
+        ? addresses.find(isDocumentLink)
+        : (addresses.find(isDocumentLink) ?? addresses[0]);
       if (!url || seen.has(url)) continue;
 
       const title =
