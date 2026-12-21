@@ -18,23 +18,25 @@ enum CityStatus {
 
 /// A city served (ADR-0009). Rows come from config/cities/<slug>/city.yaml.
 model City {
-  id            String         @id @default(uuid()) @db.Uuid
-  slug          String         @unique
-  nameHi        String
-  nameEn        String
-  stateCode     String
-  centreLat     Float
-  centreLng     Float
-  status        CityStatus
-  promiseLineHi String
-  sortOrder     Int
-  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
-  updatedAt     DateTime       @updatedAt @db.Timestamptz(3)
-  createdBy     String?
-  updatedBy     String?
-  deletedAt     DateTime?      @db.Timestamptz(3)
-  userRoles     UserCityRole[]
-  sources       Source[]
+  id             String          @id @default(uuid()) @db.Uuid
+  slug           String          @unique
+  nameHi         String
+  nameEn         String
+  stateCode      String
+  centreLat      Float
+  centreLng      Float
+  status         CityStatus
+  promiseLineHi  String
+  sortOrder      Int
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @db.Timestamptz(3)
+  createdBy      String?
+  updatedBy      String?
+  deletedAt      DateTime?       @db.Timestamptz(3)
+  userRoles      UserCityRole[]
+  sources        Source[]
+  recordCities   RecordCity[]
+  checklistItems ChecklistItem[]
 }
 
 enum EditionStatus {
@@ -44,8 +46,8 @@ enum EditionStatus {
 
 /// One of the two sites (ADR-0010). Rows come from config/editions/<slug>.yaml.
 model Edition {
-  id                 String        @id @default(uuid()) @db.Uuid
-  slug               String        @unique
+  id                 String              @id @default(uuid()) @db.Uuid
+  slug               String              @unique
   name               String
   nameLatin          String
   domains            String[]
@@ -59,10 +61,11 @@ model Edition {
   contentTypeWeights Json
   bannedWords        String[]
   status             EditionStatus
-  createdAt          DateTime      @default(now()) @db.Timestamptz(3)
-  updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
+  createdAt          DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime            @updatedAt @db.Timestamptz(3)
   createdBy          String?
   updatedBy          String?
+  recordCopies       RecordEditionCopy[]
 }
 
 enum UserRole {
@@ -212,6 +215,7 @@ model Source {
   documents           Document[]
   intakeItems         IntakeItem[]
   recordSources       RecordSource[]
+  healthAlerts        HealthAlert[]
 
   @@index([cityId])
 }
@@ -423,6 +427,10 @@ model Record {
   verifiedAt          DateTime?             @db.Timestamptz(3)
   publishedAt         DateTime?             @db.Timestamptz(3)
   version             Int                   @default(1)
+  /// Soft review lock (Feature005 §5): the editor who opened the record and when the lock lapses
+  /// (30 minutes after the last touch). Both null = unlocked. A lapsed `lockedUntil` is a free lock.
+  lockedBy            String?               @db.Uuid
+  lockedUntil         DateTime?             @db.Timestamptz(3)
   createdAt           DateTime              @default(now()) @db.Timestamptz(3)
   updatedAt           DateTime              @updatedAt @db.Timestamptz(3)
   createdBy           String?
@@ -431,9 +439,12 @@ model Record {
   evidence            RecordFieldEvidence[]
   sources             RecordSource[]
   intakeItems         IntakeItem[]
+  editionCopies       RecordEditionCopy[]
+  cities              RecordCity[]
 
   @@index([lifecycle, urgencyLane, attentionScore])
   @@index([contentType])
+  @@index([lockedBy, lockedUntil])
 }
 
 /// One extracted fact with where it was read (ADR-0007). A row without a page and a quote is
@@ -479,5 +490,169 @@ model RecordSource {
   updatedBy  String?
 
   @@unique([recordId, sourceId, documentId])
+  @@index([sourceId])
+}
+
+enum RecordEditionCopyStatus {
+  draft
+  approved
+  published
+  withdrawn
+}
+
+/// The text of one Record for one edition (ADR-0010, Feature004 §3): the fit decision, the drafted
+/// copy and its own approval status. Facts are verified once on the Record; each copy is approved
+/// separately. `version` moves with every edit, like Record. Two different endings: `status =
+/// withdrawn` takes a published copy off the site and keeps it in the editor's list; `deletedAt`
+/// removes the copy from the working set. A soft-deleted copy still holds its unique (recordId,
+/// editionId) pair, so the code reactivates it (clears `deletedAt`) instead of inserting a second row.
+model RecordEditionCopy {
+  id           String                  @id @default(uuid()) @db.Uuid
+  recordId     String                  @db.Uuid
+  record       Record                  @relation(fields: [recordId], references: [id])
+  editionId    String                  @db.Uuid
+  edition      Edition                 @relation(fields: [editionId], references: [id])
+  /// Whether the record goes to this edition at all.
+  fits         Boolean
+  fitReason    String?
+  title        String?
+  summary      String?
+  whyItMatters String?
+  whatToDo     String?
+  /// Language of the copy (an edition language code such as `hi` or `en`).
+  language     String
+  status       RecordEditionCopyStatus @default(draft)
+  publishedAt  DateTime?               @db.Timestamptz(3)
+  version      Int                     @default(1)
+  createdAt    DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime                @updatedAt @db.Timestamptz(3)
+  createdBy    String?
+  updatedBy    String?
+  deletedAt    DateTime?               @db.Timestamptz(3)
+
+  @@unique([recordId, editionId])
+  @@index([editionId, status])
+}
+
+/// A city a Record belongs to (Feature004 §3). `up_state` and `national` records have no rows: they
+/// show in every live city of the state, or everywhere. A removed link is soft-deleted and still
+/// holds its unique (recordId, cityId) pair: the code reactivates it (clears `deletedAt`).
+model RecordCity {
+  id        String    @id @default(uuid()) @db.Uuid
+  recordId  String    @db.Uuid
+  record    Record    @relation(fields: [recordId], references: [id])
+  cityId    String    @db.Uuid
+  city      City      @relation(fields: [cityId], references: [id])
+  isPrimary Boolean   @default(false)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(3)
+  createdBy String?
+  updatedBy String?
+  deletedAt DateTime? @db.Timestamptz(3)
+
+  @@unique([recordId, cityId])
+  @@index([cityId])
+}
+
+enum ChecklistFrequency {
+  daily
+  weekly
+}
+
+/// One line of a city's morning checklist, synced from config/cities/<slug>/checklist.yaml
+/// (Feature005 §3). `sourceKey` names a Source by its key but is not a foreign key: the line may
+/// point at a source that is not registered yet. A line removed from the file is soft-deleted, never
+/// dropped, because its ticks are history.
+model ChecklistItem {
+  id        String             @id @default(uuid()) @db.Uuid
+  cityId    String             @db.Uuid
+  city      City               @relation(fields: [cityId], references: [id])
+  key       String
+  labelHi   String
+  labelEn   String
+  url       String?
+  sourceKey String?
+  frequency ChecklistFrequency
+  sortOrder Int
+  createdAt DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime           @updatedAt @db.Timestamptz(3)
+  createdBy String?
+  updatedBy String?
+  deletedAt DateTime?          @db.Timestamptz(3)
+  ticks     ChecklistTick[]
+
+  @@unique([cityId, key])
+}
+
+/// An editor's tick of one checklist line for one day (Feature005 §3). Append-only: a row is never
+/// changed or removed, and the table cannot be truncated, not even through ChecklistItem CASCADE.
+/// `date` is the calendar day in IST (a `date`, not an instant): the same moment is a different day
+/// in UTC between 18:30 and 24:00. The city is the item's city.
+model ChecklistTick {
+  id        String        @id @default(uuid()) @db.Uuid
+  itemId    String        @db.Uuid
+  item      ChecklistItem @relation(fields: [itemId], references: [id])
+  date      DateTime      @db.Date
+  tickedBy  String        @db.Uuid
+  note      String?
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@unique([itemId, date])
+  @@index([date])
+}
+
+enum HealthAlertKind {
+  source_failing
+  source_tls
+  source_blocked
+  source_stale
+  expiring_source_missed
+  queue_backlog
+  ai_failures
+  review_backlog
+  checklist_missed
+  deadline_soon_unpublished
+}
+
+enum HealthAlertSeverity {
+  warning
+  critical
+}
+
+enum HealthAlertStatus {
+  open
+  acknowledged
+  resolved
+}
+
+/// A monitoring alert (Feature007 §3). At most one unresolved alert exists per (kind, sourceId), and
+/// one per kind among alerts with no source: a repeat raises `occurrences` and `lastSeenAt` instead of
+/// adding a row. That rule is two partial unique indexes written by hand in the migration (Prisma
+/// cannot express them); a resolved alert frees the slot. `resolved` means the condition cleared and
+/// the row stays as history; `deletedAt` hides a row from the lists. Deleting does not free the slot
+/// of an unresolved alert: resolve it first, or reactivate it. `acknowledgedBy` is a user id kept
+/// without a foreign key, like the other `*By` audit columns.
+model HealthAlert {
+  id             String              @id @default(uuid()) @db.Uuid
+  kind           HealthAlertKind
+  severity       HealthAlertSeverity
+  sourceId       String?             @db.Uuid
+  source         Source?             @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  message        String
+  details        Json                @default("{}")
+  firstSeenAt    DateTime            @default(now()) @db.Timestamptz(3)
+  lastSeenAt     DateTime            @default(now()) @db.Timestamptz(3)
+  occurrences    Int                 @default(1)
+  status         HealthAlertStatus   @default(open)
+  acknowledgedBy String?             @db.Uuid
+  acknowledgedAt DateTime?           @db.Timestamptz(3)
+  resolvedAt     DateTime?           @db.Timestamptz(3)
+  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
+  createdBy      String?
+  updatedBy      String?
+  deletedAt      DateTime?           @db.Timestamptz(3)
+
+  @@index([status, severity])
   @@index([sourceId])
 }

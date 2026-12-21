@@ -177,7 +177,7 @@ Every thing that enters the pipeline, one per archived document (unique `documen
 | createdAt, updatedAt, createdBy, updatedBy | | |
 
 ### Record (Feature004, GSX-24)
-Created as a `draft` by the extract step. Mutable, soft delete (`deletedAt`), indexes on (`lifecycle`, `urgencyLane`, `attentionScore`) and `contentType`. **Only the columns below exist yet**: the opportunity columns (`benefitWhat`, `lastDate`, …) live as evidence rows until a later story needs them as columns; `RecordCity`, `Area`, `Audience` and `RecordEditionCopy` come with their stories.
+Created as a `draft` by the extract step. Mutable, soft delete (`deletedAt`), indexes on (`lifecycle`, `urgencyLane`, `attentionScore`) and `contentType`. **Only the columns below exist yet**: the opportunity columns (`benefitWhat`, `lastDate`, …) live as evidence rows until a later story needs them as columns; `Area` and `Audience` come with their stories. `RecordCity` and `RecordEditionCopy` (schema only, below) and the soft-lock columns arrived in migration `20261221000000_edition_copy_city_checklist_lock_health`.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -192,6 +192,7 @@ Created as a `draft` by the extract step. Mutable, soft delete (`deletedAt`), in
 | availability, attentionScore, urgencyLane, visualPotential | | defaults `unknown`, 0, `deep`, model's guess; set by the score/availability stories |
 | hasPersonalDataRisk | boolean | default false; set by `processing.pii` (GSX-25), never cleared by it |
 | verifiedBy?, verifiedAt?, publishedAt?, version | | |
+| lockedBy?, lockedUntil? | uuid?, timestamptz? | soft review lock (Feature005 §5, GSX-30): the editor and when the lock lapses; both null = unlocked, a past `lockedUntil` = free. Index (`lockedBy`, `lockedUntil`). **Columns only**: nothing reads or writes them yet |
 | audit fields, deletedAt | | |
 
 ### RecordFieldEvidence (Feature004, GSX-24)
@@ -211,21 +212,81 @@ One extracted fact with its place in the document (ADR-0007). Unique (`recordId`
 ### RecordSource (Feature004, GSX-24)
 Unique (`recordId`, `sourceId`, `documentId`); index on `sourceId`. `tier` is copied from the Source at link time; `role` is `primary` for the document that created the record. `supporting` and `lead` come with dedupe.
 
+### RecordEditionCopy (Feature004 §3, GSX-27) — schema only
+The text of one record for one edition (ADR-0010). Mutable, versioned like Record, audit fields, soft delete (`deletedAt`). Two different endings: `status = withdrawn` takes a published copy off the site and keeps it in the editor's list; `deletedAt` removes it from the working set. A soft-deleted copy **still holds its unique pair**, so code reactivates it (clears `deletedAt`) instead of inserting a second row. **Table only**: no code reads or writes it yet.
+
+| Field | Type | Notes |
+|---|---|---|
+| id | uuid | |
+| recordId, editionId | uuid | foreign keys (restrict); **unique (`recordId`, `editionId`)**; index (`editionId`, `status`) |
+| fits | boolean | the record goes to this edition |
+| fitReason?, title?, summary?, whyItMatters?, whatToDo? | text | empty while `fits` is false or before drafting |
+| language | string | edition language code |
+| status | enum `draft` `approved` `published` `withdrawn` | `draft` |
+| publishedAt?, version | | version 1 |
+| audit fields, deletedAt | | |
+
+### RecordCity (Feature004 §3, GSX-26) — schema only
+Record ↔ City. `up_state` and `national` records have no rows. Mutable, audit fields, soft delete: a removed link gets `deletedAt` and **still holds its unique pair**, so code reactivates it rather than inserting a second row. **Table only.**
+
+| Field | Type | Notes |
+|---|---|---|
+| id | uuid | |
+| recordId, cityId | uuid | foreign keys (restrict); **unique (`recordId`, `cityId`)**; index `cityId` |
+| isPrimary | boolean | default false. At most one primary per record is **not** enforced by the database (open question, see the GSX-27 report) |
+| audit fields, deletedAt | | |
+
+### ChecklistItem (Feature005 §3, GSX-29) — schema only
+One line of a city's morning checklist, synced from `config/cities/<slug>/checklist.yaml`. Mutable, soft delete: a line removed from the file is hidden, never dropped, because its ticks are history. **Table only.**
+
+| Field | Type | Notes |
+|---|---|---|
+| id, cityId | uuid | `cityId` foreign key (restrict); **unique (`cityId`, `key`)** |
+| key, labelHi, labelEn | string | |
+| url?, sourceKey? | string | `sourceKey` names a Source key; deliberately not a foreign key |
+| frequency | enum `daily` `weekly` | |
+| sortOrder | int | |
+| audit fields, deletedAt | | |
+
+### ChecklistTick (Feature005 §3, GSX-29) — schema only
+An editor's tick of one line for one day. **Append-only**, enforced by triggers: `ChecklistTick_append_only` refuses UPDATE and DELETE, and `ChecklistTick_no_truncate` refuses TRUNCATE, including `TRUNCATE "ChecklistItem" CASCADE`. So a test cannot clean it up: roll back a transaction or drop the test database (AuditLog and FetchRun keep their row-only guards; GSX-78). The city is the item's city. **Table only.**
+
+| Field | Type | Notes |
+|---|---|---|
+| id, itemId | uuid | `itemId` foreign key (restrict) |
+| date | date | the calendar day **in IST**, a `date` and not an instant; callers must derive it with `istDate`, never from the UTC date. **Unique (`itemId`, `date`)**; index `date` |
+| tickedBy | uuid | the user; no foreign key, like `AuditLog.actorId` |
+| note? | text | |
+| createdAt | timestamptz | |
+
+### HealthAlert (Feature007 §3, GSX-39) — schema only
+An alert for a source or the system. Mutable, audit fields, soft delete. `resolved` means the condition cleared and the row stays as history; `deletedAt` hides a row from the lists. **Table only.**
+
+| Field | Type | Notes |
+|---|---|---|
+| id | uuid | |
+| kind | enum | the ten kinds of Feature007 §4: `source_failing` `source_tls` `source_blocked` `source_stale` `expiring_source_missed` `queue_backlog` `ai_failures` `review_backlog` `checklist_missed` `deadline_soon_unpublished` |
+| severity | enum `warning` `critical` | |
+| sourceId? | uuid | foreign key to Source (restrict, so a source with alerts cannot be removed); null for system alerts |
+| message, details | text, json | details default `{}` |
+| firstSeenAt, lastSeenAt, occurrences | | defaults now, now, 1 (check: ≥ 1) |
+| status | enum `open` `acknowledged` `resolved` | `open` |
+| acknowledgedBy?, acknowledgedAt?, resolvedAt? | | `acknowledgedBy` is a user id without a foreign key |
+| audit fields, deletedAt | | |
+
+**One unresolved alert per (`kind`, `sourceId`), and one per `kind` among alerts with no source**: two partial unique indexes written by hand in the migration, both `WHERE status <> 'resolved'` (`HealthAlert_one_unresolved_per_kind_source` also `AND sourceId IS NOT NULL`, `HealthAlert_one_unresolved_per_kind_system` also `AND sourceId IS NULL`). A source whose id is the nil uuid is a normal source. Prisma cannot express them, so the code must treat a unique-violation on `HealthAlert` as "increment the existing alert". `acknowledged` counts as unresolved; resolving frees the slot; **soft-deleting an unresolved alert does not**, so resolve it first or reactivate it.
+
 ## Planned
 
 | Model | Feature | Purpose | Mutability |
 |---|---|---|---|
 | Area | 004 | Wards, zones, tehsils, localities of a city (Hindi/English names, aliases) | mutable, soft delete |
-| RecordEditionCopy | 004/005 | Per-edition copy of a record (title, summary, whyItMatters, whatToDo, language), relevance reason, own status and publishedAt | mutable, versioned |
-| RecordCity | 004 | Record ↔ City links (primary city flag) | mutable |
 | Audience | 004 | Audience tags (students, farmers, …) | mutable |
 | RecordVersion | 005 | Snapshot on every publish | append-only |
 | Correction | 005 | Public correction entries | append-only |
 | PhoneConfirmation | 005 | Tier D confirmation log | append-only |
-| ChecklistItem / ChecklistTick | 005 | Editor's morning checklist and daily ticks | mutable |
 | Tip | 006 | Public tip submissions (contact internal only) | mutable |
 | ShareAsset / DailyPost / ShortLink | 010 | Generated share images per record and edition, daily post drafts, short links with channel tags | mutable |
 | (Record fields for `participation`) | 011 | participationKind, organiser, whatYouDo, startAt/endAt, howToJoin, whoCanJoin, officialContact | mutable |
-| HealthAlert | 007 | Alerts raised for sources and queues | mutable |
 
 Field-level definitions for each planned model are in its feature document.
