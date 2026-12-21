@@ -23,9 +23,23 @@ export function renderEvalReport(scores: EvalScores, context: ReportContext): st
       '',
     );
   }
-  if (scores.setProblems.length > 0) {
-    lines.push('## Set problems', '', ...scores.setProblems.map((problem) => `- ${problem}`), '');
+  if (scores.qualification.length > 0) {
+    lines.push(
+      '## Not qualified',
+      '',
+      'No target below can be reported as met until every item here is resolved:',
+      '',
+      ...scores.qualification.map((problem) => `- ${problem}`),
+      '',
+    );
   }
+  const st = scores.statuses;
+  lines.push(
+    '## Case outcomes',
+    '',
+    `Extracted ${st.extracted}, triaged out ${st.triaged_out}, invalid (no pages) ${st.invalid}, schema failed ${st.schema_failed}, not run ${st.not_run}.`,
+    '',
+  );
   lines.push('## Targets', '', '| Target | Required | Actual | Result |', '|---|---|---|---|');
   for (const verdict of judgeTargets(scores)) {
     const result = verdict.met === null ? 'not measured' : verdict.met ? 'met' : 'MISSED';

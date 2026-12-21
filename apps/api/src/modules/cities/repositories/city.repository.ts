@@ -48,7 +48,7 @@ export class CityRepository extends BaseRepository<City> {
   /** All or nothing. */
   async applySync({ create, update, remove }: CitySyncPlan): Promise<void> {
     await this.prisma.$transaction([
-      this.prisma.city.createMany({ data: create }),
+      this.prisma.city.createMany({ data: create, skipDuplicates: true }),
       ...update.map((city) =>
         this.prisma.city.update({ where: { slug: city.slug }, data: { ...city, deletedAt: null } }),
       ),

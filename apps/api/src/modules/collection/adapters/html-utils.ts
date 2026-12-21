@@ -1,19 +1,25 @@
+import { isIP } from 'node:net';
+import { isBlockedAddress } from '../http/address-guard';
 import { parseIsoDate } from '../../../shared/utils/dates';
 
-const MONTHS: Record<string, number> = {
-  jan: 1,
-  feb: 2,
-  mar: 3,
-  apr: 4,
-  may: 5,
-  jun: 6,
-  jul: 7,
-  aug: 8,
-  sep: 9,
-  oct: 10,
-  nov: 11,
-  dec: 12,
-};
+// Whole month names only: "Decision" or "Marching" must not read as December or March.
+const MONTH_NAMES = [
+  ['jan', 'january'],
+  ['feb', 'february'],
+  ['mar', 'march'],
+  ['apr', 'april'],
+  ['may', 'may'],
+  ['jun', 'june'],
+  ['jul', 'july'],
+  ['aug', 'august'],
+  ['sep', 'sept', 'september'],
+  ['oct', 'october'],
+  ['nov', 'november'],
+  ['dec', 'december'],
+];
+const MONTHS = new Map<string, number>(
+  MONTH_NAMES.flatMap((names, index) => names.map((name) => [name, index + 1] as const)),
+);
 
 /** Collapses whitespace (including non-breaking spaces) so listing text compares and stores cleanly. */
 export function cleanText(value: string | undefined | null): string {
@@ -62,7 +68,7 @@ export function findDate(text: string | undefined | null): string | null {
   }
   const named = /(?<!\d)(\d{1,2})[\s/.-]+([A-Za-z]{3,9})[\s/.,-]+(\d{4})(?!\d)/.exec(value);
   if (named) {
-    const month = MONTHS[named[2]!.slice(0, 3).toLowerCase()];
+    const month = MONTHS.get(named[2]!.toLowerCase());
     if (month) {
       const iso = toIso(Number(named[3]), month, Number(named[1]));
       if (iso) return iso;
@@ -75,4 +81,29 @@ export function findDate(text: string | undefined | null): string | null {
 /** Whether an address points at a document rather than another web page. */
 export function isDocumentLink(url: string): boolean {
   return /\.(pdf|docx?|xlsx?|zip)(?:[?#]|$)/i.test(new URL(url).pathname + new URL(url).search);
+}
+
+/**
+ * Whether a collected link may be stored and fetched. Always refused: anything but http(s), `localhost`
+ * and literal private, loopback or link-local addresses. With `allowedHosts` the link must also be
+ * `https` and on one of those hosts or their subdomains (an off-host or plain-http link is not a
+ * notice of this source).
+ */
+export function isCollectableLink(url: string, allowedHosts?: readonly string[]): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (host === 'localhost' || host.endsWith('.localhost')) return false;
+  if (isIP(host) !== 0 && isBlockedAddress(host)) return false;
+  if (!allowedHosts) return true;
+  if (parsed.protocol !== 'https:') return false;
+  return allowedHosts.some((allowed) => {
+    const name = allowed.toLowerCase();
+    return host === name || host.endsWith(`.${name}`);
+  });
 }

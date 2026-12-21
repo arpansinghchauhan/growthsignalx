@@ -161,6 +161,15 @@ describe('PoliteHttpClient', () => {
       expect(net.urls().filter((url) => url === PAGE)).toHaveLength(1);
     });
 
+    it.each(['EPROTO', 'ERR_SSL_WRONG_VERSION_NUMBER'])(
+      '%s is a handshake fault, not a certificate verdict: it is retried as a network error',
+      async (code) => {
+        net.on(PAGE, tlsError(code), tlsError(code), tlsError(code), tlsError(code));
+        expect((await failureOf(PAGE)).kind).toBe('network');
+        expect(net.urls().filter((url) => url === PAGE).length).toBeGreaterThan(1);
+      },
+    );
+
     it('has no way to switch verification off: the code never mentions it', () => {
       const root = join(__dirname, '../..');
       const offenders: string[] = [];
@@ -222,6 +231,27 @@ describe('PoliteHttpClient', () => {
       const response = await client.get(PAGE);
       expect(response.url).toBe('https://cdn.example.in/file.pdf');
       expect(net.urls()).toContain('https://cdn.example.in/robots.txt');
+    });
+
+    it('refuses a redirect from https to http and never requests the plain address', async () => {
+      net.on(PAGE, { status: 302, location: 'http://site.gov.in/plain' });
+      const failure = await failureOf(PAGE);
+      expect(failure.kind).toBe('network');
+      expect(failure.message).toMatch(/https to http/);
+      expect(net.urls()).not.toContain('http://site.gov.in/plain');
+    });
+
+    it('allows a redirect from http to https', async () => {
+      net.on('http://site.gov.in/old', { status: 301, location: PAGE });
+      net.on('http://site.gov.in/robots.txt', { status: 404 });
+      net.on(PAGE, {});
+      expect((await client.get('http://site.gov.in/old')).url).toBe(PAGE);
+    });
+
+    it('a robots.txt refusal is marked as such and does not stop a run', async () => {
+      net.on(ROBOTS, { body: Buffer.from('User-agent: *\nDisallow: /notices') });
+      const failure = await failureOf(PAGE);
+      expect(failure).toMatchObject({ kind: 'blocked', robotsRefused: true, stopsRun: false });
     });
 
     it('gives up after 5 redirects', async () => {

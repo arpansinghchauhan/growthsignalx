@@ -5,9 +5,8 @@ import { AiCallService, AiOutputInvalidError } from '../ai/ai-call.service';
 import { isContentType } from '../ai/content-types';
 import { extractPrompt, triagePrompt } from '../ai/prompt-loader';
 import { cleanFields, extractSchema, triageSchema } from '../ai/schemas';
+import { TRIAGE_PAGES } from '../services/triage.service';
 import type { CaseResult, ExpectedCase } from './eval-types';
-
-const TRIAGE_PAGES = 3;
 
 export function loadExpectedCases(evalDir: string): ExpectedCase[] {
   const dir = join(evalDir, 'expected');
@@ -39,7 +38,13 @@ export interface RunOptions {
   evalDir: string;
   client: AiClient;
   models: { triage: string; extract: string };
-  /** Reads the personal-data flag; the pipeline has none yet, so the default reports `null`. */
+  /** Pages rendered per document, as `RENDER_MAX_PAGES` in the pipeline (`loadProcessing` default 30). */
+  renderMaxPages: number;
+  /**
+   * Reads the personal-data flag. The pipeline's PII stage (GSX-25) is not in this branch, so the default reports `null`
+   * and PII recall stays "not measured". A flag alone would not prove redaction either: the real evaluation must
+   * check that the stored fields are free of the named individuals.
+   */
   readPiiFlag?: (expected: ExpectedCase, fields: Record<string, unknown>) => boolean | null;
 }
 
@@ -48,17 +53,24 @@ export async function runEval(cases: ExpectedCase[], options: RunOptions): Promi
   const ai = new AiCallService(options.client);
   const results: CaseResult[] = [];
   for (const expected of cases) {
-    const images = loadPages(options.evalDir, expected.id);
+    const images = loadPages(options.evalDir, expected.id).slice(0, options.renderMaxPages);
     const result: CaseResult = {
       id: expected.id,
-      triagedOut: false,
+      status: 'not_run',
       fields: {},
-      fieldsWithoutQuote: 0,
+      droppedUnquoted: 0,
+      storedUnquoted: 0,
       piiFlagged: null,
       tokensIn: 0,
       tokensOut: 0,
     };
     results.push(result);
+    if (images.length === 0) {
+      // The pipeline fails an item without pages ('no_pages') before any model call; a case cannot be scored without them.
+      result.status = 'invalid';
+      result.reason = 'no_pages';
+      continue;
+    }
     const described = [
       `Title as listed: ${expected.titleRaw ?? 'unknown'}`,
       `Source: ${expected.sourceName ?? 'unknown'}`,
@@ -78,9 +90,10 @@ export async function runEval(cases: ExpectedCase[], options: RunOptions): Promi
       );
       result.tokensIn += triage.tokensIn;
       result.tokensOut += triage.tokensOut;
-      const label = triage.data.label;
-      if (!isContentType(label)) {
-        result.triagedOut = true;
+      const { label, localRelevance } = triage.data;
+      // Same rule as TriageService.continueAfterTriage: no relevance counts as 'none', and 'none' is out.
+      if (!isContentType(label) || (localRelevance ?? 'none') === 'none') {
+        result.status = 'triaged_out';
         continue;
       }
       const extract = await ai.run(
@@ -96,18 +109,21 @@ export async function runEval(cases: ExpectedCase[], options: RunOptions): Promi
       );
       result.tokensIn += extract.tokensIn;
       result.tokensOut += extract.tokensOut;
-      const cleaned = cleanFields(extract.data.fields, label, Math.max(images.length, 1));
-      result.fieldsWithoutQuote = cleaned.dropped.filter(
+      const cleaned = cleanFields(extract.data.fields, label, images.length);
+      result.droppedUnquoted = cleaned.dropped.filter(
         (drop) => drop.reason === 'no_quote' || drop.reason === 'no_page',
       ).length;
+      result.storedUnquoted = cleaned.kept.filter((field) => field.quote.trim() === '').length;
       result.fields = Object.fromEntries(
         cleaned.kept.map((field) => [field.fieldName, field.value]),
       );
+      result.status = 'extracted';
     } catch (error) {
       if (error instanceof AiOutputInvalidError) {
         result.tokensIn += error.tokensIn;
         result.tokensOut += error.tokensOut;
-        result.triagedOut = true;
+        result.status = 'schema_failed';
+        result.reason = error.code;
         continue;
       }
       throw error;

@@ -13,6 +13,8 @@ export interface AuthUser {
   id: string;
   role: Role;
   sessionId: string;
+  /** True until the user has replaced a temporary password (see AuthGuard). */
+  mustChangePassword?: boolean;
 }
 
 export const TOKEN_VERIFIER = Symbol('TOKEN_VERIFIER');

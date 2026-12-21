@@ -1,5 +1,11 @@
-import type { Source } from '../../../core/database/generated/client';
-import type { RunOutcome, SourceSyncPlan } from '../repositories/source.repository';
+import type { FetchRun, Source } from '../../../core/database/generated/client';
+import {
+  SOURCE_SYNC_ACTOR,
+  type RecordedRun,
+  type RunOutcome,
+  type SourceSyncPlan,
+} from '../repositories/source.repository';
+import type { NewFetchRun } from '../repositories/fetch-run.repository';
 
 /** The Source table in memory, with the behaviour of SourceRepository. */
 export class FakeSourceRepository {
@@ -23,8 +29,8 @@ export class FakeSourceRepository {
         lastNewItemAt: null,
         createdAt: now,
         updatedAt: now,
-        createdBy: null,
-        updatedBy: null,
+        createdBy: SOURCE_SYNC_ACTOR,
+        updatedBy: SOURCE_SYNC_ACTOR,
         deletedAt: null,
       });
     }
@@ -32,10 +38,16 @@ export class FakeSourceRepository {
       Object.assign(
         this.rows.find((row) => row.key === source.key)!,
         source,
+        {
+          updatedBy: SOURCE_SYNC_ACTOR,
+        },
       );
     }
     for (const row of this.rows) {
-      if (pause.includes(row.key) && row.status !== 'paused') row.status = 'paused';
+      if (pause.includes(row.key) && row.status !== 'paused') {
+        row.status = 'paused';
+        row.updatedBy = SOURCE_SYNC_ACTOR;
+      }
     }
   }
 
@@ -44,7 +56,12 @@ export class FakeSourceRepository {
     return row ? { ...row } : null;
   }
 
-  async recordRun({ sourceId, at, succeeded, newItems, markUnavailable, reactivate }: RunOutcome) {
+  /** Set by the harness so a recorded run lands in the same place as in the real transaction. */
+  runs: { create(data: NewFetchRun): Promise<FetchRun> } | undefined;
+
+  async recordRun(outcome: RunOutcome, run: NewFetchRun): Promise<RecordedRun> {
+    const { sourceId, at, succeeded, newItems } = outcome;
+    const created = await this.runs!.create(run);
     const row = this.rows.find((r) => r.id === sourceId)!;
     if (succeeded) {
       row.consecutiveFailures = 0;
@@ -53,8 +70,16 @@ export class FakeSourceRepository {
     } else {
       row.consecutiveFailures += 1;
     }
-    if (row.status === 'paused') return;
-    if (markUnavailable) row.status = 'unavailable';
-    else if (reactivate) row.status = 'active';
+    const wasStatus = row.status;
+    const unavailable =
+      !succeeded && (outcome.stopsRun || row.consecutiveFailures >= outcome.failureLimit);
+    if (row.status !== 'paused') {
+      if (unavailable) row.status = 'unavailable';
+      else if (succeeded && row.status === 'unavailable') row.status = 'active';
+    }
+    return {
+      run: created,
+      becameUnavailable: unavailable && wasStatus !== 'unavailable' && wasStatus !== 'paused',
+    };
   }
 }

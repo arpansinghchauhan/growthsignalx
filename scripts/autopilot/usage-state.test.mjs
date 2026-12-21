@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   dayUsage,
   initialUsage,
+  settleInterrupted,
   reportedCost,
   reserveUsage,
   settleUsage,
@@ -67,4 +68,32 @@ test('daily buckets renew by themselves while lifetime totals are preserved', ()
   assert.equal(st.minutes, 15);
   assert.equal(dayUsage(st, day2).usd, 2);
   assert.throws(() => verifyUsage({ ...st, days: { x: { minutes: -1, usd: 0 } } }, a));
+});
+
+test('an interrupted run is settled from measured time, capped, with no invented dollar figure', () => {
+  const a = auth;
+  const t0 = new Date('2026-12-17T10:00:00Z');
+  let st = reserveUsage({ ...initialUsage(a), usd: 7 }, a, 'r1', t0);
+  assert.equal(st.pendingSince, t0.toISOString());
+  const r = settleInterrupted(st, a, 'r1', {
+    now: new Date('2026-12-17T10:20:00Z'),
+    maxMinutes: 60,
+  });
+  assert.equal(r.settled, true);
+  assert.equal(r.state.pendingRun, null);
+  assert.equal(r.state.minutes, 20);
+  assert.equal(r.state.usd, 7);
+  assert.deepEqual(
+    r.state.interrupted.map((x) => [x.runId, x.minutes, x.usd]),
+    [['r1', 20, null]],
+  );
+  const capped = settleInterrupted(st, a, 'r1', {
+    now: new Date('2026-12-18T10:00:00Z'),
+    maxMinutes: 60,
+  });
+  assert.equal(capped.state.minutes, 60);
+  assert.equal(settleInterrupted(r.state, a, 'x').settled, false); // idempotent when nothing is pending
+  assert.throws(() => settleInterrupted(st, a, 'other'));
+  st = { ...st, pendingSince: undefined };
+  assert.equal(settleInterrupted(st, a, 'r1').state.minutes, 0); // unknown start: never guessed upward
 });

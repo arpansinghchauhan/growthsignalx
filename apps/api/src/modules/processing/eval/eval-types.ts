@@ -17,15 +17,28 @@ export interface ExpectedCase {
   keyFields?: string[];
 }
 
+/**
+ * How one document ended, in the pipeline's own terms:
+ * - `extracted`: triage passed and extraction produced an answer that passed the schema;
+ * - `triaged_out`: not a content type, or `localRelevance` is `none` (the pipeline stops there too);
+ * - `invalid`: the case could not be run (no page images, like the pipeline's `no_pages`);
+ * - `schema_failed`: the model's answer did not pass the output schema (the pipeline's `fail`, not a triage decision);
+ * - `not_run`: no result exists for the case.
+ */
+export type CaseStatus = 'extracted' | 'triaged_out' | 'invalid' | 'schema_failed' | 'not_run';
+
 /** What the pipeline produced for one document. */
 export interface CaseResult {
   id: string;
-  /** Triage ended in a label that is not a content type, so nothing was extracted. */
-  triagedOut: boolean;
+  status: CaseStatus;
+  /** Why a case is `invalid` or `schema_failed` (the pipeline's error code). */
+  reason?: string;
   /** Fields that survived `cleanFields`: name to value. */
   fields: Record<string, unknown>;
-  /** Fields the model returned without a page or a quote (they are dropped before storage). */
-  fieldsWithoutQuote: number;
+  /** Candidates the model returned without a quote or page. `cleanFields` drops them before storage, so this is informational. */
+  droppedUnquoted: number;
+  /** Fields that would be STORED without a quote. The spec target is 0; `cleanFields` should make that impossible. */
+  storedUnquoted: number;
   /** Did the pipeline flag the document as holding personal data? `null` = no flag exists to read. */
   piiFlagged: boolean | null;
   tokensIn: number;

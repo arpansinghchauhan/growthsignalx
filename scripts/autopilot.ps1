@@ -19,6 +19,7 @@ param(
   [int]$MaxLimitWaits = 12,         # give up after this many limit waits in a row
   [int]$MaxRetries = 6,             # RETRY outcomes in a row (15 minutes apart); standing grants back off for an hour instead of stopping
   [int]$IdleCheckMinutes = 30,      # standing grant: how often to look for new work when none is eligible (no model run is spent)
+  [int]$MinFreeMemoryMB = 3072,     # wait (never stop) before each run until this much physical memory is free; 0 = off
   [int]$MaxIdleChecks = 0,          # tests only: stop after this many idle checks in a row (0 = never)
   [int]$MaxCrashes = 3,             # runs in a row with no result line
   [string]$Model,                   # e.g. sonnet; overrides config
@@ -79,6 +80,29 @@ function Restore-Lost($stashes, $branches, $keep) {
     else { Write-Host "Restored unfinished branch $($b.Name) that a run deleted."; $res.Restored = $true }
   }
   return $res
+}
+# A deleted branch is excused ONLY when its ticket is verified merged (Jira, GitHub, green CI and the ledger, via reconcile)
+# AND every commit the snapshot held is contained in the verified merged head: the snapshot head equals it or is an
+# ancestor of it (a run may legitimately add commits before it merges). Anything unverified stays a restoration alarm.
+function Get-VerifiedMergedBranches($branches, $recByTicket) {
+  $keep = @()
+  $nowBranch = @(Get-BranchSnapshot | ForEach-Object { $_.Name })
+  foreach ($b in $branches) {
+    if ($nowBranch -contains $b.Name) { continue }
+    if ($b.Name -notmatch '^(GSX-\d+)-') { continue }
+    $t = $Matches[1]
+    if (-not $recByTicket.ContainsKey($t)) { $recByTicket[$t] = Test-Reconcile $t 'merged' }
+    $rec = $recByTicket[$t]
+    if (-not ($rec -and $rec.ok -and $rec.mergedHead)) { continue }
+    $mh = "$($rec.mergedHead)"
+    if ($mh -notmatch '^[0-9a-f]{40}$' -or $b.Sha -notmatch '^[0-9a-f]{40}$') { continue }
+    if ($b.Sha -eq $mh) { $keep += $b.Name; continue }
+    git cat-file -e "$mh^{commit}" 2>$null
+    if ($LASTEXITCODE -ne 0) { git fetch -q origin $mh 2>$null | Out-Null }
+    git merge-base --is-ancestor $b.Sha $mh 2>$null
+    if ($LASTEXITCODE -eq 0) { $keep += $b.Name }
+  }
+  return $keep
 }
 function Save-Recovery($stashes, $branches, $status) {
   [IO.File]::WriteAllText($recoveryFile, (@{ status = $status; at = (Get-Date).ToString('s'); stashes = @($stashes); branches = @($branches) } | ConvertTo-Json -Depth 4), $utf8)
@@ -151,8 +175,9 @@ try {
     $standing = $true
     # An explicit -MaxTickets is a runner-level bound for a supervised first run; by default there is none.
     if (-not $PSBoundParameters.ContainsKey('MaxTickets')) { $MaxTickets = [int]::MaxValue }
-    $maxRunMin = [double]$auth.limits.maxRunMinutes; $maxRunUsd = [double]$auth.limits.maxRunUsd
-    $maxDayMin = [double]$auth.limits.maxDailyMinutes; $maxDayUsd = [double]$auth.limits.maxDailyUsd
+    $maxRunMin = [double]$auth.limits.maxRunMinutes
+    # The per-run limit is a hung-process watchdog. There is no daily cap and no dollar cap (owner directive, AECO-23 comment
+    # 10138): runtime and estimated cost are telemetry. limits.maxDailyMinutes in an older grant is ignored.
   } else {
     if ($auth.maxTickets -lt $MaxTickets) { $MaxTickets = [int]$auth.maxTickets }
     # The grant's ceilings are enforced, never merely printed; runtime and cost carry across restarts (usage.json).
@@ -173,7 +198,13 @@ try {
   if ($cfg.fallbackModel -and $can['--fallback-model']) { $baseArgs += @('--fallback-model', $cfg.fallbackModel) }
   if ($cfg.disableSlashCommands -and $can['--disable-slash-commands']) { $baseArgs += '--disable-slash-commands' }
 
-  if ($terminal -eq 'unknown' -and (-not $can['--max-budget-usd'] -or -not $can['--output-format'])) { $terminal = 'unsupported-limit'; Write-Host 'The installed CLI cannot enforce the budget or return structured usage. Stopping.' }
+  if ($terminal -eq 'unknown' -and -not $can['--output-format']) { $terminal = 'unsupported-limit'; Write-Host 'The installed CLI cannot return structured usage. Stopping.' }
+  if ($terminal -eq 'unknown' -and -not $standing -and -not $can['--max-budget-usd']) { $terminal = 'unsupported-limit'; Write-Host 'The installed CLI cannot enforce the budget of a bounded grant. Stopping.' }
+  # Subscription only: any API key or cloud-provider route would bill per token, so refuse to run with one configured.
+  $paid = @('ANTHROPIC_API_KEY','ANTHROPIC_AUTH_TOKEN','CLAUDE_CODE_USE_BEDROCK','CLAUDE_CODE_USE_VERTEX','CLAUDE_CODE_USE_FOUNDRY') | Where-Object { [Environment]::GetEnvironmentVariable($_) }
+  if ($terminal -eq 'unknown' -and $paid) { $terminal = 'paid-api-configured'; Write-Host ("A paid API route is configured ({0}). Autopilot uses the subscription only. Remove it and start again." -f ($paid -join ', ')) }
+  # Keep test workers small: leftover Jest/Vitest worker pools were the cause of repeated low-memory kills.
+  if (-not $env:GSX_TEST_WORKERS) { $env:GSX_TEST_WORKERS = '2' }
   $prompt = Get-Content (Join-Path $repo 'docs\AUTOPILOT.md') -Raw
   if ($terminal -eq 'unknown') { $prompt += "`n`n## Authorization for this batch`n" + ((& node $gate summary --state-dir $StateDir) -join "`n") }
   $resumePrompt = 'You were interrupted by a usage limit. Continue exactly where you stopped: check git status, the open PR and the Jira issue first, do not redo finished steps, and end with the single AUTOPILOT result line.'
@@ -184,10 +215,32 @@ try {
   if ($terminal -eq 'unknown' -and (Test-Path $recoveryFile)) {
     $rc = $null; try { $rc = Get-Content $recoveryFile -Raw | ConvertFrom-Json } catch {}
     if ($rc -and $rc.status -eq 'in-run') {
-      $rr = Restore-Lost @($rc.stashes) @($rc.branches) @()
+      $recMerged = @{}
+      $keepVerified = @(Get-VerifiedMergedBranches @($rc.branches) $recMerged)
+      # A branch is excused only after its merge is recorded in the ledger by a live-authorized, successful 'complete'.
+      # (Reconcile has already required the Jira merge marker and In Review, so no second sync is run.) If recording fails,
+      # the branch is NOT excused: it is restored, the evidence stays intact and the batch stops for the owner.
+      $keepStart = @(); $completeFailed = @()
+      foreach ($k in $keepVerified) {
+        $kt = ($k -split '-')[0..1] -join '-'
+        $okc = $false
+        $gr = Test-Grant
+        if ($gr.ok -and $gr.grantDigest -eq $auth.grantDigest) { try { $cj = (& node $gate complete $kt --state-dir $StateDir) | ConvertFrom-Json; $okc = ($LASTEXITCODE -eq 0 -and $cj.ok) } catch { $okc = $false } }
+        if ($okc) { $keepStart += $k; Write-Host "Branch $k was deleted after a verified merge, now recorded as complete; not an alarm." }
+        else { $completeFailed += $kt; Write-Host "Could not record the verified merge of $kt in the ledger; restoring its branch and stopping for the owner." }
+      }
+      $rr = Restore-Lost @($rc.stashes) @($rc.branches) $keepStart
+      if ($completeFailed.Count -gt 0 -and -not $rr.Failed) { $rr = [pscustomobject]@{ Restored = $true; Failed = $false } }
       if ($rr.Failed) { $terminal = 'recovery-failed'; Write-Host 'Recovery of work from an interrupted run failed. Stopping for the owner.' }
       elseif ($rr.Restored) { $terminal = 'recovery-restored'; Write-Host 'Work lost by an interrupted run was restored. Stopping for the owner.' }
     }
+  }
+  # Standing grants settle a run that was cut off (crash, kill, reboot) from its measured elapsed time; no dollar figure is invented.
+  # Safe here: this process holds the single-instance lock, so nothing else is running.
+  if ($terminal -eq 'unknown' -and $standing) {
+    $si = $null; try { $si = (& node $usageTool 'settle-interrupted' $StateDir) | ConvertFrom-Json } catch {}
+    if (-not $si -or -not $si.ok) { $terminal = 'usage-unknown'; Write-Host 'Could not settle the accounting of an interrupted run. Stopping for the owner.' }
+    elseif ($si.settled) { Write-Host ("Settled an interrupted run from measured time ({0:N1} min); its dollar estimate is unknown and informational." -f [double]$si.minutes) }
   }
   $waits = 0; $retries = 0; $crashes = 0; $resumes = 0; $resumeId = $null
   # Standing mode: look for work with a deterministic, model-free gate call before every fresh run.
@@ -211,18 +264,6 @@ try {
     $use = Usage-Command 'get'
     if (-not $use.ok) { $terminal = 'usage-unknown'; Write-Host "Usage evidence unavailable: $($use.reason). Stopping."; break }
     if ($standing) {
-      # Daily caps renew at 00:00 UTC without owner action; reaching one waits, it never stops or loses state.
-      $dayMin = [double]$use.today.minutes; $dayUsd = [double]$use.today.usd
-      if ($dayMin -ge $maxDayMin -or $dayUsd -ge $maxDayUsd) {
-        $until = ([datetime]$use.today.nextResetAt).ToUniversalTime()
-        $secs = [Math]::Max(60, ($until - (Get-Date).ToUniversalTime()).TotalSeconds)
-        Write-Host ("Daily cap reached ({0:N1} min, USD {1:N2}). Waiting until {2:u}." -f $dayMin, $dayUsd, $until)
-        $idleChecks++
-        if ($MaxIdleChecks -gt 0 -and $idleChecks -ge $MaxIdleChecks) { $terminal = 'daily-cap'; break }
-        Write-State @{ authId = $authId; status = 'waiting-daily-cap'; resumeAt = $until.ToString('s'); sessionId = $resumeId; ticketsDone = $done }
-        if (-not (Wait-Interruptible $secs)) { $terminal = 'stopped'; break }
-        continue
-      }
       if (-not $resumeId) {
         $work = Test-WorkAvailable
         if ($null -eq $work) {
@@ -249,13 +290,28 @@ try {
       if ([double]$use.usd -ge $budgetCap) { $terminal = 'budget-limit'; Write-Host "Cost ceiling of USD $budgetCap reached. Stopping."; break }
     }
 
+    if ($MinFreeMemoryMB -gt 0) {
+      $freeMB = { [int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024) }
+      if ((& $freeMB) -lt $MinFreeMemoryMB) {
+        Write-Host ("Free memory {0} MB is below {1} MB. Waiting before the next run (nothing is lost)." -f (& $freeMB), $MinFreeMemoryMB)
+        Write-State @{ authId = $authId; status = 'waiting-memory'; sessionId = $resumeId; ticketsDone = $done }
+        while ((& $freeMB) -lt $MinFreeMemoryMB) {
+          $idleChecks++
+          if ($MaxIdleChecks -gt 0 -and $idleChecks -ge $MaxIdleChecks) { $terminal = 'memory-wait'; break }
+          if (-not (Wait-Interruptible 60)) { $terminal = 'stopped'; break }
+        }
+        if ($terminal -ne 'unknown') { break }
+      }
+    }
     $runId = 'run-{0}-{1}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), ([guid]::NewGuid().ToString('N'))
     $log = Join-Path $StateDir "$runId.json"
     $cliArgs = @() + $baseArgs
-    $remainingBudget = if ($standing) { [Math]::Floor([Math]::Min($maxRunUsd, $maxDayUsd - $dayUsd) * 10000) / 10000 } else { [Math]::Floor(($budgetCap - [double]$use.usd) * 10000) / 10000 }
-    if ($cfg.maxBudgetUsd -gt 0) { $remainingBudget = [Math]::Min($remainingBudget, [double]$cfg.maxBudgetUsd) }
-    if ($remainingBudget -le 0) { $terminal = 'budget-limit'; break }
-    $cliArgs += @('--max-budget-usd', $remainingBudget.ToString('0.0000', [Globalization.CultureInfo]::InvariantCulture))
+    if (-not $standing) {
+      $remainingBudget = [Math]::Floor(($budgetCap - [double]$use.usd) * 10000) / 10000
+      if ($cfg.maxBudgetUsd -gt 0) { $remainingBudget = [Math]::Min($remainingBudget, [double]$cfg.maxBudgetUsd) }
+      if ($remainingBudget -le 0) { $terminal = 'budget-limit'; break }
+      $cliArgs += @('--max-budget-usd', $remainingBudget.ToString('0.0000', [Globalization.CultureInfo]::InvariantCulture))
+    }
     if ($resumeId -and $can['--resume']) { $sessionId = $resumeId; $cliArgs += @('--resume', $resumeId); $stdin = $resumePrompt; $mode = 'resume' }
     else { $sessionId = [guid]::NewGuid().ToString(); if ($can['--session-id']) { $cliArgs += @('--session-id', $sessionId) }; $stdin = $prompt; $mode = 'fresh' }
     Write-Host ("`n=== {0} ({1}) {2}/{3} tickets done; log {4}" -f $runId, $mode, $done, $MaxTickets, $log)
@@ -263,7 +319,7 @@ try {
 
     $stashBefore = @(Get-StashSnapshot); $branchBefore = @(Get-BranchSnapshot)
     Save-Recovery $stashBefore $branchBefore 'in-run'   # persisted BEFORE the process starts
-    $capSec = if ($standing) { [Math]::Min($maxRunMin, $maxDayMin - $dayMin) * 60 } else { ([double]$MaxRuntimeMinutes - [double]$use.minutes) * 60 }
+    $capSec = if ($standing) { $maxRunMin * 60 } else { ([double]$MaxRuntimeMinutes - [double]$use.minutes) * 60 }
     if ($MaxRunSeconds -gt 0) { $capSec = [Math]::Min($capSec, $MaxRunSeconds) }
     $reservation = Usage-Command 'reserve' @($runId)
     if (-not $reservation.ok) { $terminal = 'usage-unknown'; Write-Host 'Could not reserve run accounting. Stopping.'; break }
@@ -290,7 +346,7 @@ try {
     $rec = $null; $keep = @()
     if ($r.outcome -eq 'CONTINUE') {
       $rec = Test-Reconcile $r.ticket $r.claim
-      if ($rec.ok -and $r.claim -eq 'merged' -and $rec.mergedHead) { $keep = @($branchBefore | Where-Object { $_.Name -like "$($r.ticket)-*" -and $_.Sha -eq $rec.mergedHead } | ForEach-Object { $_.Name }) }
+      if ($rec.ok -and $r.claim -eq 'merged' -and $rec.mergedHead) { $keep = @(Get-VerifiedMergedBranches @($branchBefore | Where-Object { $_.Name -like "$($r.ticket)-*" }) @{ $r.ticket = $rec }) }
     }
     $rr = Restore-Lost $stashBefore $branchBefore $keep
     if (-not $rr.Failed) { Save-Recovery (Get-StashSnapshot) (Get-BranchSnapshot) 'checked' }

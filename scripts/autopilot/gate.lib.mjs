@@ -97,15 +97,14 @@ export function validateAuthorization(a, now = new Date()) {
     );
   const L = a.limits ?? {};
   if (isStanding(a)) {
-    // No lifetime ceiling (that would be a renewal in disguise): every run and every UTC day is capped instead.
-    if (
-      !['maxRunMinutes', 'maxRunUsd', 'maxDailyMinutes', 'maxDailyUsd'].every((k) => positive(L[k]))
-    )
-      return bad(
-        'limits.maxRunMinutes, maxRunUsd, maxDailyMinutes and maxDailyUsd must be positive',
-      );
-    if (L.maxRunUsd > L.maxDailyUsd || L.maxRunMinutes > L.maxDailyMinutes)
-      return bad('a per-run limit cannot exceed its daily limit');
+    // No lifetime ceiling (that would be a renewal in disguise). Each run has a wall-clock watchdog (maxRunMinutes) that
+    // kills a hung process; there is no daily productivity cap (owner directive, AECO-23 comment 10138).
+    // limits.maxDailyMinutes, maxRunUsd and maxDailyUsd may remain in an older grant (its digest is unchanged): they are
+    // validated if present but never enforced. Dollar figures are API-equivalent estimates on a flat-rate subscription.
+    if (!positive(L.maxRunMinutes)) return bad('limits.maxRunMinutes must be positive');
+    for (const k of ['maxDailyMinutes', 'maxRunUsd', 'maxDailyUsd'])
+      if (L[k] !== undefined && !positive(L[k]))
+        return bad(`limits.${k}, when present, must be positive`);
   } else if (!positive(L.maxRuntimeMinutes) || !positive(L.maxBudgetUsd))
     return bad(
       'limits.maxRuntimeMinutes and limits.maxBudgetUsd must be positive (cost/effort ceiling)',
@@ -138,7 +137,7 @@ const scopeLines = (a) =>
       ];
 const limitLine = (a) =>
   isStanding(a)
-    ? `Limits: per run ${a.limits.maxRunMinutes} min / USD ${a.limits.maxRunUsd}; per UTC day ${a.limits.maxDailyMinutes} min / USD ${a.limits.maxDailyUsd} (work waits for the next day when reached).`
+    ? `Limits: a hung-process watchdog of ${a.limits.maxRunMinutes} min per run. No daily or dollar limit is enforced: runtime and estimated cost are informational telemetry. Subscription-only: paid API or extra usage is never used.`
     : `Limits: ${a.limits.maxRuntimeMinutes} min, USD ${a.limits.maxBudgetUsd}.`;
 
 export const authorizationSummary = (a) =>

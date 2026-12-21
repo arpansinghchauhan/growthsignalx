@@ -7,7 +7,7 @@ import type { Adapter, AdapterContext, FetchedDocument, ListedItem } from '../ad
 import { AdapterRegistry } from '../adapters/adapter-registry';
 import type { HttpResponse, PoliteHttpClient } from '../http/polite-http-client';
 import type { DocumentRepository, NewDocument } from '../repositories/document.repository';
-import type { FetchRunRepository, NewFetchRun } from '../repositories/fetch-run.repository';
+import type { NewFetchRun } from '../repositories/fetch-run.repository';
 import type { SourceRepository } from '../repositories/source.repository';
 import { ArchiveService } from '../services/archive.service';
 import { FetchService } from '../services/fetch.service';
@@ -139,6 +139,7 @@ export function harness(source: Source = sourceRow()): Harness {
   sources.rows.push(source);
   const documents = new FakeDocumentRepository();
   const runs = new FakeFetchRunRepository();
+  sources.runs = runs;
   const storage = new MemoryDriver();
   const adapter = new ScriptedAdapter(source.key);
   const emitter = new EventEmitter2({ wildcard: true });
@@ -167,7 +168,6 @@ export function harness(source: Source = sourceRow()): Harness {
   const service = new TestFetchService(
     sources as unknown as SourceRepository,
     documents as unknown as DocumentRepository,
-    runs as unknown as FetchRunRepository,
     new AdapterRegistry([adapter]),
     archive,
     http as unknown as PoliteHttpClient,

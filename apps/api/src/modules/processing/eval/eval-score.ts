@@ -1,5 +1,5 @@
 import { normalizeForQuote } from '../ai/schemas';
-import type { CaseResult, EvalPrices, ExpectedCase } from './eval-types';
+import type { CaseResult, CaseStatus, EvalPrices, ExpectedCase } from './eval-types';
 
 export const TARGETS = {
   lastDate: 0.9,
@@ -49,7 +49,10 @@ export interface EvalScores {
   perField: Record<string, Ratio>;
   lastDate: Ratio;
   keyFields: Ratio;
-  fieldsWithoutQuote: number;
+  /** Fields that would be stored without a quote (target 0). */
+  storedUnquoted: number;
+  /** Candidates the model returned without a quote and `cleanFields` dropped (informational, not the target). */
+  droppedUnquoted: number;
   piiRecall: Ratio;
   /** Documents with a named list whose flag could not be read. */
   piiUnmeasured: number;
@@ -60,6 +63,15 @@ export interface EvalScores {
   costPerDocumentUsd: number | null;
   projectedMonthlyUsd: number | null;
   setProblems: string[];
+  /** How many cases ended in each status; a case with no result counts as `not_run`. */
+  statuses: Record<CaseStatus, number>;
+  /** `real` only when a real model answered; a mock run never qualifies. */
+  mode: 'real' | 'mock';
+  /**
+   * Reasons this run cannot support a pass/fail claim (mock model, incomplete set, a case that was not extracted).
+   * Empty means every target can be judged. A target can still be reported as MISSED while unqualified.
+   */
+  qualification: string[];
 }
 
 /** The set must have ≥5 DevLys PDFs and ≥3 documents with named lists, 20 in all (§8). */
@@ -77,6 +89,7 @@ export function scoreEval(
   cases: ExpectedCase[],
   results: CaseResult[],
   prices?: EvalPrices,
+  mode: 'real' | 'mock' = 'mock',
 ): EvalScores {
   const byId = new Map(results.map((result) => [result.id, result]));
   const perFieldCounts = new Map<string, { correct: number; total: number }>();
@@ -84,7 +97,15 @@ export function scoreEval(
   let keyFields = { correct: 0, total: 0 };
   let pii = { correct: 0, total: 0 };
   let piiUnmeasured = 0;
-  let fieldsWithoutQuote = 0;
+  let storedUnquoted = 0;
+  let droppedUnquoted = 0;
+  const statuses: Record<CaseStatus, number> = {
+    extracted: 0,
+    triaged_out: 0,
+    invalid: 0,
+    schema_failed: 0,
+    not_run: 0,
+  };
   let tokensIn = 0;
   let tokensOut = 0;
 
@@ -109,8 +130,10 @@ export function scoreEval(
       if (result?.piiFlagged === null || result === undefined) piiUnmeasured += 1;
       else pii = { correct: pii.correct + (result.piiFlagged ? 1 : 0), total: pii.total + 1 };
     }
+    statuses[result?.status ?? 'not_run'] += 1;
     if (result) {
-      fieldsWithoutQuote += result.fieldsWithoutQuote;
+      storedUnquoted += result.storedUnquoted;
+      droppedUnquoted += result.droppedUnquoted;
       tokensIn += result.tokensIn;
       tokensOut += result.tokensOut;
     }
@@ -129,7 +152,8 @@ export function scoreEval(
     perField,
     lastDate: ratio(lastDate.correct, lastDate.total),
     keyFields: ratio(keyFields.correct, keyFields.total),
-    fieldsWithoutQuote,
+    storedUnquoted,
+    droppedUnquoted,
     piiRecall: ratio(pii.correct, pii.total),
     piiUnmeasured,
     tokensIn,
@@ -139,7 +163,28 @@ export function scoreEval(
     projectedMonthlyUsd:
       costPerDocumentUsd === null ? null : costPerDocumentUsd * DOCUMENTS_PER_DAY * DAYS_PER_MONTH,
     setProblems: checkSetShape(cases),
+    statuses,
+    mode,
+    qualification: qualify(cases, statuses, mode),
   };
+}
+
+function qualify(
+  cases: ExpectedCase[],
+  statuses: Record<CaseStatus, number>,
+  mode: 'real' | 'mock',
+): string[] {
+  const reasons: string[] = [];
+  if (cases.length === 0) reasons.push('no labelled documents were evaluated');
+  if (mode === 'mock') reasons.push('a mock model answered, so no result describes the real model');
+  reasons.push(...checkSetShape(cases));
+  const notExtracted = cases.length - statuses.extracted;
+  if (notExtracted > 0) {
+    reasons.push(
+      `${notExtracted} of ${cases.length} case(s) did not reach extraction (triaged out ${statuses.triaged_out}, invalid ${statuses.invalid}, schema failed ${statuses.schema_failed}, not run ${statuses.not_run})`,
+    );
+  }
+  return reasons;
 }
 
 export interface TargetVerdict {
@@ -153,36 +198,54 @@ export interface TargetVerdict {
 const pct = (r: Ratio): string =>
   r.rate === null ? 'not measured' : `${(r.rate * 100).toFixed(1)}% (${r.correct}/${r.total})`;
 
+/** Qualified runs can pass; an unqualified run can still show a miss, but never a pass. */
+function verdict(computed: boolean | null, scores: EvalScores): boolean | null {
+  if (computed === null) return null;
+  return scores.qualification.length === 0 ? computed : computed ? null : false;
+}
+
 export function judgeTargets(scores: EvalScores): TargetVerdict[] {
   const atLeast = (r: Ratio, min: number): boolean | null =>
     r.rate === null ? null : r.rate >= min;
+  const extracted = scores.statuses.extracted;
   return [
     {
       name: 'lastDate correct',
       target: '≥ 90%',
       actual: pct(scores.lastDate),
-      met: atLeast(scores.lastDate, TARGETS.lastDate),
+      met: verdict(atLeast(scores.lastDate, TARGETS.lastDate), scores),
     },
     {
       name: 'Key fields correct',
       target: '≥ 85%',
       actual: pct(scores.keyFields),
-      met: atLeast(scores.keyFields, TARGETS.keyFields),
+      met: verdict(atLeast(scores.keyFields, TARGETS.keyFields), scores),
     },
     {
       name: 'Fields without a quote',
-      target: '0',
-      actual: String(scores.fieldsWithoutQuote),
-      met: scores.fieldsWithoutQuote === TARGETS.fieldsWithoutQuote,
+      target: '0 stored',
+      actual:
+        extracted === 0
+          ? 'not measured (no document reached extraction)'
+          : `${scores.storedUnquoted} stored (${scores.droppedUnquoted} unquoted candidate(s) dropped before storage)`,
+      met: verdict(
+        extracted === 0 ? null : scores.storedUnquoted === TARGETS.fieldsWithoutQuote,
+        scores,
+      ),
     },
     {
       name: 'PII flagged',
       target: '100%',
       actual:
-        scores.piiUnmeasured > 0
-          ? `${pct(scores.piiRecall)}; ${scores.piiUnmeasured} document(s) unreadable`
-          : pct(scores.piiRecall),
-      met: scores.piiUnmeasured > 0 ? null : atLeast(scores.piiRecall, TARGETS.piiRecall),
+        scores.mode === 'mock'
+          ? 'not measured (mock run; real PII evaluation connects after GSX-25)'
+          : scores.piiUnmeasured > 0
+            ? `${pct(scores.piiRecall)}; ${scores.piiUnmeasured} document(s) unreadable (real PII evaluation connects after GSX-25)`
+            : pct(scores.piiRecall),
+      met:
+        scores.mode === 'mock' || scores.piiUnmeasured > 0
+          ? null
+          : verdict(atLeast(scores.piiRecall, TARGETS.piiRecall), scores),
     },
   ];
 }

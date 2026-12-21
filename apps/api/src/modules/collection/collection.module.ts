@@ -8,6 +8,6 @@ import { SourcesService } from './services/sources.service';
 @Module({
   imports: [DatabaseModule, CitiesModule],
   providers: [SourcesService, SourceRepository, RequestContextService],
-  exports: [SourcesService],
+  exports: [SourcesService, SourceRepository],
 })
 export class CollectionModule {}

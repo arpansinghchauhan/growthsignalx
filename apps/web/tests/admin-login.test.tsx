@@ -103,7 +103,12 @@ describe('admin login form', () => {
 
   it('forces a password change before entering when the account must change it', async () => {
     routes['/api/v1/auth/login'] = () => ok({ accessToken: 't', expiresIn: 900, user: user(true) });
-    routes['/api/v1/auth/password'] = () => ok(null);
+    routes['/api/v1/auth/password'] = () => {
+      // After the change the API issues clean tokens on refresh; the first refresh (page load) was a 401.
+      routes['/api/v1/auth/refresh'] = () =>
+        ok({ accessToken: 'clean', expiresIn: 900, user: user(false) });
+      return ok(null);
+    };
     routes['/api/v1/auth/me'] = () => ok(user(false));
     mount();
     await screen.findByLabelText(hi.admin.login.email);
@@ -129,6 +134,7 @@ describe('admin login form', () => {
     fill(hi.admin.change.confirm, 'a-much-longer-password');
     fireEvent.click(screen.getByRole('button', { name: hi.admin.change.submit }));
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/admin'));
+    expect(calls.filter((c) => c.path.endsWith('/refresh'))).toHaveLength(2);
     expect(calls.find((c) => c.path.endsWith('/password'))?.body).toEqual({
       currentPassword: 'bootstrap-password-1',
       newPassword: 'a-much-longer-password',

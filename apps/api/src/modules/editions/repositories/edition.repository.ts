@@ -17,10 +17,10 @@ export class EditionRepository {
     return this.prisma.edition.findMany();
   }
 
-  /** All or nothing. */
+  /** All or nothing. `skipDuplicates` lets a second booting process lose the race without failing. */
   async applySync({ create, update }: EditionSyncPlan): Promise<void> {
     await this.prisma.$transaction([
-      this.prisma.edition.createMany({ data: create }),
+      this.prisma.edition.createMany({ data: create, skipDuplicates: true }),
       ...update.map((edition) =>
         this.prisma.edition.update({ where: { slug: edition.slug }, data: edition }),
       ),
