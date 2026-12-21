@@ -12,11 +12,15 @@ export const SPELLINGS: Record<string, string> = {
   आंबेडकर: 'ambedkar',
   सिंह: 'singh',
   सिंहपुर: 'singhpur',
+  फूलबाग: 'phool-bagh',
 
   // Hindi words.
   योजना: 'yojana',
   योजनाओं: 'yojanaon',
   योजनाएं: 'yojanayen',
+  योजनायें: 'yojanayen',
+  योजनाये: 'yojanayen',
+  योजनाए: 'yojanayen',
   गांव: 'gaon',
   में: 'mein',
   लिए: 'liye',
@@ -79,10 +83,32 @@ export const SPELLINGS: Record<string, string> = {
   स्टेशन: 'station',
   पुलिस: 'police',
   ड्राइविंग: 'driving',
+  होमगार्ड: 'home-guard',
+  एडमिट: 'admit',
+  रिजल्ट: 'result',
+  फ्री: 'free',
+  मशीन: 'machine',
+  इंटरव्यू: 'interview',
+  अप्रेंटिस: 'apprentice',
+  काउंसलिंग: 'counselling',
+  रजिस्ट्री: 'registry',
+  सब्सिडी: 'subsidy',
+  फोन: 'phone',
+  स्मार्टफोन: 'smartphone',
+  फाइल: 'file',
+  फंड: 'fund',
+  टूलकिट: 'toolkit',
+  पंप: 'pump',
+  ड्रोन: 'drone',
+  सर्किल: 'circle',
+  रेट: 'rate',
+  रिकॉर्ड: 'record',
+  अवार्ड: 'award',
+  वार्डन: 'warden',
 };
 
 /**
  * Second halves of compound words. The word is split before them, because the vowel rules cannot
  * see where one word ends inside another ("लोक" + "सभा", not "lokasbha").
  */
-export const COMPOUND_ENDINGS = ['सभा', 'गंज', 'योजना', 'कार्ड', 'धारक'];
+export const COMPOUND_ENDINGS = ['सभा', 'गंज', 'योजना', 'कार्ड', 'धारक', 'नगर'];

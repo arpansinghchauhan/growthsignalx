@@ -18,3 +18,4 @@ Spec: [../../features/Feature003.md](../../features/Feature003.md). Slices: 9. G
 
 - GSX-19: see Jira (scheduler wiring, admin sources endpoints and page, Playwright helper)
 - GSX-82: Blocked by none. Follow-ups: the two points above.
+- GSX-83: Blocked by none.
