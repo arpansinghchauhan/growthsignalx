@@ -17,6 +17,8 @@ const { AiCallService } = require('./dist/modules/processing/ai/ai-call.service'
 const { MockAiClient } = require('./dist/modules/processing/ai/mock-ai-client');
 const { PiiStaleSnapshotError } = require('./dist/modules/processing/repositories/record.repository');
 const { PiiService, PiiIncompleteError } = require('./dist/modules/processing/services/pii.service');
+const { RecordPipelineRepository } = require('./dist/modules/processing/repositories/record-pipeline.repository');
+const { DedupeService } = require('./dist/modules/processing/services/dedupe.service');
 
 const NAME = 'Testnaam Kumar';
 const PHONE = '9876543210';
@@ -96,20 +98,103 @@ const KEY = 'int_pii_probe';
   st = await state(b);
   out.monotonic = { risk: st.rec.hasPersonalDataRisk, docFlag: st.doc.containsPersonalData };
 
-  // atomic: a failure inside the transaction leaves the record, evidence and flags untouched
+  // atomic: the CAS write and the evidence edits succeed first, then the LAST write fails (an intake item that does
+  // not exist). Everything before it must roll back. The genuine expected snapshot is supplied, so the early
+  // writes really are attempted and the failure is the intended late one, not a missing argument.
   const c = await seed('सूची');
   const before = await state(c);
-  let failed = false;
+  const missingIntake = randomUUID();
+  let thrown = null;
   try {
     await new RecordRepository(prisma).applyPii(c.id,
       { titleHi: 'changed', summaryHi: null, whatToDoHi: null, issuingBody: null, tags: [], suggestedAudiences: [],
         suggestedAreas: [], hasPersonalDataRisk: true, evidenceQuotes: [], evidenceDeleteIds: before.rec.evidence.map((e) => e.id) },
-      { documentId: c.doc.id, flagDocument: true, intakeItemId: randomUUID(),
-        intakeUpdate: { rawText: null, promptVersion: 'x', model: 'x', tokensIn: 0, tokensOut: 0, error: null }, complete: true });
-  } catch (e) { failed = true; }
+      { expected: { version: before.rec.version, lifecycle: before.rec.lifecycle, publishedAt: before.rec.publishedAt },
+        documentIds: [c.doc.id], flagDocuments: true,
+        intakeUpdates: [{ intakeItemId: missingIntake,
+          data: { rawText: null, promptVersion: 'x', model: 'x', tokensIn: 0, tokensOut: 0, error: null } }],
+        complete: true });
+  } catch (e) { thrown = e; }
   const after = await state(c);
-  out.atomic = { failed, titleKept: after.rec.titleHi === before.rec.titleHi, evidenceKept: after.rec.evidence.length === 2,
-    risk: after.rec.hasPersonalDataRisk, docFlag: after.doc.containsPersonalData, unchecked: after.rec.piiCheckedAt === null };
+  out.atomic = { failedForMissingIntake: thrown !== null && !(thrown instanceof PiiStaleSnapshotError) && /not found|P2025|No record/i.test(String(thrown.code ?? '') + ' ' + String(thrown.message ?? '')),
+    notStale: !(thrown instanceof PiiStaleSnapshotError),
+    titleKept: after.rec.titleHi === before.rec.titleHi, evidenceKept: after.rec.evidence.length === 2,
+    versionKept: after.rec.version === before.rec.version, risk: after.rec.hasPersonalDataRisk, docFlag: after.doc.containsPersonalData,
+    unchecked: after.rec.piiCheckedAt === null };
+
+  // concurrency: two checks that read the same version race; exactly one wins and the version moves exactly once
+  const e = await seed('सूची');
+  const base = await state(e);
+  const apply = (marker) => new RecordRepository(prisma).applyPii(e.id,
+    { titleHi: marker, summaryHi: null, whatToDoHi: null, issuingBody: null, tags: [], suggestedAudiences: [],
+      suggestedAreas: [], hasPersonalDataRisk: false, evidenceQuotes: [], evidenceDeleteIds: [] },
+    { expected: { version: base.rec.version, lifecycle: base.rec.lifecycle, publishedAt: base.rec.publishedAt },
+      documentIds: [e.doc.id], flagDocuments: false,
+      intakeUpdates: [{ intakeItemId: e.item.id, data: { rawText: null, promptVersion: 'x', model: 'x', tokensIn: 0, tokensOut: 0, error: null } }],
+      complete: true });
+  const settled = await Promise.allSettled([apply('first'), apply('second')]);
+  const won = await state(e);
+  out.concurrent = { fulfilled: settled.filter((r) => r.status === 'fulfilled').length,
+    stale: settled.filter((r) => r.status === 'rejected' && r.reason instanceof PiiStaleSnapshotError).length,
+    versionMovedOnce: won.rec.version === base.rec.version + 1,
+    certifiedAtCurrent: won.rec.piiCheckedVersion === won.rec.version && won.rec.piiCheckedAt !== null,
+    titleFromWinner: ['first', 'second'].includes(won.rec.titleHi) };
+  // a certificate goes stale when anything else moves the version afterwards
+  await prisma.record.update({ where: { id: e.id }, data: { version: { increment: 1 } } });
+  const moved = await state(e);
+  out.concurrent.staleAfterChange = moved.rec.piiCheckedVersion !== moved.rec.version;
+
+  // combined path: PII certificate -> dedupe; a merge invalidates the survivor, re-checks ALL its documents, carries risk
+  answer = JSON.stringify({ containsPersonalData: false, personalValues: [] });
+  const dedupeEvents = new EventEmitter2();
+  const dedupe = new DedupeService(new RecordPipelineRepository(prisma), dedupeEvents);
+  const link = 'https://example.invalid/scheme/' + randomUUID();
+  const target = await seed('सूची');
+  const dup = await seed('सूची');
+  for (const s of [target, dup]) {
+    await prisma.record.update({ where: { id: s.id }, data: { issuingBody: 'Probe Body ' + link, titleHi: 'योजना आवेदन सूची नोटिस', contentType: 'benefit' } });
+  }
+  // pending: neither record has a certificate yet, so dedupe must not advance or merge anything
+  const pendingResult = await dedupe.run(dup.id);
+  const dupPending = await prisma.record.findUnique({ where: { id: dup.id } });
+  out.combined = { pendingAdvanced: pendingResult !== null, pendingMerged: dupPending.deletedAt !== null };
+  // incomplete check: stripped and flagged, but never certified, so dedupe still does not advance it
+  answer = 'not json';
+  try { await service.run(dup.item.id); } catch (err) { /* incomplete, expected */ }
+  out.combined.incompleteAdvanced = (await dedupe.run(dup.id)) !== null;
+  // complete checks for both records
+  answer = JSON.stringify({ containsPersonalData: true, personalValues: [NAME, PHONE] });
+  await service.run(dup.item.id);
+  answer = JSON.stringify({ containsPersonalData: false, personalValues: [] });
+  await service.run(target.item.id);
+  // the target itself is clean: only the duplicate's risk can make the survivor risky after the merge
+  await prisma.record.update({ where: { id: target.id }, data: { hasPersonalDataRisk: false } });
+  const targetBefore = await prisma.record.findUnique({ where: { id: target.id } });
+  const dupBefore = await prisma.record.findUnique({ where: { id: dup.id } });
+  out.combined.certified = targetBefore.piiCheckedVersion === targetBefore.version && dupBefore.piiCheckedVersion === dupBefore.version;
+  out.combined.dupRisk = dupBefore.hasPersonalDataRisk;
+  out.combined.targetRiskBefore = targetBefore.hasPersonalDataRisk;
+  // same notice: fold the duplicate into the target (a corrigendum would also copy evidence)
+  await new RecordPipelineRepository(prisma).mergeDuplicate(target.id, dup.id, false);
+  const merged = await prisma.record.findUnique({ where: { id: target.id } });
+  const movedItems = await prisma.intakeItem.findMany({ where: { recordId: target.id } });
+  out.combined.afterMerge = { versionMoved: merged.version > targetBefore.version, uncertified: merged.piiCheckedAt === null && merged.piiCheckedVersion === null,
+    riskCarried: merged.hasPersonalDataRisk === true, dupDeleted: (await prisma.record.findUnique({ where: { id: dup.id } })).deletedAt !== null,
+    intakeItems: movedItems.length };
+  out.combined.advancedWhileStale = (await dedupe.run(target.id)) !== null;
+  // the re-check reads BOTH documents and re-certifies at the new version
+  answer = JSON.stringify({ containsPersonalData: false, personalValues: [] });
+  const reads = [];
+  const recheck = new PiiService(
+    new IntakeItemRepository(prisma), new DocumentRepository(prisma), new RecordRepository(prisma),
+    { get: async () => Buffer.from('png') },
+    new AiCallService(new MockAiClient((req) => { reads.push(req.task); return answer; })), config, events,
+  );
+  await recheck.run(target.item.id);
+  const rechecked = await prisma.record.findUnique({ where: { id: target.id } });
+  out.combined.recheck = { documentsRead: reads.length, certifiedAtCurrent: rechecked.piiCheckedVersion === rechecked.version && rechecked.piiCheckedAt !== null,
+    riskStillCarried: rechecked.hasPersonalDataRisk === true, bothDocsFlagged: (await prisma.document.findMany({ where: { id: { in: [target.doc.id, dup.doc.id] } } })).every((d) => d.containsPersonalData) };
+  out.combined.advancesAfterRecheck = (await dedupe.run(target.id)) !== null;
 
   // stale snapshot: the record changes while the model runs; nothing is written or certified
   for (const [label, change] of [
@@ -186,12 +271,45 @@ describe('pii step on the real database', () => {
     expect(result.stale_version).toEqual(untouched);
     expect(result.stale_published).toEqual(untouched);
     expect(result.atomic).toEqual({
-      failed: true,
+      failedForMissingIntake: true,
+      notStale: true,
       titleKept: true,
       evidenceKept: true,
+      versionKept: true,
       risk: false,
       docFlag: false,
       unchecked: true,
+    });
+    expect(result.concurrent).toEqual({
+      fulfilled: 1,
+      stale: 1,
+      versionMovedOnce: true,
+      certifiedAtCurrent: true,
+      titleFromWinner: true,
+      staleAfterChange: true,
+    });
+    expect(result.combined).toEqual({
+      pendingAdvanced: false,
+      pendingMerged: false,
+      incompleteAdvanced: false,
+      certified: true,
+      dupRisk: true,
+      targetRiskBefore: false,
+      afterMerge: {
+        versionMoved: true,
+        uncertified: true,
+        riskCarried: true,
+        dupDeleted: true,
+        intakeItems: 2,
+      },
+      advancedWhileStale: false,
+      recheck: {
+        documentsRead: 2,
+        certifiedAtCurrent: true,
+        riskStillCarried: true,
+        bothDocsFlagged: true,
+      },
+      advancesAfterRecheck: true,
     });
   }, 180_000);
 });

@@ -11,9 +11,13 @@ import { AiCallService } from './ai/ai-call.service';
 import { AI_CLIENT, type AiClient } from './ai/ai-client';
 import { AnthropicAiClient } from './ai/anthropic-ai-client';
 import { MockAiClient } from './ai/mock-ai-client';
+import { AvailabilityJob } from './jobs/availability.job';
+import { DedupeJob } from './jobs/dedupe.job';
 import { ExtractJob } from './jobs/extract.job';
 import { PiiJob } from './jobs/pii.job';
+import { IntakeSweeperService } from './services/intake-sweeper.service';
 import { RenderJob } from './jobs/render.job';
+import { ScoreJob } from './jobs/score.job';
 import { TriageJob } from './jobs/triage.job';
 import { DocumentArchivedListener } from './listeners/document-archived.listener';
 import { DocumentRenderedListener } from './listeners/document-rendered.listener';
@@ -21,12 +25,15 @@ import { RecordDraftedListener } from './listeners/record-drafted.listener';
 import { HTML_RENDERER, PlaywrightHtmlRenderer } from './render/html-renderer';
 import { MupdfPdfRenderer, PDF_RENDERER } from './render/pdf-renderer';
 import { IntakeItemRepository } from './repositories/intake-item.repository';
+import { RecordPipelineRepository } from './repositories/record-pipeline.repository';
 import { RecordRepository } from './repositories/record.repository';
+import { DedupeService } from './services/dedupe.service';
 import { ExtractService } from './services/extract.service';
 import { PiiService } from './services/pii.service';
 import { IntakeService } from './services/intake.service';
 import { RenderService } from './services/render.service';
 import { RescueService } from './services/rescue.service';
+import { ScoreService } from './services/score.service';
 import { TriageService } from './services/triage.service';
 
 /**
@@ -62,6 +69,7 @@ import { TriageService } from './services/triage.service';
     RenderService,
     RenderJob,
     IntakeService,
+    IntakeSweeperService,
     TriageService,
     TriageJob,
     ExtractService,
@@ -69,9 +77,15 @@ import { TriageService } from './services/triage.service';
     PiiService,
     PiiJob,
     RescueService,
-    RecordDraftedListener,
+    RecordPipelineRepository,
+    DedupeService,
+    DedupeJob,
+    ScoreService,
+    ScoreJob,
+    AvailabilityJob,
     DocumentArchivedListener,
     DocumentRenderedListener,
+    RecordDraftedListener,
   ],
   exports: [RescueService],
 })
@@ -82,6 +96,9 @@ export class ProcessingModule implements OnApplicationBootstrap {
     private readonly triageJob: TriageJob,
     private readonly extractJob: ExtractJob,
     private readonly piiJob: PiiJob,
+    private readonly dedupeJob: DedupeJob,
+    private readonly scoreJob: ScoreJob,
+    private readonly availabilityJob: AvailabilityJob,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -89,5 +106,8 @@ export class ProcessingModule implements OnApplicationBootstrap {
     await this.queue.consume(this.triageJob);
     await this.queue.consume(this.extractJob);
     await this.queue.consume(this.piiJob);
+    await this.queue.consume(this.dedupeJob);
+    await this.queue.consume(this.scoreJob);
+    await this.queue.consume(this.availabilityJob);
   }
 }

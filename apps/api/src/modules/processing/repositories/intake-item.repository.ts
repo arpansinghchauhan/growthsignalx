@@ -23,8 +23,22 @@ export class IntakeItemRepository {
     return this.prisma.intakeItem.findUnique({ where: { id } });
   }
 
+  /** Every intake item that points at a record, with the source document of each (a merge repoints more in). */
+  findByRecordId(recordId: string): Promise<IntakeItem[]> {
+    return this.prisma.intakeItem.findMany({ where: { recordId }, orderBy: { createdAt: 'asc' } });
+  }
+
   findByDocumentId(documentId: string): Promise<IntakeItem | null> {
     return this.prisma.intakeItem.findUnique({ where: { documentId } });
+  }
+
+  /** Items still `new` since before `olderThan`: their render job was lost (oldest first). */
+  findStaleNew(olderThan: Date, limit: number): Promise<IntakeItem[]> {
+    return this.prisma.intakeItem.findMany({
+      where: { status: 'new', createdAt: { lt: olderThan } },
+      orderBy: { createdAt: 'asc' },
+      take: limit,
+    });
   }
 
   /** One item per document: a second call for the same document adds nothing. */

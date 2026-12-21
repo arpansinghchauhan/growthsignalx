@@ -21,9 +21,12 @@ Last updated: 2026-12-15
 | 2026-12-17 | Feature003 (GSX-20) | Kanpur parsers: district office notices, tenders, recruitment, past notices (paged crawl), Nagar Nigam tenders, KDA home; generic `HtmlListAdapter` | Shipped |
 | 2026-12-17 | Feature003 (GSX-21) | UP state and national parsers: cabinet and CM press, UPSSSC and UPPSC (visible-upto in `listingExtra`), UPBOCW, MSME schemes, RBI RSS, PIB RSS (feed discovery incl. Lucknow); generic `RssAdapter` | Shipped |
 | 2026-12-16 | Feature003 (GSX-22) | `pnpm reach`: reachability probe of every adapter URL (status, TLS, time, captcha/login, robots) writing `docs/REACHABILITY.md`; manual sources verified in config | Shipped (report to be generated on the India server) |
+| 2026-12-17 | Feature003 (GSX-82) | Collector hardening: SSRF guard on every hop, streamed size cap, atomic run recording, per-item robots refusal, TLS/EPROTO classification | In review |
+| 2026-12-17 | Feature003 (GSX-81) | Collection wiring: scheduler enqueues `collection.fetch` from source crons (IST), admin sources and documents endpoints, `/admin/sources` page, Playwright transport for `needsJs` sources | In review |
 | 2026-12-16 | Feature004 (GSX-23) | Intake model and render step: `IntakeItem`, `processing.render` job (PDF → page images via mupdf only, images pass through, HTML → screenshot + main text), intake opened for every archived document | Shipped |
 | 2026-12-16 | Feature004 (GSX-24) | Triage and extract: `AI_CLIENT` (Anthropic or deterministic mock), `processing.triage` and `processing.extract` jobs, zod-validated model output with 2 retries then `AI_OUTPUT_INVALID`, a draft `Record` with `RecordFieldEvidence` (page + quote per field, fields without them dropped), prompt/model/token logging, rescue service | Shipped |
 | 2026-12-17 | Feature004 (GSX-25) | Personal-data detection and stripping: `processing.pii` job after extract (regex for Indian mobiles, Aadhaar-like numbers and house addresses, plus model-read name lists), strips record text, evidence and page text, sets `Document.containsPersonalData` and `Record.hasPersonalDataRisk`, fails closed | In review |
+| 2026-12-17 | Feature004 (GSX-26) | Dedupe (same link, or same body + title ≥0.6 + overlapping dates → supporting source, corrigendum updates evidence), attention score, urgency lane and availability from `config/shared/scoring.yaml`, record scope from the source's city; `processing.dedupe`, `processing.score`, `records.availability` jobs | Shipped (no RecordCity migration, no nightly trigger) |
 
 ## Quality
 | Check | Status |

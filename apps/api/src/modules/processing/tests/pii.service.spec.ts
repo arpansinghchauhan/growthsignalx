@@ -6,7 +6,8 @@ import { MockAiClient, type MockResponder } from '../ai/mock-ai-client';
 import { PiiIncompleteError } from '../services/pii.service';
 import { PiiJob } from '../jobs/pii.job';
 import { RecordDraftedListener } from '../listeners/record-drafted.listener';
-import { RecordDraftedEvent } from '../events/processing-events';
+import { PiiCheckedEvent, RecordDraftedEvent } from '../events/processing-events';
+import type { DedupeJob } from '../jobs/dedupe.job';
 import { hasPersonalData } from '../pii/personal-data';
 import type { IntakeItemRepository } from '../repositories/intake-item.repository';
 import type {
@@ -68,6 +69,7 @@ function build(options: {
   const rec = options.record === undefined ? record() : options.record;
   const intakeRepo = {
     findById: jest.fn(async () => current),
+    findByRecordId: jest.fn(async () => [current]),
     update: jest.fn(async () => undefined),
   };
   const documents = {
@@ -117,7 +119,7 @@ describe('PiiService', () => {
   it('sets both flags for a document with an allottee list (acceptance criterion)', async () => {
     const h = build({ responder: allottees });
     await h.service.run('item-1');
-    expect(h.records.applyPii.mock.calls[0]![2].flagDocument).toBe(true);
+    expect(h.records.applyPii.mock.calls[0]![2].flagDocuments).toBe(true);
     const update = h.records.applyPii.mock.calls[0]![1];
     expect(update.hasPersonalDataRisk).toBe(true);
   });
@@ -152,7 +154,7 @@ describe('PiiService', () => {
   it('strips the page text kept on the intake item', async () => {
     const h = build({ responder: allottees, rawText: `सूची: ${NAME} ${PHONE}` });
     await h.service.run('item-1');
-    const patch = h.records.applyPii.mock.calls[0]![2].intakeUpdate;
+    const patch = h.records.applyPii.mock.calls[0]![2].intakeUpdates[0]!.data;
     expect(patch.rawText).not.toContain(NAME);
     expect(patch.rawText).not.toContain(PHONE);
   });
@@ -163,7 +165,7 @@ describe('PiiService', () => {
     const update = h.records.applyPii.mock.calls[0]![1];
     expect(everyText(update).join('\n')).not.toContain(PHONE);
     expect(update.hasPersonalDataRisk).toBe(true);
-    expect(h.records.applyPii.mock.calls[0]![2].flagDocument).toBe(true);
+    expect(h.records.applyPii.mock.calls[0]![2].flagDocuments).toBe(true);
   });
 
   it('sets no flag for a notice with no personal data', async () => {
@@ -183,7 +185,7 @@ describe('PiiService', () => {
     const update = h.records.applyPii.mock.calls[0]![1];
     expect(update.hasPersonalDataRisk).toBe(false);
     expect(update.evidenceDeleteIds).toEqual([]);
-    expect(h.records.applyPii.mock.calls[0]![2].flagDocument).toBe(false);
+    expect(h.records.applyPii.mock.calls[0]![2].flagDocuments).toBe(false);
   });
 
   it('never clears a flag that is already set', async () => {
@@ -207,8 +209,8 @@ describe('PiiService', () => {
     expect(h.client.requests).toHaveLength(3);
     const [, update, side] = h.records.applyPii.mock.calls[0]!;
     expect(update.hasPersonalDataRisk).toBe(true);
-    expect(side).toMatchObject({ flagDocument: true, complete: false });
-    expect(side.intakeUpdate.error).toBe('pii_incomplete:model_output_invalid');
+    expect(side).toMatchObject({ flagDocuments: true, complete: false });
+    expect(side.intakeUpdates[0]!.data.error).toBe('pii_incomplete:model_output_invalid');
     expect(everyText(update).join('\n')).not.toContain(PHONE);
     expect(h.events.emit).not.toHaveBeenCalled();
   });
@@ -260,7 +262,7 @@ describe('PiiService', () => {
     await h.service.run('item-1');
     const side = h.records.applyPii.mock.calls[0]![2];
     expect(side.complete).toBe(true);
-    expect(side.intakeUpdate.error).toBeNull();
+    expect(side.intakeUpdates[0]!.data.error).toBeNull();
   });
 
   it('stays incomplete when the model flags personal data with no values, even if a phone is found', async () => {
@@ -407,7 +409,7 @@ describe('PiiService', () => {
   it('records prompt, model and tokens on the intake item and emits the checked event', async () => {
     const h = build({ responder: allottees });
     await h.service.run('item-1');
-    const patch = h.records.applyPii.mock.calls[0]![2].intakeUpdate;
+    const patch = h.records.applyPii.mock.calls[0]![2].intakeUpdates[0]!.data;
     expect(patch).toMatchObject({ promptVersion: 'pii_v1', model: 'm-triage' });
     expect(patch.tokensIn).toBeGreaterThan(0);
     expect(h.events.emit).toHaveBeenCalledWith(
@@ -451,21 +453,128 @@ describe('PiiService', () => {
 });
 
 describe('PiiJob and RecordDraftedListener', () => {
+  const dedupeJob = { name: 'processing.dedupe' } as DedupeJob;
+
   it('keys the job by intake item and step', () => {
     const job = new PiiJob({ run: jest.fn() } as unknown as PiiService);
     expect(job.name).toBe('processing.pii');
     expect(job.idempotencyKey({ intakeItemId: 'item-9' })).toBe('item-9:pii');
   });
 
-  it('queues the pii job when a record is drafted, and survives a queue failure', async () => {
+  it('a drafted record goes to the pii check and NOT straight to dedupe; a queue failure is survived', async () => {
     const job = new PiiJob({ run: jest.fn() } as unknown as PiiService);
     const queue = { enqueue: jest.fn(async () => 'j') };
-    const listener = new RecordDraftedListener(queue as never, job);
+    const listener = new RecordDraftedListener(queue as never, job, dedupeJob);
     await listener.onDrafted(new RecordDraftedEvent('rec-1', 'item-1'));
+    expect(queue.enqueue).toHaveBeenCalledTimes(1);
     expect(queue.enqueue).toHaveBeenCalledWith(job, { intakeItemId: 'item-1' });
+    expect(queue.enqueue).not.toHaveBeenCalledWith(dedupeJob, expect.anything());
     queue.enqueue.mockRejectedValueOnce(new Error('down'));
     await expect(
       listener.onDrafted(new RecordDraftedEvent('rec-1', 'item-1')),
     ).resolves.toBeUndefined();
+  });
+
+  it('only a completed check (processing.pii.checked) queues dedupe, and a failure there is survived', async () => {
+    const job = new PiiJob({ run: jest.fn() } as unknown as PiiService);
+    const queue = { enqueue: jest.fn(async () => 'j') };
+    const listener = new RecordDraftedListener(queue as never, job, dedupeJob);
+    await listener.onPiiChecked(new PiiCheckedEvent('rec-1', 'item-1', false));
+    expect(queue.enqueue).toHaveBeenCalledWith(dedupeJob, { recordId: 'rec-1' });
+    queue.enqueue.mockRejectedValueOnce(new Error('down'));
+    await expect(
+      listener.onPiiChecked(new PiiCheckedEvent('rec-1', 'item-1', false)),
+    ).resolves.toBeUndefined();
+  });
+
+  it('a failed or incomplete check emits no checked event, so dedupe is never queued', async () => {
+    const h = build({ responder: () => 'not json' });
+    await expect(h.service.run('item-1')).rejects.toBeInstanceOf(PiiIncompleteError);
+    expect(h.events.emit).not.toHaveBeenCalledWith('processing.pii.checked', expect.anything());
+  });
+});
+
+describe('PiiService on a record with several source documents (after a merge)', () => {
+  const second = '9123456780';
+  function buildMulti(responder: MockResponder, failSecondDocument = false) {
+    const first = item({
+      id: 'item-1',
+      documentId: 'doc-1',
+      recordId: 'rec-1',
+      rawText: `सूची ${NAME}`,
+    });
+    const moved = item({
+      id: 'item-2',
+      documentId: 'doc-2',
+      recordId: 'rec-1',
+      rawText: `संपर्क ${second}`,
+    });
+    const items = [first, moved];
+    const documents = {
+      findById: jest.fn(async (id: string) =>
+        document({
+          id,
+          pageImageKeys: failSecondDocument && id === 'doc-2' ? [] : ['p/1.png'],
+          pageCount: 1,
+        }),
+      ),
+    };
+    const records = {
+      findForPii: jest.fn(async () =>
+        record({ summaryHi: `सूची में ${NAME} का फोन ${second}`, evidence: [] }),
+      ),
+      applyPii: jest.fn<Promise<void>, [string, PiiUpdate, PiiSideEffects]>(async () => undefined),
+    };
+    const intake = {
+      findById: jest.fn(async (id: string) => items.find((row) => row.id === id) ?? null),
+      findByRecordId: jest.fn(async () => items),
+    };
+    const events = { emit: jest.fn() };
+    const client = new MockAiClient(responder);
+    const service = new PiiService(
+      intake as unknown as IntakeItemRepository,
+      documents as unknown as DocumentRepository,
+      records as unknown as RecordRepository,
+      { get: jest.fn(async () => Buffer.from('png')) } as unknown as StorageService,
+      new AiCallService(client),
+      config,
+      events as never,
+    );
+    return { service, records, events, client };
+  }
+
+  it('reads every source document and strips the union of what each lists', async () => {
+    let call = 0;
+    const h = buildMulti(() =>
+      JSON.stringify({
+        containsPersonalData: true,
+        personalValues: ++call === 1 ? [NAME] : [second],
+      }),
+    );
+    await h.service.run('item-1');
+    expect(h.client.requests.filter((r) => r.task === 'pii')).toHaveLength(2);
+    const [, update, side] = h.records.applyPii.mock.calls[0]!;
+    expect(everyText(update).join(' ')).not.toContain(NAME);
+    expect(everyText(update).join(' ')).not.toContain(second);
+    expect(side.documentIds).toEqual(['doc-1', 'doc-2']);
+    expect(side.intakeUpdates.map((row) => row.intakeItemId)).toEqual(['item-1', 'item-2']);
+    for (const row of side.intakeUpdates) {
+      expect(row.data.rawText ?? '').not.toContain(NAME);
+      expect(row.data.rawText ?? '').not.toContain(second);
+    }
+    expect(side.complete).toBe(true);
+    expect(h.events.emit).toHaveBeenCalledWith('processing.pii.checked', expect.anything());
+  });
+
+  it('is never certified when ANY source document could not be read completely', async () => {
+    const h = buildMulti(
+      () => JSON.stringify({ containsPersonalData: true, personalValues: [NAME] }),
+      true,
+    );
+    await expect(h.service.run('item-1')).rejects.toBeInstanceOf(PiiIncompleteError);
+    const side = h.records.applyPii.mock.calls[0]![2];
+    expect(side.complete).toBe(false);
+    expect(side.flagDocuments).toBe(true);
+    expect(h.events.emit).not.toHaveBeenCalledWith('processing.pii.checked', expect.anything());
   });
 });

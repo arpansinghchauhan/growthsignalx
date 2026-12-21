@@ -23,6 +23,7 @@ async function stubApi(page: Page, mustChange: boolean) {
     const path = new URL(route.request().url()).pathname;
     const ok = (data: unknown) => route.fulfill({ json: { success: true, data } });
     const session = { accessToken: 'token', expiresIn: 900, user: account(mustChange && !changed) };
+    if (path.endsWith('/refresh') && changed) return ok(session);
     if (path.endsWith('/refresh')) {
       return route.fulfill({
         status: 401,

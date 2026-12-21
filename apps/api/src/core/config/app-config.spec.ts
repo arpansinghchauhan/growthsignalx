@@ -270,6 +270,12 @@ describe('loadConfig processing (ADR-0005)', () => {
     expect(() => loadConfig({ ...base, RENDER_DPI: value }, '/repo')).toThrow('RENDER_DPI');
   });
 
+  it('refuses a page limit above the spec maximum of 30', () => {
+    expect(() => loadConfig({ ...base, RENDER_MAX_PAGES: '31' }, '/repo')).toThrow(
+      'RENDER_MAX_PAGES',
+    );
+  });
+
   it('refuses a page limit below 1', () => {
     expect(() => loadConfig({ ...base, RENDER_MAX_PAGES: '0' }, '/repo')).toThrow(
       'RENDER_MAX_PAGES',

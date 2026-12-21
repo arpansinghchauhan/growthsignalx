@@ -43,6 +43,11 @@ Paginated lists: `data: { "items": [], "total": 0, "page": 1, "limit": 20 }`.
 | USER_LAST_ADMIN | 409 | Would remove, deactivate or demote the last active admin |
 | USER_SELF_DELETE | 409 | An admin tried to delete their own account |
 | USER_CITIES_NOT_APPLICABLE | 409 | `PUT /admin/users/:id/cities` for an admin: admins work on every city |
+| SOURCE_NOT_FOUND | 404 | No source with that key (`/admin/sources/:key…`) |
+| SOURCE_MANUAL_ONLY | 409 | `POST /admin/sources/:key/run` on a source checked by hand (`manual` or `offline`) |
+| SOURCE_PAUSED | 409 | `POST /admin/sources/:key/run` on a paused source: resume it first |
+| SOURCE_UNAVAILABLE_TLS | 409 | `POST /admin/sources/:key/run` on an unavailable source whose last run failed TLS verification; an admin resumes it once the certificate is fixed (verification is never switched off) |
+| DOCUMENT_NOT_FOUND | 404 | `GET /admin/documents/:id` for an unknown id |
 | CITY_FORBIDDEN | 403 | An editor or viewer acted on a city they are not assigned to |
 | INTERNAL | 500 | Unexpected error (the message never carries details) |
 
@@ -65,8 +70,8 @@ Features add their own codes here (Implement.md Step 7).
 | POST | `/auth/refresh` | Public (cookie) | — | Rotates the cookie and returns a new `LoginResponseDto`. An old token used again ends the session. 401 clears the cookie. |
 | POST | `/auth/logout` | Required | viewer | Revokes the current session, clears the cookie. `data: null` |
 | GET | `/auth/me` | Required | viewer | `UserDto` |
-| POST | `/auth/password` | Required | viewer | `ChangePasswordDto` `{ currentPassword, newPassword (12–128) }`; ends the other sessions; clears `mustChangePassword` |
-| POST | `/auth/totp/setup` | Required | viewer | `TotpSetupDto` `{ otpauthUri }` (holds the secret; shown only here) |
+| POST | `/auth/password` | Required | viewer | `ChangePasswordDto` `{ currentPassword, newPassword (12–128) }`; ends the other sessions; clears `mustChangePassword` (also open while it is set, with `/auth/me` and `/auth/logout`; every other route answers 403 `PASSWORD_CHANGE_REQUIRED` until the token is refreshed) |
+| POST | `/auth/totp/setup` | Required | viewer | Body `TotpSetupRequestDto` `{ password }` (wrong password → 401 and counts toward the lockout). Returns `TotpSetupDto` `{ otpauthUri }` (holds the secret; shown only here) |
 | POST | `/auth/totp/verify` | Required | viewer | `TotpVerifyDto` `{ code }` → `UserDto` with `totpEnabled: true` |
 | GET | `/admin/users?page&limit` | Required | admin | `UserPageDto` |
 | POST | `/admin/users` | Required | admin | `CreateUserDto` `{ email, name, role, password }` → `UserDto` (201); `mustChangePassword` is true |
@@ -74,6 +79,12 @@ Features add their own codes here (Implement.md Step 7).
 | PUT | `/admin/users/:id/cities` | Required | admin | `SetUserCitiesDto` `{ citySlugs }` replaces the set → `UserCitiesDto` `{ userId, citySlugs }`. Unknown slug: 404 `NOT_FOUND` (`details.citySlugs`); an admin target: 409 `USER_CITIES_NOT_APPLICABLE` |
 | DELETE | `/admin/users/:id` | Required | admin | Soft delete; not yourself, not the last admin. `data: null` |
 | GET | `/admin/audit?entityType&entityId&actorId&from&to&page&limit` | Required | admin | `AuditPageDto` of `AuditEntryDto` `{ id, actorId, action, entityType, entityId, before, after, requestId, ip, createdAt }`, newest first |
+| GET | `/admin/sources?city&status&page&limit` | Required | viewer | `SourcePageDto` of `SourceDto` (config fields, `status`, `consecutiveFailures`, `lastSuccessAt`, `lastNewItemAt`, `notes`). Limited to the caller's cities plus state and national sources; `city` is checked like any city-scoped route |
+| GET | `/admin/sources/:key` | Required | viewer | `SourceDto`; 404 `SOURCE_NOT_FOUND`; 403 `CITY_FORBIDDEN` for another city's source |
+| PATCH | `/admin/sources/:key` | Required | admin | `UpdateSourceDto` `{ status?: 'active' \| 'paused', notes? }` → `SourceDto`; resuming clears `consecutiveFailures`. Config fields cannot be changed here (`sources.yaml` owns them, and a re-sync rewrites `notes`) |
+| POST | `/admin/sources/:key/run` | Required | editor | Queues a manual `collection.fetch` → `RunSourceResultDto` `{ key, queued }` (202). `queued: false` when a manual run of this hour is already waiting. 409 `SOURCE_MANUAL_ONLY`, `SOURCE_PAUSED`, `SOURCE_UNAVAILABLE_TLS` |
+| GET | `/admin/sources/:key/runs?page&limit` | Required | viewer | `FetchRunPageDto` of `FetchRunDto` `{ id, startedAt, finishedAt, httpStatus, itemsSeen, itemsNew, errorKind, error }`, newest first |
+| GET | `/admin/documents/:id` | Required | editor | `DocumentDto`: metadata of the archived original (never the storage key) and a signed `url` valid `urlExpiresInSeconds` (300). 404 `DOCUMENT_NOT_FOUND`; 403 `CITY_FORBIDDEN` |
 
 **Audit.** Every successful POST, PATCH, PUT or DELETE under `/admin/*` writes exactly one `AuditLog` row (actor, action, entity, before/after, requestId). A failed request writes none. Values under keys that look like credentials (`password`, `secret`, `token`, `hash`, `totp`) are stored as `[redacted]`.
 

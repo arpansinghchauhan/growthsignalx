@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FetchError } from '../../http/fetch-error';
 import type { AdapterContext } from '../adapter';
-import { ADAPTERS, AdapterRegistry } from '../adapter-registry';
+import { AdapterRegistry } from '../adapter-registry';
 import { parseDistrictNotices } from '../district-notices.parser';
 import { HtmlListAdapter } from '../html-list.adapter';
 import { kanpurAdapters } from '../kanpur-adapters';
@@ -90,6 +90,27 @@ describe('HtmlListAdapter', () => {
     ).rejects.toBe(blocked);
   });
 
+  it('treats a 5xx on a later page as a failure, not as the end of the crawl', async () => {
+    const down = new FetchError('http_5xx', 'unavailable', 503);
+    await expect(
+      paged().listItems(contextWith({ [BASE]: page1, [`${BASE}page/2/`]: down }).context),
+    ).rejects.toBe(down);
+  });
+
+  it('drops off-host, plain-http and private-address links when hosts are allowed', async () => {
+    const html = `<table><tr><th>Title</th><th>File</th></tr>
+      <tr><td>ok</td><td><a href="https://cdn.s3waas.gov.in/a.pdf">x</a></td></tr>
+      <tr><td>site</td><td><a href="/b.pdf">x</a></td></tr>
+      <tr><td>off</td><td><a href="https://evil.example.com/c.pdf">x</a></td></tr>
+      <tr><td>http</td><td><a href="http://cdn.s3waas.gov.in/d.pdf">x</a></td></tr>
+      <tr><td>private</td><td><a href="https://169.254.169.254/e.pdf">x</a></td></tr></table>`;
+    const adapter = new HtmlListAdapter('district_office_notices', parseDistrictNotices, {
+      allowedHosts: ['kanpurnagar.nic.in', 'cdn.s3waas.gov.in'],
+    });
+    const items = await adapter.listItems(contextWith({ [BASE]: html }).context);
+    expect(items.map((i) => i.title)).toEqual(['ok', 'site']);
+  });
+
   it('reads one page only when the source is not paged', async () => {
     const { context, requested } = contextWith({ [BASE]: page1, [`${BASE}page/2/`]: page2 });
     const adapter = new HtmlListAdapter('district_office_notices', parseDistrictNotices);
@@ -120,6 +141,11 @@ describe('kanpurAdapters', () => {
       .map((s) => s.key);
     expect(keys.length).toBeGreaterThan(0);
     for (const key of keys) expect(registry.get(key)?.key).toBe(key);
-    expect(ADAPTERS).toBeDefined();
+    // Every Kanpur adapter serves a configured source and every configured source has its adapter.
+    expect(
+      kanpurAdapters()
+        .map((a) => a.key)
+        .sort(),
+    ).toEqual([...keys].sort());
   });
 });

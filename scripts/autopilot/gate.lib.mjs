@@ -20,6 +20,19 @@ export const ticketOfBranch = (branch) =>
   (String(branch).match(/^(GSX-\d+)(?:-|$)/) ?? [])[1] ?? null;
 
 /**
+ * Standing grant (scope "standing"): valid until the owner revokes it in Jira. No ticket list, ticket count or
+ * expiry; eligibility is "a GSX Story with an approved label that is not blocked, finished or needs-owner".
+ * The legacy bounded grant (explicit tickets, maxTickets, expiresAt) stays valid as a narrower form.
+ */
+export const isStanding = (a) => a?.scope === 'standing';
+
+/** Is this ticket key inside the grant? Standing: any GSX key (Jira-level eligibility is checked separately). */
+export const ticketInScope = (auth, ticket) =>
+  isStanding(auth) ? /^GSX-\d+$/.test(String(ticket)) : (auth.tickets ?? []).includes(ticket);
+
+const positive = (n) => Number.isFinite(n) && n > 0;
+
+/**
  * Schema of the local authorization. It caches what the owner approved in Jira; it never is the approval
  * (verifyGrant checks the live Jira comment). Anything missing means no authority.
  */
@@ -31,30 +44,48 @@ export function validateAuthorization(a, now = new Date()) {
   if (!a.baseBranch) return bad('baseBranch is required');
   if (!a.jira?.issue || !a.jira.approvalCommentId || !a.jira.approvedBy)
     return bad('jira.issue, jira.approvalCommentId and jira.approvedBy are required');
-  if (!Number.isInteger(a.maxTickets) || a.maxTickets < 1 || a.maxTickets > 20)
-    return bad('maxTickets must be an integer from 1 to 20');
-  if (
-    !Array.isArray(a.tickets) ||
-    a.tickets.length === 0 ||
-    !a.tickets.every((t) => /^GSX-\d+$/.test(t))
-  )
-    return bad('tickets must list the eligible GSX issues explicitly');
-  if (a.tickets.length < a.maxTickets)
-    return bad('maxTickets exceeds the number of eligible tickets');
+  if (a.scope !== undefined && a.scope !== 'standing')
+    return bad('scope, when present, must be "standing"');
   if (!Array.isArray(a.acceptanceCriteria) || a.acceptanceCriteria.length === 0)
     return bad('acceptanceCriteria must be listed');
-  if (
-    !a.dependencies ||
-    typeof a.dependencies !== 'object' ||
-    !a.tickets.every((t) => Array.isArray(a.dependencies[t]))
-  )
-    return bad(
-      'dependencies must list approved blockers (possibly empty) for every eligible ticket',
-    );
-  const exp = Date.parse(a.expiresAt);
-  if (Number.isNaN(exp)) return bad('expiresAt is required');
-  if (exp <= now.getTime()) return bad(`authorization expired at ${a.expiresAt}`);
-  if (exp - now.getTime() > 14 * 86400000) return bad('expiresAt is more than 14 days away');
+  if (isStanding(a)) {
+    const E = a.eligibility ?? {};
+    if (!/^[A-Z][A-Z0-9]*$/.test(E.project ?? '') || E.project !== 'GSX')
+      return bad('eligibility.project must be GSX');
+    for (const k of ['issueTypes', 'labels'])
+      if (
+        !Array.isArray(E[k]) ||
+        E[k].length === 0 ||
+        !E[k].every((x) => typeof x === 'string' && x)
+      )
+        return bad(`eligibility.${k} must list at least one value`);
+    if (E.labels.includes('needs-owner')) return bad('needs-owner can never be an eligible label');
+    if (a.expiresAt !== undefined || a.maxTickets !== undefined || a.tickets !== undefined)
+      return bad('a standing grant has no expiresAt, maxTickets or tickets: use a bounded grant');
+  } else {
+    if (!Number.isInteger(a.maxTickets) || a.maxTickets < 1 || a.maxTickets > 20)
+      return bad('maxTickets must be an integer from 1 to 20');
+    if (
+      !Array.isArray(a.tickets) ||
+      a.tickets.length === 0 ||
+      !a.tickets.every((t) => /^GSX-\d+$/.test(t))
+    )
+      return bad('tickets must list the eligible GSX issues explicitly');
+    if (a.tickets.length < a.maxTickets)
+      return bad('maxTickets exceeds the number of eligible tickets');
+    if (
+      !a.dependencies ||
+      typeof a.dependencies !== 'object' ||
+      !a.tickets.every((t) => Array.isArray(a.dependencies[t]))
+    )
+      return bad(
+        'dependencies must list approved blockers (possibly empty) for every eligible ticket',
+      );
+    const exp = Date.parse(a.expiresAt);
+    if (Number.isNaN(exp)) return bad('expiresAt is required');
+    if (exp <= now.getTime()) return bad(`authorization expired at ${a.expiresAt}`);
+    if (exp - now.getTime() > 14 * 86400000) return bad('expiresAt is more than 14 days away');
+  }
   if (!Array.isArray(a.excludedActions) || a.excludedActions.length === 0)
     return bad('excludedActions must be listed');
   if (!Array.isArray(a.excludedPaths)) return bad('excludedPaths must be listed (may be empty)');
@@ -65,12 +96,16 @@ export function validateAuthorization(a, now = new Date()) {
       'deploymentEffect "none" and deploymentBehavior.autoDeployOnMerge false are required: production-affecting work is not autonomous',
     );
   const L = a.limits ?? {};
-  if (
-    !Number.isFinite(L.maxRuntimeMinutes) ||
-    L.maxRuntimeMinutes <= 0 ||
-    !Number.isFinite(L.maxBudgetUsd) ||
-    L.maxBudgetUsd <= 0
-  )
+  if (isStanding(a)) {
+    // No lifetime ceiling (that would be a renewal in disguise). Each run has a wall-clock watchdog (maxRunMinutes) that
+    // kills a hung process; there is no daily productivity cap (owner directive, AECO-23 comment 10138).
+    // limits.maxDailyMinutes, maxRunUsd and maxDailyUsd may remain in an older grant (its digest is unchanged): they are
+    // validated if present but never enforced. Dollar figures are API-equivalent estimates on a flat-rate subscription.
+    if (!positive(L.maxRunMinutes)) return bad('limits.maxRunMinutes must be positive');
+    for (const k of ['maxDailyMinutes', 'maxRunUsd', 'maxDailyUsd'])
+      if (L[k] !== undefined && !positive(L[k]))
+        return bad(`limits.${k}, when present, must be positive`);
+  } else if (!positive(L.maxRuntimeMinutes) || !positive(L.maxBudgetUsd))
     return bad(
       'limits.maxRuntimeMinutes and limits.maxBudgetUsd must be positive (cost/effort ceiling)',
     );
@@ -90,12 +125,26 @@ export const authorityNow = (auth, ws, now = new Date(), identity = {}) => {
   return v.ok ? verifyGrant(auth, ws, identity.ownerAccountId, identity.actorAccountId) : v;
 };
 
+const scopeLines = (a) =>
+  isStanding(a)
+    ? [
+        `Standing authorization ${a.id} (issued by ${a.issuedBy}); valid until the owner revokes it in Jira.`,
+        `Eligible issues (and no others): ${a.eligibility.project} ${a.eligibility.issueTypes.join('/')} with a label in [${a.eligibility.labels.join(', ')}], not needs-owner, not Done, with every blocker finished. No ticket count limit.`,
+      ]
+    : [
+        `Authorization ${a.id} (issued by ${a.issuedBy}, expires ${a.expiresAt}).`,
+        `Eligible issues (and no others): ${a.tickets.join(', ')}. At most ${a.maxTickets} may be completed in this batch.`,
+      ];
+const limitLine = (a) =>
+  isStanding(a)
+    ? `Limits: a hung-process watchdog of ${a.limits.maxRunMinutes} min per run. No daily or dollar limit is enforced: runtime and estimated cost are informational telemetry. Subscription-only: paid API or extra usage is never used.`
+    : `Limits: ${a.limits.maxRuntimeMinutes} min, USD ${a.limits.maxBudgetUsd}.`;
+
 export const authorizationSummary = (a) =>
   [
-    `Authorization ${a.id} (issued by ${a.issuedBy}, expires ${a.expiresAt}).`,
-    `Eligible issues (and no others): ${a.tickets.join(', ')}. At most ${a.maxTickets} may be completed in this batch.`,
+    ...scopeLines(a),
     `Repository ${a.repo}, base ${a.baseBranch}. Approval: Jira ${a.jira.issue} comment ${a.jira.approvalCommentId}. Autonomous merge of low-risk PRs: allowed after the merge gate passes. Migrations: never autonomous.`,
-    `Limits: ${a.limits.maxRuntimeMinutes} min, USD ${a.limits.maxBudgetUsd}. Excluded paths: ${a.excludedPaths.join(', ') || 'none beyond the protected list'}.`,
+    `${limitLine(a)} Excluded paths: ${a.excludedPaths.join(', ') || 'none beyond the protected list'}.`,
     `Excluded actions: ${[...new Set([...ALWAYS_EXCLUDED, ...a.excludedActions])].join('; ')}.`,
     'Before starting an issue run `node scripts/autopilot/gate.mjs start <GSX-n>`; before merging run `node scripts/autopilot/gate.mjs check-merge <pr>`. If either refuses, do not proceed.',
   ].join('\n');
@@ -139,11 +188,19 @@ export function evaluateAction(auth, kind, { openPrs = [], pr } = {}) {
 export function startTicket(auth, ledger, ticket, jira) {
   if (ledger.authId !== auth.id)
     return { ok: false, reason: 'ledger belongs to another authorization' };
-  if (!auth.tickets.includes(ticket))
+  if (!ticketInScope(auth, ticket))
     return { ok: false, reason: `${ticket} is not in the authorized scope` };
-  if (ledger.completed.includes(ticket) || ledger.needsOwner.includes(ticket))
+  // Standing: Jira's needs-owner label is the only skip state, so the owner can release a ticket by removing it.
+  if (
+    ledger.completed.includes(ticket) ||
+    (!isStanding(auth) && ledger.needsOwner.includes(ticket))
+  )
     return { ok: false, reason: `${ticket} is already finished in this batch` };
-  if (!ledger.started.includes(ticket) && ledger.started.length >= auth.maxTickets)
+  if (
+    !isStanding(auth) &&
+    !ledger.started.includes(ticket) &&
+    ledger.started.length >= auth.maxTickets
+  )
     return { ok: false, reason: `batch limit of ${auth.maxTickets} tickets reached` };
   const e = ticketEligible(auth, ledger, ticket, jira?.issue, jira?.deps);
   if (!e.ok) return e;
@@ -184,17 +241,24 @@ export function evaluateMerge({
   const v = authorityNow(auth, ws, now, identity);
   if (!v.ok) return { ok: false, reasons: [v.reason] };
   const ticket = ticketOfBranch(pr.headRefName);
-  if (!ticket || !auth.tickets.includes(ticket))
+  if (!ticket || !ticketInScope(auth, ticket))
     reasons.push(`PR branch ${pr.headRefName} is not an authorized ticket`);
   else {
     if (!ledger.started.includes(ticket))
       reasons.push(`${ticket} was never started through the gate`);
-    else if (ledger.completed.includes(ticket) || ledger.needsOwner.includes(ticket))
+    else if (
+      ledger.completed.includes(ticket) ||
+      (!isStanding(auth) && ledger.needsOwner.includes(ticket))
+    )
       reasons.push(`${ticket} is already finished in this batch`);
     const e = ticketEligible(auth, ledger, ticket, jira?.issue, jira?.deps);
     if (!e.ok) reasons.push(e.reason);
   }
-  if (ledger.merged.length >= auth.maxTickets && !ledger.merged.some((m) => m.pr === pr.number))
+  if (
+    !isStanding(auth) &&
+    ledger.merged.length >= auth.maxTickets &&
+    !ledger.merged.some((m) => m.pr === pr.number)
+  )
     reasons.push('batch merge limit reached');
   if (pr.baseRefName !== auth.baseBranch)
     reasons.push(`PR targets ${pr.baseRefName}, not the granted ${auth.baseBranch}`);
@@ -269,4 +333,19 @@ export function confirmMerge({ ledger, pr, postRuns, required = ['build'] }) {
     ok: true,
     entry: { pr: pr.number, head: ap.head, mergeCommit: mc, ticket: ap.ticket, ci },
   };
+}
+
+/**
+ * Is there anything the runner should start a model run for? Pure; gate.mjs supplies live Jira/GitHub reads.
+ * candidates = Jira issues matching the eligibility query (already normalised), openPrs = eligible open PRs.
+ * Waiting costs nothing: the runner only spends a model run when this finds work.
+ */
+export function workAvailable(auth, ledger, candidates, openPrs, deps = {}) {
+  const tickets = [];
+  for (const issue of candidates ?? []) {
+    if (ledger.completed.includes(issue.key)) continue;
+    if (!ticketEligible(auth, ledger, issue.key, issue, deps).ok) continue;
+    tickets.push(issue.key);
+  }
+  return { tickets, prs: (openPrs ?? []).map((p) => p.number) };
 }

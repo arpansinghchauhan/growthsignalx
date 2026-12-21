@@ -91,13 +91,16 @@ describe('identity HTTP API', () => {
   afterEach(() => jest.useRealTimers());
 
   async function seed(email: string, role: 'admin' | 'editor' | 'viewer') {
-    return users.create({
+    const user = await users.create({
       email,
       name: email.split('@')[0],
       role,
       passwordHash: await passwords.hash(PASSWORD),
       createdBy: null,
     });
+    // A seeded account is past its first login, as the fake repository defaults to a new account.
+    user.mustChangePassword = false;
+    return user;
   }
 
   const post = (path: string) => request(app.getHttpServer()).post(`/api/v1/${path}`);
@@ -237,7 +240,10 @@ describe('identity HTTP API', () => {
     async function enrol() {
       const { token } = await signIn('editor@example.org');
       const auth = { Authorization: `Bearer ${token}` };
-      const setup = await post('auth/totp/setup').set(auth).expect(200);
+      const setup = await post('auth/totp/setup')
+        .set(auth)
+        .send({ password: PASSWORD })
+        .expect(200);
       const secret = new URL(setup.body.data.otpauthUri).searchParams.get('secret')!;
       return { auth, secret };
     }
@@ -255,7 +261,7 @@ describe('identity HTTP API', () => {
         .send({ code: totpCode(secret, Date.now()) })
         .expect(200);
       expect(ok.body.data.totpEnabled).toBe(true);
-      await post('auth/totp/setup').set(auth).expect(409);
+      await post('auth/totp/setup').set(auth).send({ password: PASSWORD }).expect(409);
     });
 
     it('asks for a code, refuses a wrong one, and accepts the right one', async () => {
@@ -285,6 +291,53 @@ describe('identity HTTP API', () => {
       for (let i = 0; i < 5; i++)
         await login('editor@example.org', { totpCode: '000000' }).expect(401);
       await login('editor@example.org', { totpCode: totpCode(secret, Date.now()) }).expect(423);
+    });
+
+    it('refuses TOTP setup without the right password, and counts the failure', async () => {
+      const { token } = await signIn('editor@example.org');
+      const auth = { Authorization: `Bearer ${token}` };
+      await post('auth/totp/setup').set(auth).send({}).expect(400);
+      const wrong = await post('auth/totp/setup')
+        .set(auth)
+        .send({ password: 'wrong password!!' })
+        .expect(401);
+      expect(wrong.body.error.code).toBe('AUTH_INVALID_CREDENTIALS');
+      expect(users.rows.find((u) => u.email === 'editor@example.org')!.totpSecret).toBeFalsy();
+      for (let i = 0; i < 4; i++)
+        await post('auth/totp/setup').set(auth).send({ password: 'wrong password!!' }).expect(401);
+      await login('editor@example.org').expect(423);
+      // Locked means locked everywhere, even with the right password.
+      await post('auth/totp/setup').set(auth).send({ password: PASSWORD }).expect(423);
+      await post('auth/password')
+        .set(auth)
+        .send({ currentPassword: PASSWORD, newPassword: 'another long password' })
+        .expect(423);
+    });
+
+    it('counts wrong passwords on /auth/password and wrong enrolment codes toward the lockout', async () => {
+      const { token } = await signIn('viewer@example.org');
+      const auth = { Authorization: `Bearer ${token}` };
+      await post('auth/totp/setup').set(auth).send({ password: PASSWORD }).expect(200);
+      for (let i = 0; i < 3; i++)
+        await post('auth/totp/verify').set(auth).send({ code: '000000' }).expect(401);
+      for (let i = 0; i < 2; i++)
+        await post('auth/password')
+          .set(auth)
+          .send({ currentPassword: 'wrong password!!', newPassword: 'another long password' })
+          .expect(401);
+      await login('viewer@example.org').expect(423);
+      await post('auth/totp/verify').set(auth).send({ code: '000000' }).expect(423);
+    });
+
+    it('answers 401, not 500, when the sealed seed cannot be opened', async () => {
+      const { auth, secret } = await enrol();
+      await post('auth/totp/verify')
+        .set(auth)
+        .send({ code: totpCode(secret, Date.now()) })
+        .expect(200);
+      users.rows.find((u) => u.email === 'editor@example.org')!.totpSecret = 'v1.broken.seed.x';
+      const response = await login('editor@example.org', { totpCode: '123456' }).expect(401);
+      expect(response.body.error.code).toBe('AUTH_TOTP_INVALID');
     });
 
     it('refuses verify before setup', async () => {
@@ -385,6 +438,47 @@ describe('identity HTTP API', () => {
       await login('editor@example.org', {}, 'a brand new passphrase').expect(200);
       const me = await get('auth/me').set(auth).expect(200);
       expect(me.body.data.mustChangePassword).toBe(false);
+    });
+  });
+
+  describe('mustChangePassword enforcement', () => {
+    it('lets a flagged token reach only /auth/me, /auth/password and /auth/logout', async () => {
+      users.rows.find((u) => u.email === 'editor@example.org')!.mustChangePassword = true;
+      const flagged = await signIn('editor@example.org');
+      const auth = { Authorization: `Bearer ${flagged.token}` };
+
+      const blocked = await get('admin/users').set(auth).expect(403);
+      expect(blocked.body.error.code).toBe('PASSWORD_CHANGE_REQUIRED');
+      const blockedTotp = await post('auth/totp/setup').set(auth).send({ password: PASSWORD });
+      expect(blockedTotp.status).toBe(403);
+      expect(blockedTotp.body.error.code).toBe('PASSWORD_CHANGE_REQUIRED');
+      const me = await get('auth/me').set(auth).expect(200);
+      expect(me.body.data.mustChangePassword).toBe(true);
+
+      await post('auth/password')
+        .set(auth)
+        .send({ currentPassword: PASSWORD, newPassword: 'a brand new passphrase' })
+        .expect(200);
+      // The old token still says "must change" until it is renewed; the refreshed one is free.
+      await get('admin/users').set(auth).expect(403);
+      const renewed = await post('auth/refresh').set('Cookie', flagged.cookie).expect(200);
+      const fresh = { Authorization: `Bearer ${renewed.body.data.accessToken}` };
+      await get('auth/me').set(fresh).expect(200);
+    });
+
+    it('lets a flagged token log out', async () => {
+      users.rows.find((u) => u.email === 'editor@example.org')!.mustChangePassword = true;
+      const flagged = await signIn('editor@example.org');
+      await post('auth/logout')
+        .set({ Authorization: `Bearer ${flagged.token}` })
+        .expect(200);
+    });
+
+    it('does not restrict a user who has no flag', async () => {
+      const ok = await signIn('admin@example.org');
+      await get('admin/users')
+        .set({ Authorization: `Bearer ${ok.token}` })
+        .expect(200);
     });
   });
 

@@ -25,7 +25,14 @@ export class TokenService implements TokenVerifier {
   signAccess(user: AuthUser, now: Date = new Date()): string {
     const iat = Math.floor(now.getTime() / 1000);
     return signJwt(
-      { sub: user.id, role: user.role, sid: user.sessionId, iat, exp: iat + ACCESS_TTL_SECONDS },
+      {
+        sub: user.id,
+        role: user.role,
+        sid: user.sessionId,
+        ...(user.mustChangePassword ? { mcp: true } : {}),
+        iat,
+        exp: iat + ACCESS_TTL_SECONDS,
+      },
       this.secret,
     );
   }
@@ -34,7 +41,12 @@ export class TokenService implements TokenVerifier {
     const claims = verifyJwt(token, this.secret, Math.floor(Date.now() / 1000));
     const role = ROLES.find((known) => known === claims?.role);
     if (!claims || !role || !UUID.test(claims.sub) || !UUID.test(claims.sid)) return null;
-    return { id: claims.sub, role: role satisfies Role, sessionId: claims.sid };
+    return {
+      id: claims.sub,
+      role: role satisfies Role,
+      sessionId: claims.sid,
+      mustChangePassword: claims.mcp === true,
+    };
   }
 
   newRefreshSecret(): string {

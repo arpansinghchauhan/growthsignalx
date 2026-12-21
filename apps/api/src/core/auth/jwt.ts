@@ -6,6 +6,8 @@ export interface JwtPayload {
   sub: string;
   role: string;
   sid: string;
+  /** Present and true while the user must change the password. */
+  mcp?: boolean;
   iat: number;
   exp: number;
 }

@@ -47,11 +47,29 @@ Feature004 is built story by story. This file records what exists so far.
 | Repositories | Done | `RecordRepository.findForPii` / `applyPii` (record text, flag and evidence in one transaction), `DocumentRepository.markContainsPersonalData` (only ever sets true) |
 | Services | Done | `PiiService`; pure detector `processing/pii/personal-data.ts` |
 | Controllers / routes | Not in this story | |
-| Jobs / schedules | Done | `processing.pii` (retry 3, key `<id>:pii`), queued by `RecordDraftedListener` on `processing.record.drafted`; emits `processing.pii.checked` |
+| Jobs / schedules | Done | `processing.pii` (retry 3, key `<id>:pii`), queued by `RecordDraftedListener` on `processing.record.drafted`; emits `processing.pii.checked` only after a complete, certified check, which is what queues `processing.dedupe` |
 | Frontend | Backend-only. No frontend changes | |
 | Unit tests | see slice report | `processing/pii/tests/personal-data.spec.ts`, `processing/tests/pii.service.spec.ts` |
-| Integration tests | 0 | Jest cannot run Prisma queries; `applyPii` is not exercised against a database |
+| Integration tests | 1 file | `test/pii.int-spec.ts` runs the real service, `applyPii` (rollback, compare-and-set race) and `mergeDuplicate` + dedupe against a disposable database |
 | E2E tests | 0 | |
 | Lint / typecheck / format | Clean | |
 | Docs updated | Done | Feature004 criterion, DATA_MODEL, ARCHITECTURE, status |
 | Known gaps | | A drafted record exists with unstripped text until `processing.pii` runs (seconds, but not zero): nothing may publish it, and Feature005's gate must require `PiiCheckedEvent`/the step to have run. Regexes also strip official mobile numbers and any plain 12-digit number (fail-safe, may over-redact). Landlines, e-mail addresses and names outside a model-read list are not detected. Page images are not modified, so an editor still sees the original. No test runs the real model on a real scan; the model prompt `pii_v1` is unevaluated until the eval (GSX-28) |
+
+## GSX-26 — Dedupe, attention score, urgency lane, availability, city scope (2026-12-17)
+
+| Item | Status | Notes |
+|---|---|---|
+| Schema / migration | Not in this story | No migration: `RecordCity` (city links) needs a new table, and migrations are never autonomous; the owner must add it (see known gaps) |
+| DTOs | Not in this story | No endpoint |
+| Repositories | Done | `RecordPipelineRepository` (candidates, merge in one transaction, save score, dated ids) |
+| Services | Done | `DedupeService`, `ScoreService` (score, lane, availability, nightly `refreshAll`); pure rules in `dedupe/matching.ts`, `dedupe/scope.ts`, `scoring/score.ts`; config in `scoring/scoring-config.ts` |
+| Controllers / routes | Not in this story | |
+| Jobs / schedules | Partly | `processing.dedupe` (queued by `RecordDraftedListener` on `processing.pii.checked`, i.e. only after a complete personal-data check; then queues `processing.score`, or a personal-data re-check of the survivor after a merge), `processing.score`, `records.availability` (consumed, one pass per IST day). Nothing enqueues the nightly pass yet: the scheduler process has no schedule facility |
+| Frontend | Backend-only. No frontend changes | |
+| Unit tests | 75 new | `scoring.spec.ts`, `dedupe-matching.spec.ts`, `dedupe-score.service.spec.ts` |
+| Integration tests | 0 | Jest cannot run Prisma; `mergeDuplicate` and the candidate query are not run against a database |
+| E2E tests | 0 | |
+| Lint / typecheck / format | Clean | |
+| Docs updated | Done | Feature004 criteria, ARCHITECTURE, status |
+| Known gaps | | (1) `RecordCity` rows: scope is set from the source (`resolveScope`), the city of a city record is still reachable only through its `RecordSource` → `Source.cityId`. (2) Nightly availability trigger. (3) Candidate lookup matches `officialLink` only when written identically in the database; the same-body path compares normalised links. (4) `pg_trgm` is not installed, so title similarity is computed in the worker over at most 300 candidates of the same body. (5) pii runs separately (GSX-25) and also starts from `processing.record.drafted`; the two do not yet wait for each other |

@@ -4,6 +4,7 @@
 //   gate.mjs auth-check [--live] | summary | status
 //   gate.mjs start <GSX-n>          live authority + Jira eligibility (needs-owner, dependencies) + batch limit
 //   gate.mjs complete <GSX-n> | needs-owner <GSX-n>     (runner, after reconciliation)
+//   gate.mjs work-available         no model: eligible Jira stories + open PRs, so the runner only spends a run on real work
 //   gate.mjs open-prs               authorized, eligible open PRs; every other PR is off limits
 //   gate.mjs action <kind> [<pr>]   ask before retargeting a PR, creating issues, releasing ...: refused unless granted
 //   gate.mjs check-merge <pr>       EVALUATES the merge conditions (does not merge); prints the sha to pin the merge to
@@ -20,12 +21,21 @@ import {
   emptyLedger,
   evaluateAction,
   evaluateMerge,
+  isStanding,
   startTicket,
+  ticketInScope,
   ticketOfBranch,
   validateAuthorization,
+  workAvailable,
 } from './gate.lib.mjs';
 import { grantDigest, grantLine, planJiraSync, ticketEligible } from './jira.lib.mjs';
-import { applyActions, fixturesEnabled, getActorAccountId, getIssue } from './jira.mjs';
+import {
+  applyActions,
+  fixturesEnabled,
+  getActorAccountId,
+  getIssue,
+  searchIssues,
+} from './jira.mjs';
 
 const args = process.argv.slice(2);
 const [cmd, arg, arg2] = args;
@@ -70,6 +80,7 @@ if (cmd === 'auth-check')
     {
       ...valid,
       id: auth?.id ?? null,
+      scope: auth?.scope ?? 'bounded',
       maxTickets: auth?.maxTickets ?? 0,
       tickets: auth?.tickets ?? [],
       limits: auth?.limits ?? null,
@@ -106,16 +117,15 @@ const save = () => fs.writeFileSync(ledgerFile, JSON.stringify(ledger, null, 2))
 
 /** Jira evidence for one ticket and its approved dependencies, read now. Throws if unreadable. */
 async function jiraFor(ticket) {
-  if (!auth.tickets.includes(ticket)) throw new Error('ticket is outside the authorized scope');
+  if (!ticketInScope(auth, ticket)) throw new Error('ticket is outside the authorized scope');
   const issue = await getIssue(ticket);
   const deps = {};
-  for (const d of auth.dependencies[ticket] ?? []) deps[d] = await getIssue(d);
+  for (const d of auth.dependencies?.[ticket] ?? []) deps[d] = await getIssue(d);
   return { issue, deps };
 }
 
-async function eligiblePrs() {
-  if (fixturesAllowed) throw new Error('live PR reads disabled in fixture mode');
-  const prs = JSON.parse(
+const openPrList = () =>
+  JSON.parse(
     gh.run('gh', [
       'pr',
       'list',
@@ -125,19 +135,25 @@ async function eligiblePrs() {
       'number,headRefName,title,baseRefName',
     ]),
   );
+
+async function eligiblePrs() {
+  if (fixturesAllowed) throw new Error('live PR reads disabled in fixture mode');
+  const prs = openPrList();
   const mine = [];
   for (const p of prs.map((p) => ({ ...p, ticket: ticketOfBranch(p.headRefName) }))) {
     if (
       !p.ticket ||
-      !auth.tickets.includes(p.ticket) ||
+      !ticketInScope(auth, p.ticket) ||
       ledger.completed.includes(p.ticket) ||
-      ledger.needsOwner.includes(p.ticket)
+      (!isStanding(auth) && ledger.needsOwner.includes(p.ticket))
     )
       continue;
     const j = await jiraFor(p.ticket);
     if (
       ticketEligible(auth, ledger, p.ticket, j.issue, j.deps).ok &&
-      (ledger.started.includes(p.ticket) || ledger.started.length < auth.maxTickets)
+      (isStanding(auth) ||
+        ledger.started.includes(p.ticket) ||
+        ledger.started.length < auth.maxTickets)
     )
       mine.push(p);
   }
@@ -152,9 +168,12 @@ try {
     case 'status':
       out({
         id: auth.id,
-        maxTickets: auth.maxTickets,
+        scope: auth.scope ?? 'bounded',
+        maxTickets: auth.maxTickets ?? null,
         ...ledger,
-        remaining: auth.maxTickets - ledger.completed.length - ledger.needsOwner.length,
+        remaining: isStanding(auth)
+          ? null
+          : auth.maxTickets - ledger.completed.length - ledger.needsOwner.length,
       });
       break;
     case 'start': {
@@ -169,13 +188,33 @@ try {
     case 'complete':
     case 'needs-owner': {
       const key = cmd === 'complete' ? 'completed' : 'needsOwner';
-      if (!auth.tickets.includes(arg) || !ledger.started.includes(arg))
+      if (!ticketInScope(auth, arg) || !ledger.started.includes(arg))
         out({ ok: false, reason: `${arg} was never started` }, 1);
       if (cmd === 'complete' && !ledger.merged.some((m) => m.ticket === arg && m.ci === 'green'))
         out({ ok: false, reason: `${arg} has no verified merge with green post-merge CI` }, 1);
       if (!ledger[key].includes(arg)) ledger[key].push(arg);
       save();
       out({ ok: true });
+      break;
+    }
+    case 'work-available': {
+      // Deterministic and read-only. Unreadable Jira/GitHub is an error (exit 1), never "no work".
+      const E = auth.eligibility;
+      const jql = isStanding(auth)
+        ? `project = ${E.project} AND issuetype in (${E.issueTypes.map((t) => `"${t}"`).join(', ')}) AND (status = "To Do" OR status = "In Progress") AND labels in (${E.labels.map((l) => `"${l}"`).join(', ')}) AND (labels is EMPTY OR labels != needs-owner) ORDER BY rank ASC`
+        : null;
+      const cands = jql
+        ? await searchIssues(jql)
+        : auth.tickets.length
+          ? await Promise.all(
+              auth.tickets
+                .filter((t) => !ledger.completed.includes(t) && !ledger.needsOwner.includes(t))
+                .map((t) => getIssue(t)),
+            )
+          : [];
+      const prs = fixturesAllowed ? [] : await eligiblePrs();
+      const w = workAvailable(auth, ledger, cands, prs);
+      out({ ok: true, count: w.tickets.length + w.prs.length, ...w });
       break;
     }
     case 'open-prs': {
@@ -217,7 +256,7 @@ try {
         };
       }
       const t = ticketOfBranch(ctx.pr.headRefName);
-      const jira = t && auth.tickets.includes(t) ? await jiraFor(t).catch(() => null) : null;
+      const jira = t && ticketInScope(auth, t) ? await jiraFor(t).catch(() => null) : null;
       const r = evaluateMerge({ ...ctx, auth, ledger, ws, jira, identity });
       if (r.ok) {
         ledger.approvedMerges = ledger.approvedMerges.filter((a) => a.pr !== ctx.pr.number);
@@ -258,7 +297,7 @@ try {
       const ap = ledger.approvedMerges.find((a) => a.pr === pr.number);
       if (
         !ap ||
-        !auth.tickets.includes(ap.ticket) ||
+        !ticketInScope(auth, ap.ticket) ||
         !ledger.started.includes(ap.ticket) ||
         ap.base !== auth.baseBranch ||
         pr.baseRefName !== auth.baseBranch ||
@@ -296,7 +335,7 @@ try {
       break;
     }
     case 'jira-sync': {
-      if (!auth.tickets.includes(arg) || !ledger.started.includes(arg))
+      if (!ticketInScope(auth, arg) || !ledger.started.includes(arg))
         out({ ok: false, reason: 'Jira sync is outside the authorized started tickets' }, 1);
       const m = ledger.merged.find((x) => x.ticket === arg && x.ci === 'green');
       if (!m)
@@ -315,7 +354,7 @@ try {
     }
     default:
       out(
-        'usage: gate.mjs auth-check|summary|status|start <t>|complete <t>|needs-owner <t>|open-prs|action <kind>|check-merge <pr>|confirm-merge <pr>|jira-sync <t>',
+        'usage: gate.mjs auth-check|summary|status|start <t>|complete <t>|needs-owner <t>|work-available|open-prs|action <kind>|check-merge <pr>|confirm-merge <pr>|jira-sync <t>',
         2,
       );
   }

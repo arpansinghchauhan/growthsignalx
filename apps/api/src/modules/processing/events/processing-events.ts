@@ -47,7 +47,35 @@ export class RecordDraftedEvent extends DomainEvent {
   }
 }
 
-/** The pii step finished: personal values are stripped and the flags are set. No values here. */
+/**
+ * A new draft matched an older record and was folded into it. `recordId` is the surviving record.
+ * With `correction` set, its evidence was replaced by the new notice's (a corrigendum or extension)
+ * and a published record needs a correction on approval (Feature005).
+ */
+export class RecordDedupedEvent extends DomainEvent {
+  readonly name = 'processing.record.deduped';
+  constructor(
+    readonly recordId: string,
+    readonly duplicateRecordId: string,
+    readonly correction: boolean,
+  ) {
+    super();
+  }
+}
+
+/** Attention score, urgency lane and availability of a record were (re)calculated. */
+export class RecordScoredEvent extends DomainEvent {
+  readonly name = 'processing.record.scored';
+  constructor(
+    readonly recordId: string,
+    readonly attentionScore: number,
+    readonly availability: string,
+  ) {
+    super();
+  }
+}
+
+/** The pii step finished a complete check: personal values are stripped and the flags are set. No values here. */
 export class PiiCheckedEvent extends DomainEvent {
   readonly name = 'processing.pii.checked';
   constructor(

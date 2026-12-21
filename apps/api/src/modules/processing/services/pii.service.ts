@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import type { Document } from '../../../core/database/generated/client';
 import { AppConfig } from '../../../core/config/app-config';
 import { APP_CONFIG } from '../../../core/config/config.module';
 import { StorageService } from '../../../core/storage/storage.service';
@@ -48,60 +49,44 @@ export class PiiService {
     private readonly events: EventEmitter2,
   ) {}
 
-  /** Safe to run again: stripped text has nothing left to strip, and flags only go up. */
+  /**
+   * Safe to run again: stripped text has nothing left to strip, and flags only go up. One run
+   * checks the WHOLE record: every intake item that points at it (a merged record has several
+   * source documents), so the certificate covers all of them or none.
+   */
   async run(intakeItemId: string): Promise<void> {
     const item = await this.intake.findById(intakeItemId);
     if (!item?.recordId || !item.documentId) {
       this.logger.warn({ message: 'pii skipped: item has no record', intakeItemId });
       return;
     }
-    const [record, document] = await Promise.all([
-      this.records.findForPii(item.recordId),
-      this.documents.findById(item.documentId),
-    ]);
-    if (!record || !document) {
+    const record = await this.records.findForPii(item.recordId);
+    const siblings = (await this.intake.findByRecordId(item.recordId)).filter(
+      (row) => row.documentId !== null,
+    );
+    if (!siblings.some((row) => row.id === item.id)) siblings.unshift(item);
+    const sources: { item: typeof item; document: Document }[] = [];
+    for (const row of siblings) {
+      const found = row.documentId ? await this.documents.findById(row.documentId) : null;
+      if (found) sources.push({ item: row, document: found });
+    }
+    if (!record || sources.length !== siblings.length) {
       await this.fail(intakeItemId, 'record_or_document_missing');
       return;
     }
 
-    let listedValues: string[] = [];
-    let modelSaysPersonal = false;
-    let incomplete: string | null;
-    let tokensIn: number;
-    let tokensOut: number;
     const model = this.config.processing.modelTriage;
-    try {
-      const images = await loadPageImages(
-        this.storage,
-        document,
-        this.config.processing.renderMaxPages,
-      );
-      const result = await this.ai.run(
-        {
-          task: 'pii',
-          model,
-          system: piiPrompt(),
-          text: describeDocument(document, null),
-          images,
-          maxTokens: PII_MAX_TOKENS,
-        },
-        piiSchema,
-      );
-      listedValues = result.data.personalValues;
-      modelSaysPersonal = result.data.containsPersonalData || listedValues.length > 0;
-      tokensIn = result.tokensIn;
-      tokensOut = result.tokensOut;
-      incomplete = coverageGap(document, images.length);
-      // A model that lists values but says there are none contradicts itself.
-      if (!incomplete && !result.data.containsPersonalData && listedValues.length > 0) {
-        incomplete = 'contradictory_model_answer';
-      }
-    } catch (error) {
-      if (!(error instanceof AiOutputInvalidError)) throw error;
-      incomplete = 'model_output_invalid';
-      tokensIn = error.tokensIn;
-      tokensOut = error.tokensOut;
-      this.logger.warn({ message: 'pii model unreadable: failing closed', intakeItemId });
+    const listedValues: string[] = [];
+    let modelSaysPersonal = false;
+    let incomplete: string | null = null;
+    const perItem = new Map<string, { tokensIn: number; tokensOut: number }>();
+    for (const source of sources) {
+      const read = await this.read(source.document, model, source.item.id);
+      for (const value of read.listedValues)
+        if (!listedValues.includes(value)) listedValues.push(value);
+      modelSaysPersonal ||= read.modelSaysPersonal;
+      incomplete ??= read.incomplete;
+      perItem.set(source.item.id, { tokensIn: read.tokensIn, tokensOut: read.tokensOut });
     }
 
     const scrub = (text: string): string => redactText(text, listedValues).text;
@@ -132,8 +117,14 @@ export class PiiService {
       evidenceQuotes,
       evidenceDeleteIds,
     };
-    const rawText = item.rawText === null ? null : scrub(item.rawText);
-    found ||= recordTextChanged(record, update) || rawText !== item.rawText;
+    const rawTexts = new Map(
+      sources.map((source) => [
+        source.item.id,
+        source.item.rawText === null ? null : scrub(source.item.rawText),
+      ]),
+    );
+    found ||= recordTextChanged(record, update);
+    for (const source of sources) found ||= rawTexts.get(source.item.id) !== source.item.rawText;
 
     // A model that flags personal data but names nothing is unusable, even when the patterns
     // found numbers: that does not show the names on the page were read.
@@ -157,37 +148,44 @@ export class PiiService {
     update.hasPersonalDataRisk = flagged || record.hasPersonalDataRisk;
 
     // Nothing is written unless the stripped output is clean: a retry beats a leak.
+    const cleanTexts = [...rawTexts.values()];
     if (
-      !isClean(update, rawText, listedValues) ||
+      !cleanTexts.every((text) => isClean(update, text, listedValues)) ||
       (rewritable && slugCarriesPersonalData(slug, listedValues))
     ) {
       throw new Error('pii: personal data still present after stripping');
     }
 
-    // One transaction: stripped state, flags, document flag and the completion marker together.
+    // One transaction: stripped state, flags, document flags and the completion marker together.
     await this.records.applyPii(record.id, update, {
       expected: {
         version: record.version,
         lifecycle: record.lifecycle,
         publishedAt: record.publishedAt,
       },
-      documentId: document.id,
-      flagDocument: flagged,
-      intakeItemId: item.id,
-      intakeUpdate: {
-        rawText,
-        promptVersion: joinUnique(item.promptVersion, PII_PROMPT_VERSION),
-        model: joinUnique(item.model, model),
-        tokensIn: (item.tokensIn ?? 0) + tokensIn,
-        tokensOut: (item.tokensOut ?? 0) + tokensOut,
-        error: incomplete ? `pii_incomplete:${incomplete}` : null,
-      },
+      documentIds: sources.map((source) => source.document.id),
+      flagDocuments: flagged,
+      intakeUpdates: sources.map((source) => {
+        const tokens = perItem.get(source.item.id) ?? { tokensIn: 0, tokensOut: 0 };
+        return {
+          intakeItemId: source.item.id,
+          data: {
+            rawText: rawTexts.get(source.item.id) ?? null,
+            promptVersion: joinUnique(source.item.promptVersion, PII_PROMPT_VERSION),
+            model: joinUnique(source.item.model, model),
+            tokensIn: (source.item.tokensIn ?? 0) + tokens.tokensIn,
+            tokensOut: (source.item.tokensOut ?? 0) + tokens.tokensOut,
+            error: incomplete ? `pii_incomplete:${incomplete}` : null,
+          },
+        };
+      }),
       complete: incomplete === null,
     });
     this.logger.log({
       message: incomplete ? 'pii incomplete' : 'pii checked',
       intakeItemId,
       recordId: record.id,
+      documents: sources.length,
       flagged,
       incomplete,
       evidenceRemoved: evidenceDeleteIds.length,
@@ -197,6 +195,61 @@ export class PiiService {
     if (incomplete) throw new PiiIncompleteError(incomplete);
     const event = new PiiCheckedEvent(record.id, item.id, update.hasPersonalDataRisk);
     this.events.emit(event.name, event);
+  }
+
+  /** One model read of one source document's page images. */
+  private async read(
+    document: Document,
+    model: string,
+    intakeItemId: string,
+  ): Promise<{
+    listedValues: string[];
+    modelSaysPersonal: boolean;
+    incomplete: string | null;
+    tokensIn: number;
+    tokensOut: number;
+  }> {
+    try {
+      const images = await loadPageImages(
+        this.storage,
+        document,
+        this.config.processing.renderMaxPages,
+      );
+      const result = await this.ai.run(
+        {
+          task: 'pii',
+          model,
+          system: piiPrompt(),
+          text: describeDocument(document, null),
+          images,
+          maxTokens: PII_MAX_TOKENS,
+        },
+        piiSchema,
+      );
+      const listedValues = result.data.personalValues;
+      let incomplete = coverageGap(document, images.length);
+      // A model that lists values but says there are none contradicts itself.
+      if (!incomplete && !result.data.containsPersonalData && listedValues.length > 0) {
+        incomplete = 'contradictory_model_answer';
+      }
+      return {
+        listedValues,
+        modelSaysPersonal: result.data.containsPersonalData || listedValues.length > 0,
+        incomplete,
+        tokensIn: result.tokensIn,
+        tokensOut: result.tokensOut,
+      };
+    } catch (error) {
+      if (!(error instanceof AiOutputInvalidError)) throw error;
+      this.logger.warn({ message: 'pii model unreadable: failing closed', intakeItemId });
+      return {
+        listedValues: [],
+        modelSaysPersonal: false,
+        incomplete: 'model_output_invalid',
+        tokensIn: error.tokensIn,
+        tokensOut: error.tokensOut,
+      };
+    }
   }
 
   private async fail(intakeItemId: string, reason: string): Promise<void> {

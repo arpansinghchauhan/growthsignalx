@@ -18,7 +18,7 @@ Spec coverage: Feature004 §4 step 4 and the PII acceptance criterion (documents
 
 ## Verification and tests
 
-Unit tests (`pii/tests/personal-data.spec.ts`, `tests/pii.service.spec.ts`); full API unit suite 45 suites, 559 tests passing; typecheck, lint and prettier clean. Integration test `test/pii.int-spec.ts` covers persistence. All test data is synthetic.
+Unit tests (`pii/tests/personal-data.spec.ts`, `tests/pii.service.spec.ts`); full API unit suite (branch merged with `main` at fca8821) 68 suites, 947 tests passing and 1 skipped; integration suite 8 suites, 18 tests passing on a disposable local PostgreSQL 18 cluster; typecheck, lint and prettier clean. Integration test `test/pii.int-spec.ts` covers persistence. All test data is synthetic.
 
 ## Independent review
 
@@ -32,6 +32,17 @@ PR: #22. First review (head `9607bad`): BLOCK on four High findings; the PR's CI
 Second review (head `58d1bdb`): two blockers, fixed. (a) Stale snapshot: `applyPii` now takes the analysed `version`, lifecycle and publication state and updates the record with those as the `where`, first in the transaction; a mismatch throws `PiiStaleSnapshotError` with nothing written or certified, and the queue retries on a fresh read (integration test: version bumped, and record published, during the model call). Feature005 §6 now requires edits to bump `version` atomically. (b) Incomplete analysis: a true flag with no listed values is always incomplete, even when a phone is found; an incomplete check keeps an opaque slug (readable only after a complete check; published URLs immutable); an answer stopped at `max_tokens` is rejected (`AiResponse.stopReason`, set by the Anthropic client).
 
 Non-blocking: `MockAiClient` answers the `pii` task deterministically.
+
+
+Third review (head `f5698d1`, BLOCK) and the integration with `main` (GSX-26 dedupe/score), corrected on the existing branch:
+
+1. **Wiring (neither side chosen wholesale).** `RecordDraftedListener` queues `processing.pii` only; the `processing.pii.checked` event (emitted only after a COMPLETE, certified check) queues `processing.dedupe`. `DedupeService.run` also refuses any record whose `piiCheckedVersion` is not its current `version` (never checked, failed, incomplete or stale), so a direct enqueue cannot bypass the gate. Score is reached only through dedupe.
+2. **Merge invalidation and re-check.** `RecordPipelineRepository.mergeDuplicate` now moves the survivor's `version`, clears its certificate and carries the duplicate's `hasPersonalDataRisk` across (risk only goes up), in the same transaction as the evidence copy and the intake repoint. `DedupeJob` then queues a re-check instead of scoring. `PiiService.run` checks the WHOLE record: it reads every intake item that points at it (so every source document of a merged record), strips with the union of the listed values, flags all of those documents, and certifies only when every document was read completely. A published record keeps its URL (slug rewrite stays draft-only) and published evidence still reaches an editor as a pending correction through the existing `RecordDedupedEvent.correction` path; nothing here changes either.
+3. **Concurrency.** `applyPii` is a compare-and-set on `version`/lifecycle/publication that ALSO advances `version` and certifies at the new version, so two checks that read the same version cannot both write, an interleaved merge or edit (anything that moves `version`) makes the certificate stale, and a stale analysis is refused with `PiiStaleSnapshotError` (the queue retries on fresh data). An incomplete retry saves only stripped text and flags and never certifies. Note for GSX-31/Feature005: every editor write to a record (including evidence edits) must also advance `version`, otherwise it cannot invalidate a certificate.
+4. **Rollback regression.** `test/pii.int-spec.ts` now supplies the genuine `expected` snapshot and a missing intake item as the LAST write, asserts the failure is that late not-found error (not a stale snapshot or a missing argument), and asserts the earlier writes rolled back (title, evidence, version, flags, certificate unchanged).
+5. **Tests added.** Unit: dedupe refuses uncertified or stale records; the job re-checks a merged survivor and never scores it; the listener sends drafted to pii only and only `pii.checked` to dedupe; multi-document check strips the union and is never certified if any document is incomplete. Integration (disposable local PostgreSQL 18 cluster, synthetic data): the combined drafted-to-dedupe path with a pending and an incomplete check that never advance, a merge that invalidates the survivor, carries risk and re-checks both documents before the survivor can advance, a two-way race with exactly one winner, and a certificate going stale after any later change.
+
+Real model recall is still unmeasured (GSX-28 needs the labelled set and a key). No public release until GSX-28 and the server-side publication gate (GSX-31) are validated. The migration `20261220000000_record_pii_check` is unchanged by this correction, still needs explicit owner approval, and was applied only to a throw-away local database for the tests.
 
 ## Decisions and deviations
 

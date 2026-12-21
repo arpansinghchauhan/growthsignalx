@@ -89,17 +89,22 @@ export class PiiStaleSnapshotError extends Error {
 export interface PiiSideEffects {
   /** What the analysis was based on: version and publication state at read time. */
   expected: { version: number; lifecycle: string; publishedAt: Date | null };
-  documentId: string;
-  flagDocument: boolean;
-  intakeItemId: string;
-  intakeUpdate: {
-    rawText: string | null;
-    promptVersion: string;
-    model: string;
-    tokensIn: number;
-    tokensOut: number;
-    error: string | null;
-  };
+  /** Every source document the check read (a merged record has several); flagged together. */
+  documentIds: string[];
+  flagDocuments: boolean;
+  /** One update per intake item that points at the record. */
+  intakeUpdates: {
+    intakeItemId: string;
+    data: {
+      rawText: string | null;
+      promptVersion: string;
+      model: string;
+      tokensIn: number;
+      tokensOut: number;
+      error: string | null;
+    };
+  }[];
+  /** True only when EVERY source document was read completely and nothing contradicted. */
   complete: boolean;
 }
 
@@ -177,12 +182,18 @@ export class RecordRepository {
   async applyPii(id: string, update: PiiUpdate, side: PiiSideEffects): Promise<void> {
     const { evidenceQuotes, evidenceDeleteIds, hasPersonalDataRisk, ...text } = update;
     await this.prisma.$transaction(async (tx) => {
-      // Optimistic concurrency, before any other row is touched: the model ran outside this
-      // transaction, so only the snapshot it read may be written or certified.
+      // Compare-and-set, before any other row is touched. The model ran outside this transaction, so
+      // only the snapshot it read may be written or certified. The write advances `version`: two checks
+      // that read the same version cannot both win, and any later change to the record (a merge, an
+      // edit) moves the version past the one this check certifies, so the certificate goes stale.
       const { version, lifecycle, publishedAt } = side.expected;
       const moved = await tx.record.updateMany({
         where: { id, version, lifecycle: lifecycle as never, publishedAt, deletedAt: null },
-        data: { ...text, ...(hasPersonalDataRisk ? { hasPersonalDataRisk: true } : {}) },
+        data: {
+          ...text,
+          ...(hasPersonalDataRisk ? { hasPersonalDataRisk: true } : {}),
+          version: { increment: 1 },
+        },
       });
       if (moved.count !== 1) throw new PiiStaleSnapshotError();
       if (evidenceDeleteIds.length > 0) {
@@ -196,17 +207,19 @@ export class RecordRepository {
           data: { quote: row.quote },
         });
       }
-      if (side.flagDocument) {
-        await tx.document.update({
-          where: { id: side.documentId },
+      if (side.flagDocuments) {
+        await tx.document.updateMany({
+          where: { id: { in: side.documentIds } },
           data: { containsPersonalData: true },
         });
       }
-      await tx.intakeItem.update({ where: { id: side.intakeItemId }, data: side.intakeUpdate });
+      for (const row of side.intakeUpdates) {
+        await tx.intakeItem.update({ where: { id: row.intakeItemId }, data: row.data });
+      }
       await tx.record.update({
         where: { id },
         data: side.complete
-          ? { piiCheckedAt: new Date(), piiCheckedVersion: version }
+          ? { piiCheckedAt: new Date(), piiCheckedVersion: version + 1 }
           : { piiCheckedAt: null, piiCheckedVersion: null },
       });
     });

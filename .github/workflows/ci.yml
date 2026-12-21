@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -9,29 +10,37 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # This image includes PostgreSQL 18. Avoid Docker Hub pulls on every CI run.
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: gsx
-          POSTGRES_PASSWORD: gsx
-          POSTGRES_DB: gsx_dev
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U gsx -d gsx_dev"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
     env:
-      # Throwaway service database that exists only for this job.
+      # Throwaway runner-local databases that exist only for this job.
       DATABASE_URL: postgresql://gsx:gsx@localhost:5432/gsx_dev
       TEST_DATABASE_URL: postgresql://gsx:gsx@localhost:5432/gsx_test
       STORAGE_DRIVER: local
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Start isolated PostgreSQL 18
+        shell: bash
+        run: |
+          set -euo pipefail
+          pg_bin=/usr/lib/postgresql/18/bin
+          pg_dir="$RUNNER_TEMP/gsx-postgres"
+          if [[ ! -x "$pg_bin/initdb" || ! -x "$pg_bin/pg_ctl" ]]; then
+            echo "::error::CI_INFRA_FAILURE: PostgreSQL 18 is missing from the runner image"
+            exit 1
+          fi
+          mkdir -m 700 "$pg_dir"
+          trap 'rm -f "$pg_dir/password"' EXIT
+          (umask 077; printf '%s\n' gsx > "$pg_dir/password")
+          "$pg_bin/initdb" -D "$pg_dir/data" --username=gsx --auth=scram-sha-256 \
+            --pwfile="$pg_dir/password" --encoding=UTF8 --locale=C.UTF-8
+          rm -f "$pg_dir/password"
+          "$pg_bin/pg_ctl" -D "$pg_dir/data" -l "$pg_dir/server.log" \
+            -o "-h localhost -p 5432 -k $pg_dir" -w -t 60 start
+          "$pg_bin/psql" postgresql://gsx:gsx@localhost:5432/postgres \
+            -v ON_ERROR_STOP=1 -c 'CREATE DATABASE gsx_dev'
+          "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'SHOW server_version'
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
@@ -44,6 +53,16 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - name: Create the test database
-        run: psql "$DATABASE_URL" -c 'CREATE DATABASE gsx_test'
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE gsx_test'
       - run: pnpm db:migrate
       - run: pnpm test:integration
+      - name: Stop isolated PostgreSQL
+        if: always()
+        shell: bash
+        run: |
+          pg_bin=/usr/lib/postgresql/18/bin
+          pg_dir="$RUNNER_TEMP/gsx-postgres"
+          if [[ -x "$pg_bin/pg_ctl" && -d "$pg_dir/data" ]] &&
+            "$pg_bin/pg_ctl" -D "$pg_dir/data" status >/dev/null 2>&1; then
+            "$pg_bin/pg_ctl" -D "$pg_dir/data" -m fast -w -t 60 stop
+          fi

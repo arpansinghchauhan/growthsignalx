@@ -72,3 +72,29 @@ export const changePassword = (token: string, currentPassword: string, newPasswo
   callApi<null>('/auth/password', post({ currentPassword, newPassword }), token);
 
 export const fetchMe = (token: string) => callApi<AdminUser>('/auth/me', {}, token);
+
+export interface AdminSource {
+  key: string;
+  name: string;
+  cityId: string | null;
+  tier: string;
+  priority: string;
+  method: string;
+  status: 'active' | 'paused' | 'unavailable';
+  consecutiveFailures: number;
+  lastSuccessAt: string | null;
+  lastNewItemAt: string | null;
+  notes: string | null;
+}
+
+export interface AdminPage<T> {
+  items: T[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export interface RunSourceResult {
+  key: string;
+  queued: boolean;
+}

@@ -150,7 +150,9 @@ export class FakeUserCityRoleRepository {
   }
 
   async replaceForUser(userId: string, cityIds: string[]) {
+    const previous = [...(this.assigned.get(userId) ?? [])];
     this.assigned.set(userId, [...cityIds]);
+    return previous;
   }
 }
 

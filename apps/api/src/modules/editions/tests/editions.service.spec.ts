@@ -69,6 +69,12 @@ describe('EditionsService', () => {
     expect(service.resolve('example.org').slug).toBe('growthsignalx');
   });
 
+  it('refuses an edition file named .yml instead of silently ignoring it', async () => {
+    writeFileSync(join(configDir, 'editions', 'extra.yml'), 'slug: extra\n');
+    await expect(serviceWith().syncFromConfig()).rejects.toThrow('must end in .yaml');
+    expect(repository.rows).toHaveLength(0);
+  });
+
   it('refuses a DEFAULT_EDITION that no file defines', async () => {
     await expect(serviceWith('nope').syncFromConfig()).rejects.toThrow('DEFAULT_EDITION "nope"');
     expect(repository.rows).toHaveLength(0);

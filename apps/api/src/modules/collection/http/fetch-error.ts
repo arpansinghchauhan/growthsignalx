@@ -8,13 +8,18 @@ export class FetchError extends Error {
     readonly kind: FetchErrorKind,
     message: string,
     readonly httpStatus?: number,
+    /** True when robots.txt refused this one address (kind `blocked`): it says nothing about the rest of the source. */
+    readonly robotsRefused = false,
   ) {
     super(message);
     this.name = 'FetchError';
   }
 
-  /** These two never get another try in the same run: the source is marked unavailable. */
+  /**
+   * These never get another try in the same run: the source is marked unavailable. A robots.txt
+   * refusal only skips the address it names, so it is not one of them.
+   */
   get stopsRun(): boolean {
-    return this.kind === 'tls' || this.kind === 'blocked';
+    return this.kind === 'tls' || (this.kind === 'blocked' && !this.robotsRefused);
   }
 }

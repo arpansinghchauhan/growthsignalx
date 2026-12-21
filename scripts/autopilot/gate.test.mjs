@@ -2,12 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   authorityNow,
+  authorizationSummary,
   confirmMerge,
+  emptyLedger,
   evaluateAction,
   evaluateMerge,
   startTicket,
   ticketOfBranch,
   validateAuthorization,
+  workAvailable,
 } from './gate.lib.mjs';
 import {
   allComments,
@@ -16,6 +19,7 @@ import {
   mergeMarker,
   normaliseIssue,
   planJiraSync,
+  ticketEligible,
 } from './jira.lib.mjs';
 import { evaluateEffects, evaluateFiles } from './policy.mjs';
 import { reconcile } from './reconcile.lib.mjs';
@@ -605,4 +609,143 @@ test('Jira comment pagination reads revocations beyond the first page and refuse
   await assert.rejects(
     allComments(async (startAt) => ({ startAt, total: 2, comments: [{ id: '1' }] })),
   );
+});
+
+// ---- Standing authorization ---------------------------------------------------------------------------
+const standingAuth = (o = {}) => {
+  const rest = auth();
+  for (const k of ['tickets', 'maxTickets', 'expiresAt', 'dependencies']) delete rest[k];
+  return {
+    ...rest,
+    id: 's1',
+    scope: 'standing',
+    eligibility: { project: 'GSX', issueTypes: ['Story'], labels: ['v1', 'v1.1'] },
+    limits: { maxRunMinutes: 60, maxDailyMinutes: 240 },
+    ...o,
+  };
+};
+test('standing grant: only the per-run watchdog is required; a daily limit is optional and never enforced', () => {
+  const only = standingAuth({ limits: { maxRunMinutes: 60 } });
+  assert.equal(validateAuthorization(only, NOW).ok, true);
+  const old = standingAuth(); // an existing grant that still names maxDailyMinutes keeps its digest and stays valid
+  assert.equal(validateAuthorization(old, NOW).ok, true);
+  assert.doesNotMatch(authorizationSummary(old), /per UTC day|waits for the next day/);
+  assert.match(authorizationSummary(old), /watchdog of 60 min per run/);
+});
+
+const sIssue = (key, o = {}) => ({
+  key,
+  type: 'Story',
+  status: 'To Do',
+  labels: ['v1'],
+  blockedBy: [],
+  comments: [],
+  ...o,
+});
+
+test('standing grant: valid far in the future, no expiry, ticket list or count', () => {
+  const a = standingAuth();
+  assert.equal(validateAuthorization(a, new Date('2031-01-01T00:00:00Z')).ok, true);
+  assert.match(grantLine(a), /^AUTOPILOT-AUTH v3 s1 sha256=[0-9a-f]{64}$/);
+  assert.match(grantLine(auth()), /^AUTOPILOT-AUTH v2 /);
+});
+
+test('standing grant: mixing in bounded fields or weakening safety terms is rejected', () => {
+  for (const o of [
+    { expiresAt: '2027-01-01T00:00:00Z' },
+    { maxTickets: 5 },
+    { tickets: ['GSX-1'] },
+    { eligibility: { project: 'GSX', issueTypes: [], labels: ['v1'] } },
+    { eligibility: { project: 'GSX', issueTypes: ['Story'], labels: ['needs-owner'] } },
+    { eligibility: { project: 'ABC', issueTypes: ['Story'], labels: ['v1'] } },
+    { limits: { maxDailyMinutes: 240 } },
+    { limits: { maxRunMinutes: 60, maxDailyMinutes: -5 } },
+    { limits: { maxRunMinutes: 60, maxDailyMinutes: 240, maxRunUsd: -1 } },
+    { autoMerge: false },
+    { deploymentEffect: 'maybe' },
+    { scope: 'forever' },
+  ])
+    assert.equal(validateAuthorization(standingAuth(o), NOW).ok, false, JSON.stringify(o));
+});
+
+test('standing grant: authority ends only by revocation', () => {
+  const a = standingAuth();
+  const w = (extra = []) => ({
+    ...ws(a),
+    comments: [
+      { id: '9', author: ['owner-acct'], created: '2026-12-16T09:00:00Z', body: grantLine(a) },
+      ...extra,
+    ],
+  });
+  const later = new Date('2027-06-01T00:00:00Z');
+  assert.equal(authorityNow(a, w(), later, identity).ok, true);
+  const revoke = {
+    id: '10',
+    author: ['owner-acct'],
+    created: '2027-01-01T00:00:00Z',
+    body: 'AUTOPILOT-REVOKE s1',
+  };
+  assert.equal(authorityNow(a, w([revoke]), later, identity).ok, false);
+});
+
+test('standing grant: a story is eligible by type, label and status; blockers must be finished', () => {
+  const a = standingAuth();
+  const led = emptyLedger(a.id);
+  assert.equal(ticketEligible(a, led, 'GSX-9', sIssue('GSX-9')).ok, true);
+  const no = (o) => ticketEligible(a, led, 'GSX-9', sIssue('GSX-9', o)).ok;
+  assert.equal(no({ type: 'Task' }), false);
+  assert.equal(no({ labels: ['v2'] }), false);
+  assert.equal(no({ labels: ['v1', 'needs-owner'] }), false);
+  assert.equal(no({ status: 'In Review' }), false);
+  assert.equal(no({ status: 'Done' }), false);
+  assert.equal(no({ blockedBy: [{ key: 'GSX-1', status: 'To Do' }] }), false);
+  assert.equal(no({ blockedBy: [{ key: 'GSX-1', status: 'Done' }] }), true);
+  const merged = {
+    ...led,
+    merged: [{ pr: 1, head: H, mergeCommit: M, ticket: 'GSX-1', ci: 'green' }],
+  };
+  assert.equal(
+    ticketEligible(
+      a,
+      merged,
+      'GSX-9',
+      sIssue('GSX-9', { blockedBy: [{ key: 'GSX-1', status: 'In Review' }] }),
+    ).ok,
+    true,
+  );
+});
+
+test('standing grant: no batch limit, needs-owner is Jira-only, completed stays finished', () => {
+  const a = standingAuth();
+  let led = emptyLedger(a.id);
+  for (let i = 1; i <= 30; i++) {
+    const r = startTicket(a, led, `GSX-${i}`, { issue: sIssue(`GSX-${i}`), deps: {} });
+    assert.equal(r.ok, true, `ticket ${i}`);
+    led = r.ledger;
+  }
+  led = { ...led, needsOwner: ['GSX-1'], completed: ['GSX-2'] };
+  assert.equal(startTicket(a, led, 'GSX-1', { issue: sIssue('GSX-1'), deps: {} }).ok, true);
+  assert.equal(startTicket(a, led, 'GSX-2', { issue: sIssue('GSX-2'), deps: {} }).ok, false);
+  assert.equal(startTicket(a, led, 'ABC-3', { issue: sIssue('ABC-3'), deps: {} }).ok, false);
+});
+
+test('standing grant: work-available lists only eligible, unfinished stories and open PRs', () => {
+  const a = standingAuth();
+  const led = { ...emptyLedger(a.id), completed: ['GSX-3'] };
+  const w = workAvailable(
+    a,
+    led,
+    [sIssue('GSX-3'), sIssue('GSX-4'), sIssue('GSX-5', { labels: ['needs-owner', 'v1'] })],
+    [{ number: 12 }],
+  );
+  assert.deepEqual(w, { tickets: ['GSX-4'], prs: [12] });
+  assert.deepEqual(workAvailable(a, led, [], []), { tickets: [], prs: [] });
+});
+
+test('subscription mode: dollar limits are optional and never required', () => {
+  assert.equal(validateAuthorization(standingAuth(), NOW).ok, true);
+  const withUsd = standingAuth({
+    limits: { maxRunMinutes: 60, maxDailyMinutes: 240, maxRunUsd: 5, maxDailyUsd: 20 },
+  });
+  assert.equal(validateAuthorization(withUsd, NOW).ok, true);
 });

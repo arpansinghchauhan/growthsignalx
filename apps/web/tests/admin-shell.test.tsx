@@ -53,6 +53,16 @@ describe('admin shell', () => {
     expect(screen.queryByText('inside')).toBeNull();
   });
 
+  it('keeps the user on the page with a retry prompt when the API cannot be reached', async () => {
+    refresh = () => {
+      throw new TypeError('Failed to fetch');
+    };
+    mount();
+    await screen.findByText(hi.admin.shell.unreachable);
+    expect(screen.getByRole('button', { name: hi.admin.shell.retry })).toBeTruthy();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
   it('sends an account that must change its password back to the login page', async () => {
     refresh = () =>
       json(200, { success: true, data: { accessToken: 't', expiresIn: 900, user: me(true) } });
