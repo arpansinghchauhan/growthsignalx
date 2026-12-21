@@ -161,6 +161,8 @@ function scenario(
           mock,
           '-CredentialFile',
           path.join(dir, 'no-credential.xml'),
+          '-LegacyLog',
+          path.join(dir, 'none.log'), // fixture-local: never the real earlier launcher log
           '-LogDir',
           path.join(dir, 'logs'),
           '-MaxCrashRetries',
