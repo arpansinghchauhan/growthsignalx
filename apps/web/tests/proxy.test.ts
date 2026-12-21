@@ -108,3 +108,13 @@ describe('proxy', () => {
     expect((await call(proxy, 'jaankarbano.com', '/')).status).toBe(503);
   });
 });
+
+describe('proxy matcher', () => {
+  it('leaves only admin intake of the API outside the proxy, so uploads are not capped', async () => {
+    const { config } = await import('../proxy');
+    const matches = (path: string) => new RegExp(`^${config.matcher[0]}$`).test(path);
+    expect(matches('/api/v1/admin/intake/upload')).toBe(false);
+    expect(matches('/api/v1/admin/sources')).toBe(true);
+    expect(matches('/')).toBe(true);
+  });
+});

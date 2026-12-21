@@ -1,7 +1,7 @@
 # Feature005 — Intake, Review and Corrections
 
-- **Status:** Planned
-- **Last Updated:** 2026-12-15
+- **Status:** In progress (§§3–4 intake and checklist: GSX-29)
+- **Last Updated:** 2026-12-22
 - **Depends on:** Feature001–004
 
 ## 1. Summary
@@ -160,7 +160,7 @@ All admin text is Hindi-first with English labels.
 - [ ] Approve and publish are rejected with `RECORD_PUBLISH_GATE_FAILED` whenever any gate rule fails. Tested per rule at the API, not just the UI.
 - [ ] A record with only Tier C/D sources can never be published.
 - [ ] Editing a field without new evidence is rejected with `EVIDENCE_REQUIRED`.
-- [ ] A social-source link without a screenshot is rejected with `SCREENSHOT_REQUIRED`.
+- [x] A social-source link without a screenshot is rejected with `SCREENSHOT_REQUIRED`.
 - [ ] Publishing creates a RecordVersion; editing a published record and re-publishing creates exactly one public Correction.
 - [ ] With `ELECTION_SILENCE=true`, records tagged `election` cannot be published and are excluded from public queries.
 - [ ] Two editors cannot both edit the same record; the second gets `RECORD_LOCKED` until the lock expires or is released.

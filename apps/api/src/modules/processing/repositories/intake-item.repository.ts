@@ -14,6 +14,17 @@ export interface NewDocumentIntake {
   documentId: string;
 }
 
+/** An item an editor submits (Feature005 §4). A link without a screenshot has no document yet. */
+export interface NewSubmittedIntake {
+  id: string;
+  route: IntakeRoute;
+  sourceId: string;
+  documentId?: string;
+  screenshotKey?: string;
+  submittedBy: string;
+  createdBy: string;
+}
+
 /** IntakeItem has no soft delete: a triaged-out or failed item stays listed (Feature004 §4). */
 @Injectable()
 export class IntakeItemRepository {
@@ -35,7 +46,8 @@ export class IntakeItemRepository {
   /** Items still `new` since before `olderThan`: their render job was lost (oldest first). */
   findStaleNew(olderThan: Date, limit: number): Promise<IntakeItem[]> {
     return this.prisma.intakeItem.findMany({
-      where: { status: 'new', createdAt: { lt: olderThan } },
+      // An item without a document is waiting for `intake.snapshot`, not for rendering.
+      where: { status: 'new', documentId: { not: null }, createdAt: { lt: olderThan } },
       orderBy: { createdAt: 'asc' },
       take: limit,
     });
@@ -50,9 +62,19 @@ export class IntakeItemRepository {
     return count === 1;
   }
 
+  /** Adds nothing when the document already has an item; returns whether this one was stored. */
+  async createSubmitted(data: NewSubmittedIntake): Promise<boolean> {
+    const { count } = await this.prisma.intakeItem.createMany({
+      data: [data],
+      skipDuplicates: true,
+    });
+    return count === 1;
+  }
+
   async update(
     id: string,
     data: {
+      documentId?: string;
       status?: IntakeStatus;
       rawText?: string | null;
       screenshotKey?: string | null;

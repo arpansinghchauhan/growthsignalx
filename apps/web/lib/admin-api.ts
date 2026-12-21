@@ -35,7 +35,8 @@ interface Envelope<T> {
 
 export async function callApi<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
   const headers = new Headers(init.headers);
-  if (init.body) headers.set('content-type', 'application/json');
+  // A FormData body sets its own multipart content type, with the boundary.
+  if (typeof init.body === 'string') headers.set('content-type', 'application/json');
   if (token) headers.set('authorization', `Bearer ${token}`);
   let response: Response;
   try {

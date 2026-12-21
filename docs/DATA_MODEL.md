@@ -236,8 +236,8 @@ Record ↔ City. `up_state` and `national` records have no rows. Mutable, audit 
 | isPrimary | boolean | default false. At most one primary per record is **not** enforced by the database (open question, see the GSX-27 report) |
 | audit fields, deletedAt | | |
 
-### ChecklistItem (Feature005 §3, GSX-29) — schema only
-One line of a city's morning checklist, synced from `config/cities/<slug>/checklist.yaml`. Mutable, soft delete: a line removed from the file is hidden, never dropped, because its ticks are history. **Table only.**
+### ChecklistItem (Feature005 §3, GSX-29)
+One line of a city's morning checklist, synced from `config/cities/<slug>/checklist.yaml`. Mutable, soft delete: a line removed from the file is hidden, never dropped, because its ticks are history. Synced on API boot.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -248,8 +248,8 @@ One line of a city's morning checklist, synced from `config/cities/<slug>/checkl
 | sortOrder | int | |
 | audit fields, deletedAt | | |
 
-### ChecklistTick (Feature005 §3, GSX-29) — schema only
-An editor's tick of one line for one day. **Append-only**, enforced by triggers: `ChecklistTick_append_only` refuses UPDATE and DELETE, and `ChecklistTick_no_truncate` refuses TRUNCATE, including `TRUNCATE "ChecklistItem" CASCADE`. So a test cannot clean it up: roll back a transaction or drop the test database (AuditLog and FetchRun keep their row-only guards; GSX-78). The city is the item's city. **Table only.**
+### ChecklistTick (Feature005 §3, GSX-29)
+An editor's tick of one line for one day. **Append-only**, enforced by triggers: `ChecklistTick_append_only` refuses UPDATE and DELETE, and `ChecklistTick_no_truncate` refuses TRUNCATE, including `TRUNCATE "ChecklistItem" CASCADE`. So a test cannot clean it up: roll back a transaction or drop the test database (AuditLog and FetchRun keep their row-only guards; GSX-78). The city is the item's city. Written by `POST /admin/checklist/:itemId/tick`.
 
 | Field | Type | Notes |
 |---|---|---|

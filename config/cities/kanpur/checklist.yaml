@@ -1,12 +1,12 @@
 # Editor's morning checklist (Feature005). Official social handles are still to be confirmed.
-- { key: dm_social, labelHi: "DM कानपुर नगर — आधिकारिक सोशल अकाउंट", frequency: daily, url: "TODO: confirm handle" }
-- { key: police_traffic_social, labelHi: "पुलिस कमिश्नरेट / ट्रैफिक — आधिकारिक अकाउंट", frequency: daily, url: "TODO: confirm handle" }
-- { key: kda_social, labelHi: "KDA — आधिकारिक अकाउंट", frequency: daily, url: "TODO: confirm handle" }
-- { key: kmc_social, labelHi: "नगर निगम — आधिकारिक अकाउंट", frequency: daily, url: "TODO: confirm handle" }
-- { key: kesco_outages, labelHi: "KESCO — बिजली कटौती (1912 / सोशल)", frequency: daily, sourceKey: kesco }
-- { key: dio_press, labelHi: "जिला सूचना कार्यालय — प्रेस नोट", frequency: daily, sourceKey: dio_press_notes }
-- { key: newspaper_notices, labelHi: "अखबार — कानूनी सूचनाएं", frequency: daily, sourceKey: newspaper_legal_notices }
-- { key: ibja, labelHi: "IBJA सोना/चांदी दर", frequency: daily, sourceKey: ibja_rates }
-- { key: etender, labelHi: "UP ई-टेंडर — कानपुर", frequency: weekly, sourceKey: up_etender }
-- { key: sewayojan, labelHi: "सेवायोजन — रोजगार मेले", frequency: weekly, sourceKey: sewayojan }
-- { key: notice_boards, labelHi: "सूचना पट्ट — कलेक्ट्रेट, तहसील, जोन", frequency: weekly, sourceKey: notice_boards }
+- { key: dm_social, labelHi: "DM कानपुर नगर — आधिकारिक सोशल अकाउंट", labelEn: "DM Kanpur Nagar: official social account", frequency: daily, url: "TODO: confirm handle" }
+- { key: police_traffic_social, labelHi: "पुलिस कमिश्नरेट / ट्रैफिक — आधिकारिक अकाउंट", labelEn: "Police Commissionerate / Traffic: official account", frequency: daily, url: "TODO: confirm handle" }
+- { key: kda_social, labelHi: "KDA — आधिकारिक अकाउंट", labelEn: "KDA: official account", frequency: daily, url: "TODO: confirm handle" }
+- { key: kmc_social, labelHi: "नगर निगम — आधिकारिक अकाउंट", labelEn: "Nagar Nigam: official account", frequency: daily, url: "TODO: confirm handle" }
+- { key: kesco_outages, labelHi: "KESCO — बिजली कटौती (1912 / सोशल)", labelEn: "KESCO power cuts (1912 / social)", frequency: daily, sourceKey: kesco }
+- { key: dio_press, labelHi: "जिला सूचना कार्यालय — प्रेस नोट", labelEn: "District Information Office: press notes", frequency: daily, sourceKey: dio_press_notes }
+- { key: newspaper_notices, labelHi: "अखबार — कानूनी सूचनाएं", labelEn: "Newspapers: legal notices", frequency: daily, sourceKey: newspaper_legal_notices }
+- { key: ibja, labelHi: "IBJA सोना/चांदी दर", labelEn: "IBJA gold and silver rates", frequency: daily, sourceKey: ibja_rates }
+- { key: etender, labelHi: "UP ई-टेंडर — कानपुर", labelEn: "UP e-tender: Kanpur", frequency: weekly, sourceKey: up_etender }
+- { key: sewayojan, labelHi: "सेवायोजन — रोजगार मेले", labelEn: "Sewayojan: job fairs", frequency: weekly, sourceKey: sewayojan }
+- { key: notice_boards, labelHi: "सूचना पट्ट — कलेक्ट्रेट, तहसील, जोन", labelEn: "Notice boards: collectorate, tehsils, zones", frequency: weekly, sourceKey: notice_boards }

@@ -6,9 +6,13 @@ import { useEffect, type ReactNode } from 'react';
 import hi from '../../i18n/hi.json';
 import { useAuth } from './auth-provider';
 
-const NAV = ['queue', 'intake', 'sources', 'health', 'users'] as const;
+const NAV = ['queue', 'intake', 'checklist', 'sources', 'health', 'users'] as const;
 /** Pages that exist so far; the other entries are placeholders. */
-const PAGES: Partial<Record<(typeof NAV)[number], string>> = { sources: '/admin/sources' };
+const PAGES: Partial<Record<(typeof NAV)[number], string>> = {
+  intake: '/admin/intake',
+  checklist: '/admin/checklist',
+  sources: '/admin/sources',
+};
 const t = hi.admin;
 
 /** The signed-in frame: nav placeholder and sign-out. Sends everyone else to the login page. */
