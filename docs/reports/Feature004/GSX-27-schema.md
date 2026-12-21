@@ -15,8 +15,8 @@ Authority: owner approval [GSX-26 comment 10079](https://arpansinghchauhan.atlas
 - One migration, `20261221000000_edition_copy_city_checklist_lock_health`, and the matching `schema.prisma` changes.
 - New tables: `RecordEditionCopy`, `RecordCity`, `ChecklistItem`, `ChecklistTick`, `HealthAlert`; five new enums.
 - Changed table: `Record` gains the nullable columns `lockedBy`, `lockedUntil` and an index on (`lockedBy`, `lockedUntil`).
-- Hand-written SQL after the generated DDL: the partial unique index `HealthAlert_one_unresolved_per_kind_source`, `CHECK (occurrences >= 1)` and the `ChecklistTick` append-only trigger.
-- `test/schema-constraints.int-spec.ts` (26 tests): every constraint above, against a real database, with synthetic rows.
+- Hand-written SQL after the generated DDL: two partial unique indexes on `HealthAlert` (`..._per_kind_source`, `..._per_kind_system`), `CHECK (occurrences >= 1)`, and the `ChecklistTick` triggers (row UPDATE/DELETE and statement TRUNCATE).
+- `test/schema-constraints.int-spec.ts` (36 tests): every constraint above, against a real database, with synthetic rows, in one transaction that is rolled back.
 - No service, repository, DTO, endpoint, job, UI or config change. The tables are unused until their stories land.
 
 Spec coverage: Feature004 §3 (RecordEditionCopy, RecordCity: fields, unique pairs), Feature005 §3 (ChecklistItem, ChecklistTick: fields, unique item/date, append-only), Feature005 §5 (soft lock fields), Feature007 §3 (HealthAlert: fields, one unresolved alert per kind and source). No acceptance criterion of any of those features is met by this PR; each remains with its story.
@@ -28,10 +28,10 @@ All on a throwaway PostgreSQL 18.3 started in the session scratch directory on p
 - Additive and backward compatible (VERIFIED): the migration contains no `DROP`, `ALTER COLUMN`, `DELETE` or `SET NOT NULL`; applied over a database holding a synthetic `Record` row written before the migration, the row is unchanged and its lock columns are null; an `INSERT` that names none of the new columns still succeeds (test `lockOldCodeInsert`).
 - No drift (VERIFIED): after `prisma migrate deploy`, `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script` prints "This is an empty migration."
 - From scratch (VERIFIED): a freshly created database took all eight migrations; `prisma validate` passes.
-- New spec: 26 passed. Mutation check (VERIFIED): with the partial index, the trigger and the CHECK dropped from the test database, 5 of the 26 fail, so the spec checks the hand-written rules and not only Prisma's.
-- Whole integration suite: 10 suites, 45 tests passed. Unit suite: 1039 passed, 1 skipped (71 suites passed, 1 skipped; the skip is not new).
+- Round 2 (review 6445770301), targeted only (VERIFIED, throwaway PostgreSQL 18.3, env set explicitly): new spec 36/36 on a database built from scratch; `migrate diff` after deploy empty. Mutation checks: with the TRUNCATE guard removed 2 tests fail; with the old `COALESCE(sourceId, nil uuid)` index put back, the scenario aborts at the nil-source/system-alert collision. The full suites were not re-run locally by instruction; the final check is the existing CI `build` on the pushed head.
+- Round 1 results (superseded by the above where they differ): additive migration over a pre-existing synthetic Record; all migrations from scratch; integration 10 suites / 45 tests and unit 1039 passed, 1 skipped, on 6b7e45f.
 - `pnpm typecheck` passes. Lint and format are clean for every file in this change. A local, untracked file `apps/api/src/shared/utils/zz.spec.ts` (not part of this change, present before the session, not committed) fails `no-console` and Prettier locally; CI checks out the branch and does not see it.
-- CI on the PR head: see the PR checks (the `build` job runs this same migration and the integration suite on a fresh PostgreSQL 18; UNKNOWN until it has run).
+- CI on the corrected head: see the PR checks (the `build` job runs this same migration and the integration suite on a fresh PostgreSQL 18).
 
 ## Independent review
 
@@ -42,21 +42,23 @@ Not yet done. This PR is for independent review and an explicit owner merge deci
 Decisions (all to be confirmed in review; none is stated by a spec):
 
 - **RecordCity is included.** The approval in 10079 names it and the GSX-26 comments 10075 and 10079 ask for one consolidated proposal. The session task listed GSX-27/29/30/39 only; RecordCity was added because the owner approval bundles it. If it should not travel with this PR, drop the `RecordCity` model and its SQL block and the `RecordCity` tests.
-- `RecordEditionCopy`: `fits` and `language` required; title, summary, whyItMatters, whatToDo, fitReason nullable (a copy with `fits = false` has no text). No `deletedAt`: `withdrawn` is the removal state, and a soft-deleted row would block the unique (`recordId`, `editionId`).
-- `RecordCity`: unique (`recordId`, `cityId`); index `cityId`. At most one `isPrimary` per record is **not** enforced (the spec does not say it; a partial unique index could be added later without a rewrite).
+- `RecordEditionCopy`: `fits` and `language` required; title, summary, whyItMatters, whatToDo, fitReason nullable (a copy with `fits = false` has no text). **Soft delete (`deletedAt`), per ENGINEERING_STANDARDS §5** (review finding 1; round 1 had left it out). `withdrawn` (status: off the site, still listed) and `deletedAt` (out of the working set) are different. The unique (`recordId`, `editionId`) stays a plain unique, so a soft-deleted copy still holds its pair and code reactivates it instead of inserting a duplicate.
+- `RecordCity`: unique (`recordId`, `cityId`), soft delete with the same reactivate-not-duplicate rule; index `cityId`. At most one `isPrimary` per record is **not** enforced (the spec does not say it; a partial unique index could be added later without a rewrite).
 - `ChecklistItem`: unique (`cityId`, `key`); `sourceKey` is a plain string, not a foreign key, as the spec lists it as a string; soft delete, because ticks reference items and must stay.
-- `ChecklistTick`: `date` is a Postgres `date` holding the IST calendar day, so there is no UTC shift on read; `tickedBy` is a `uuid` without a foreign key (like `AuditLog.actorId`); no `cityId` column, the city is the item's city (a copy could disagree with the item). Append-only by trigger, the same pattern as `AuditLog` and `FetchRun`; TRUNCATE is still allowed (the gap GSX-78 covers for the audit log applies here equally and is not widened or closed here).
+- `ChecklistTick`: `date` is a Postgres `date` holding the IST calendar day, so there is no UTC shift on read; `tickedBy` is a `uuid` without a foreign key (like `AuditLog.actorId`); no `cityId` column, the city is the item's city (a copy could disagree with the item). Append-only by two triggers: row UPDATE/DELETE, and a statement-level BEFORE TRUNCATE, which also fires when `TRUNCATE "ChecklistItem" CASCADE` reaches the table (review finding 3). `AuditLog` and `FetchRun` are not changed (GSX-78 owns that gap). Consequence: this table cannot be reset by TRUNCATE, so its test rolls back a transaction.
 - `Record.lockedBy` is a `uuid` without a foreign key; the index is (`lockedBy`, `lockedUntil`). No CHECK ties the two columns together, so the lock service can choose whether to keep `lockedBy` after expiry.
-- `HealthAlert`: "unique open alert" is read as unique among **unresolved** alerts (`open` and `acknowledged`), because an acknowledged alert is still active; system alerts with no source are covered by folding a null source to the nil uuid (`NULLS NOT DISTINCT` would need PostgreSQL 15 or later, and the Neon project version is UNKNOWN to me). The source foreign key is `RESTRICT`, not Prisma's default `SET NULL`, which would silently turn a source alert into a system alert.
+- `HealthAlert`: "unique open alert" is read as unique among **unresolved** alerts (`open` and `acknowledged`; accepted by the reviewer). Soft delete added (finding 1): `resolved` = condition cleared, row kept as history; `deletedAt` = hidden from lists; deleting an unresolved alert does **not** free its slot (resolve first or reactivate). The rule is two partial unique indexes, per source (`sourceId IS NOT NULL`) and per kind for system alerts (`sourceId IS NULL`), both `WHERE status <> 'resolved'` (finding 2): the round-1 `COALESCE(sourceId, nil uuid)` index would have collided with a real source whose id is the nil uuid. The source foreign key is `RESTRICT`, not Prisma's default `SET NULL`, which would silently turn a source alert into a system alert.
 - Foreign keys everywhere are `ON DELETE RESTRICT`, matching the existing models.
 
-Deviations from the spec or ADRs: none known. The only addition beyond the spec text is `CHECK (occurrences >= 1)`.
+Deviations from the spec or ADRs: none known (the round-1 deviation from standards §5, no `deletedAt` on three mutable models, is removed). The only addition beyond the spec text is `CHECK (occurrences >= 1)`.
+
+Migration edited in place: `20261221000000_...` has not been applied to any persistent database, so the corrections are made in the same file and the PR keeps one migration, not a second corrective one. If any database had applied the round-1 head, it would need a new migration instead (UNKNOWN: none is known to).
 
 ## Unresolved findings
 
-1. Whether RecordCity belongs in this PR (see Decisions).
+1. RecordCity is retained (reviewer: inside the preparation scope of GSX-26 10079). The GSX-30/39 additions come from the session handover, not a canonical owner comment; the reviewer asks that the owner confirm them together with the exact-head merge decision.
 2. The one-primary-city-per-record rule and the `lockedBy`/`lockedUntil` pairing are unspecified; confirm or leave to the owning stories.
-3. UNKNOWN: the PostgreSQL version of the persistent (Neon) databases. The migration uses only syntax available before PostgreSQL 15 (a partial and expression index, a CHECK, `plpgsql`), so it should apply on any supported version; this was verified on 18.3 only.
+3. UNKNOWN: the PostgreSQL version of the persistent (Neon) databases. The migration uses only syntax available before PostgreSQL 15 (partial indexes, a CHECK, `plpgsql`, statement-level TRUNCATE triggers), so it should apply on any supported version; this was verified on 18.3 only.
 
 ## Dependencies and follow-ups
 

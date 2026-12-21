@@ -213,7 +213,7 @@ One extracted fact with its place in the document (ADR-0007). Unique (`recordId`
 Unique (`recordId`, `sourceId`, `documentId`); index on `sourceId`. `tier` is copied from the Source at link time; `role` is `primary` for the document that created the record. `supporting` and `lead` come with dedupe.
 
 ### RecordEditionCopy (Feature004 §3, GSX-27) — schema only
-The text of one record for one edition (ADR-0010). Mutable, versioned like Record, audit fields, **no `deletedAt`**: taking a copy down is `status = withdrawn`, so the unique pair is never blocked by a dead row. **Table only**: no code reads or writes it yet.
+The text of one record for one edition (ADR-0010). Mutable, versioned like Record, audit fields, soft delete (`deletedAt`). Two different endings: `status = withdrawn` takes a published copy off the site and keeps it in the editor's list; `deletedAt` removes it from the working set. A soft-deleted copy **still holds its unique pair**, so code reactivates it (clears `deletedAt`) instead of inserting a second row. **Table only**: no code reads or writes it yet.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -224,17 +224,17 @@ The text of one record for one edition (ADR-0010). Mutable, versioned like Recor
 | language | string | edition language code |
 | status | enum `draft` `approved` `published` `withdrawn` | `draft` |
 | publishedAt?, version | | version 1 |
-| audit fields | | |
+| audit fields, deletedAt | | |
 
 ### RecordCity (Feature004 §3, GSX-26) — schema only
-Record ↔ City. `up_state` and `national` records have no rows. Mutable, audit fields, no `deletedAt` (a link is removed, not hidden). **Table only.**
+Record ↔ City. `up_state` and `national` records have no rows. Mutable, audit fields, soft delete: a removed link gets `deletedAt` and **still holds its unique pair**, so code reactivates it rather than inserting a second row. **Table only.**
 
 | Field | Type | Notes |
 |---|---|---|
 | id | uuid | |
 | recordId, cityId | uuid | foreign keys (restrict); **unique (`recordId`, `cityId`)**; index `cityId` |
 | isPrimary | boolean | default false. At most one primary per record is **not** enforced by the database (open question, see the GSX-27 report) |
-| audit fields | | |
+| audit fields, deletedAt | | |
 
 ### ChecklistItem (Feature005 §3, GSX-29) — schema only
 One line of a city's morning checklist, synced from `config/cities/<slug>/checklist.yaml`. Mutable, soft delete: a line removed from the file is hidden, never dropped, because its ticks are history. **Table only.**
@@ -249,7 +249,7 @@ One line of a city's morning checklist, synced from `config/cities/<slug>/checkl
 | audit fields, deletedAt | | |
 
 ### ChecklistTick (Feature005 §3, GSX-29) — schema only
-An editor's tick of one line for one day. **Append-only**, enforced by a trigger (`ChecklistTick_append_only`, as for AuditLog and FetchRun; TRUNCATE stays open for test resets). The city is the item's city. **Table only.**
+An editor's tick of one line for one day. **Append-only**, enforced by triggers: `ChecklistTick_append_only` refuses UPDATE and DELETE, and `ChecklistTick_no_truncate` refuses TRUNCATE, including `TRUNCATE "ChecklistItem" CASCADE`. So a test cannot clean it up: roll back a transaction or drop the test database (AuditLog and FetchRun keep their row-only guards; GSX-78). The city is the item's city. **Table only.**
 
 | Field | Type | Notes |
 |---|---|---|
@@ -260,7 +260,7 @@ An editor's tick of one line for one day. **Append-only**, enforced by a trigger
 | createdAt | timestamptz | |
 
 ### HealthAlert (Feature007 §3, GSX-39) — schema only
-An alert for a source or the system. Mutable, audit fields, no `deletedAt` (a resolved alert is the history). **Table only.**
+An alert for a source or the system. Mutable, audit fields, soft delete. `resolved` means the condition cleared and the row stays as history; `deletedAt` hides a row from the lists. **Table only.**
 
 | Field | Type | Notes |
 |---|---|---|
@@ -272,9 +272,9 @@ An alert for a source or the system. Mutable, audit fields, no `deletedAt` (a re
 | firstSeenAt, lastSeenAt, occurrences | | defaults now, now, 1 (check: ≥ 1) |
 | status | enum `open` `acknowledged` `resolved` | `open` |
 | acknowledgedBy?, acknowledgedAt?, resolvedAt? | | `acknowledgedBy` is a user id without a foreign key |
-| audit fields | | |
+| audit fields, deletedAt | | |
 
-**One unresolved alert per (`kind`, `sourceId`)**: a partial unique index written by hand in the migration (`HealthAlert_one_unresolved_per_kind_source`, `WHERE status <> 'resolved'`, a missing source folded to the nil uuid so that system alerts are unique too). Prisma cannot express it, so the code must treat a unique-violation on `HealthAlert` as "increment the existing alert".
+**One unresolved alert per (`kind`, `sourceId`), and one per `kind` among alerts with no source**: two partial unique indexes written by hand in the migration, both `WHERE status <> 'resolved'` (`HealthAlert_one_unresolved_per_kind_source` also `AND sourceId IS NOT NULL`, `HealthAlert_one_unresolved_per_kind_system` also `AND sourceId IS NULL`). A source whose id is the nil uuid is a normal source. Prisma cannot express them, so the code must treat a unique-violation on `HealthAlert` as "increment the existing alert". `acknowledged` counts as unresolved; resolving frees the slot; **soft-deleting an unresolved alert does not**, so resolve it first or reactivate it.
 
 ## Planned
 

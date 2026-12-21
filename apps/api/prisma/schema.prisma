@@ -502,8 +502,10 @@ enum RecordEditionCopyStatus {
 
 /// The text of one Record for one edition (ADR-0010, Feature004 §3): the fit decision, the drafted
 /// copy and its own approval status. Facts are verified once on the Record; each copy is approved
-/// separately. `version` moves with every edit, like Record. There is no `deletedAt`: taking a copy
-/// down is `status = withdrawn`, so the unique (recordId, editionId) is never blocked by a dead row.
+/// separately. `version` moves with every edit, like Record. Two different endings: `status =
+/// withdrawn` takes a published copy off the site and keeps it in the editor's list; `deletedAt`
+/// removes the copy from the working set. A soft-deleted copy still holds its unique (recordId,
+/// editionId) pair, so the code reactivates it (clears `deletedAt`) instead of inserting a second row.
 model RecordEditionCopy {
   id           String                  @id @default(uuid()) @db.Uuid
   recordId     String                  @db.Uuid
@@ -526,24 +528,27 @@ model RecordEditionCopy {
   updatedAt    DateTime                @updatedAt @db.Timestamptz(3)
   createdBy    String?
   updatedBy    String?
+  deletedAt    DateTime?               @db.Timestamptz(3)
 
   @@unique([recordId, editionId])
   @@index([editionId, status])
 }
 
 /// A city a Record belongs to (Feature004 §3). `up_state` and `national` records have no rows: they
-/// show in every live city of the state, or everywhere.
+/// show in every live city of the state, or everywhere. A removed link is soft-deleted and still
+/// holds its unique (recordId, cityId) pair: the code reactivates it (clears `deletedAt`).
 model RecordCity {
-  id        String   @id @default(uuid()) @db.Uuid
-  recordId  String   @db.Uuid
-  record    Record   @relation(fields: [recordId], references: [id])
-  cityId    String   @db.Uuid
-  city      City     @relation(fields: [cityId], references: [id])
-  isPrimary Boolean  @default(false)
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  id        String    @id @default(uuid()) @db.Uuid
+  recordId  String    @db.Uuid
+  record    Record    @relation(fields: [recordId], references: [id])
+  cityId    String    @db.Uuid
+  city      City      @relation(fields: [cityId], references: [id])
+  isPrimary Boolean   @default(false)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(3)
   createdBy String?
   updatedBy String?
+  deletedAt DateTime? @db.Timestamptz(3)
 
   @@unique([recordId, cityId])
   @@index([cityId])
@@ -580,8 +585,9 @@ model ChecklistItem {
 }
 
 /// An editor's tick of one checklist line for one day (Feature005 §3). Append-only: a row is never
-/// changed or removed. `date` is the calendar day in IST (a `date`, not an instant): the same
-/// moment is a different day in UTC between 18:30 and 24:00. The city is the item's city.
+/// changed or removed, and the table cannot be truncated, not even through ChecklistItem CASCADE.
+/// `date` is the calendar day in IST (a `date`, not an instant): the same moment is a different day
+/// in UTC between 18:30 and 24:00. The city is the item's city.
 model ChecklistTick {
   id        String        @id @default(uuid()) @db.Uuid
   itemId    String        @db.Uuid
@@ -619,11 +625,13 @@ enum HealthAlertStatus {
   resolved
 }
 
-/// A monitoring alert (Feature007 §3). At most one unresolved alert exists per (kind, sourceId): a
-/// repeat raises `occurrences` and `lastSeenAt` instead of adding a row. That rule is a partial
-/// unique index written by hand in the migration (Prisma cannot express it); a resolved alert
-/// frees the slot. `acknowledgedBy` is a user id kept without a foreign key, like the other `*By`
-/// audit columns.
+/// A monitoring alert (Feature007 §3). At most one unresolved alert exists per (kind, sourceId), and
+/// one per kind among alerts with no source: a repeat raises `occurrences` and `lastSeenAt` instead of
+/// adding a row. That rule is two partial unique indexes written by hand in the migration (Prisma
+/// cannot express them); a resolved alert frees the slot. `resolved` means the condition cleared and
+/// the row stays as history; `deletedAt` hides a row from the lists. Deleting does not free the slot
+/// of an unresolved alert: resolve it first, or reactivate it. `acknowledgedBy` is a user id kept
+/// without a foreign key, like the other `*By` audit columns.
 model HealthAlert {
   id             String              @id @default(uuid()) @db.Uuid
   kind           HealthAlertKind
@@ -643,6 +651,7 @@ model HealthAlert {
   updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
   createdBy      String?
   updatedBy      String?
+  deletedAt      DateTime?           @db.Timestamptz(3)
 
   @@index([status, severity])
   @@index([sourceId])

@@ -43,6 +43,7 @@ CREATE TABLE "RecordEditionCopy" (
     "updatedAt" TIMESTAMPTZ(3) NOT NULL,
     "createdBy" TEXT,
     "updatedBy" TEXT,
+    "deletedAt" TIMESTAMPTZ(3),
 
     CONSTRAINT "RecordEditionCopy_pkey" PRIMARY KEY ("id")
 );
@@ -57,6 +58,7 @@ CREATE TABLE "RecordCity" (
     "updatedAt" TIMESTAMPTZ(3) NOT NULL,
     "createdBy" TEXT,
     "updatedBy" TEXT,
+    "deletedAt" TIMESTAMPTZ(3),
 
     CONSTRAINT "RecordCity_pkey" PRIMARY KEY ("id")
 );
@@ -112,6 +114,7 @@ CREATE TABLE "HealthAlert" (
     "updatedAt" TIMESTAMPTZ(3) NOT NULL,
     "createdBy" TEXT,
     "updatedBy" TEXT,
+    "deletedAt" TIMESTAMPTZ(3),
 
     CONSTRAINT "HealthAlert_pkey" PRIMARY KEY ("id")
 );
@@ -169,19 +172,27 @@ ALTER TABLE "HealthAlert" ADD CONSTRAINT "HealthAlert_sourceId_fkey" FOREIGN KEY
 
 -- Hand-written (Prisma cannot express these).
 
--- HealthAlert: one unresolved alert per (kind, sourceId). A repeat raises `occurrences`; it never
--- adds a row (Feature007 §3). A resolved alert frees the slot. A plain unique index would let any
--- number of alerts with no source (queue_backlog, ai_failures, ...) coexist, because NULLs are
--- distinct, so a missing source is folded to the nil uuid, which no real id can equal.
+-- HealthAlert: one unresolved alert per (kind, sourceId), and one per kind among alerts with no
+-- source (Feature007 §3). A repeat raises `occurrences`; it never adds a row. A resolved alert frees
+-- the slot. Two partial indexes, because a single unique index treats NULL sources as distinct (any
+-- number of queue_backlog alerts would coexist) and folding NULL to a sentinel uuid would collide
+-- with a real source of that id. A soft-deleted unresolved alert still holds its slot.
 CREATE UNIQUE INDEX "HealthAlert_one_unresolved_per_kind_source"
-  ON "HealthAlert" ("kind", COALESCE("sourceId", '00000000-0000-0000-0000-000000000000'::uuid))
-  WHERE "status" <> 'resolved';
+  ON "HealthAlert" ("kind", "sourceId")
+  WHERE "status" <> 'resolved' AND "sourceId" IS NOT NULL;
+
+CREATE UNIQUE INDEX "HealthAlert_one_unresolved_per_kind_system"
+  ON "HealthAlert" ("kind")
+  WHERE "status" <> 'resolved' AND "sourceId" IS NULL;
 
 ALTER TABLE "HealthAlert"
   ADD CONSTRAINT "HealthAlert_occurrences_positive" CHECK ("occurrences" >= 1);
 
--- ChecklistTick is append-only: refuse any change or removal of a row (TRUNCATE is not covered,
--- so the test database can still be reset; same rule as AuditLog and FetchRun).
+-- ChecklistTick is append-only: refuse any change or removal of a row, and any TRUNCATE of the
+-- table, including one that reaches it through TRUNCATE "ChecklistItem" CASCADE (the guard fires on
+-- every table a TRUNCATE empties). Only this table: AuditLog and FetchRun keep their row-only
+-- guards (the gap GSX-78 covers). A test database is reset by dropping it, or by rolling back a
+-- transaction, never by TRUNCATE.
 CREATE FUNCTION "checklist_tick_append_only"() RETURNS trigger AS $$
 BEGIN
   RAISE EXCEPTION 'ChecklistTick is append-only';
@@ -191,3 +202,7 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER "ChecklistTick_append_only"
   BEFORE UPDATE OR DELETE ON "ChecklistTick"
   FOR EACH ROW EXECUTE FUNCTION "checklist_tick_append_only"();
+
+CREATE TRIGGER "ChecklistTick_no_truncate"
+  BEFORE TRUNCATE ON "ChecklistTick"
+  FOR EACH STATEMENT EXECUTE FUNCTION "checklist_tick_append_only"();
