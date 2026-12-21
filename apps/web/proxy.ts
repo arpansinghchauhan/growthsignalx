@@ -31,7 +31,9 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   }
 }
 
-// Static assets need no edition; skip them so fonts and scripts are never blocked.
+// Static assets need no edition; skip them so fonts and scripts are never blocked. Admin intake is
+// skipped too: a proxied body is buffered and capped at 10 MB, and uploads are far larger. Raising the
+// cap would let any host make this process buffer that much. The /api rewrite serves ADMIN_HOST only.
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|fonts/|favicon.ico).*)'],
+  matcher: ['/((?!_next/static|_next/image|fonts/|favicon.ico|api/v1/admin/intake/).*)'],
 };

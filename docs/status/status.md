@@ -27,6 +27,7 @@ Last updated: 2026-12-15
 | 2026-12-16 | Feature004 (GSX-24) | Triage and extract: `AI_CLIENT` (Anthropic or deterministic mock), `processing.triage` and `processing.extract` jobs, zod-validated model output with 2 retries then `AI_OUTPUT_INVALID`, a draft `Record` with `RecordFieldEvidence` (page + quote per field, fields without them dropped), prompt/model/token logging, rescue service | Shipped |
 | 2026-12-17 | Feature004 (GSX-25) | Personal-data detection and stripping: `processing.pii` job after extract (regex for Indian mobiles, Aadhaar-like numbers and house addresses, plus model-read name lists), strips record text, evidence and page text, sets `Document.containsPersonalData` and `Record.hasPersonalDataRisk`, fails closed | In review |
 | 2026-12-17 | Feature004 (GSX-26) | Dedupe (same link, or same body + title ≥0.6 + overlapping dates → supporting source, corrigendum updates evidence), attention score, urgency lane and availability from `config/shared/scoring.yaml`, record scope from the source's city; `processing.dedupe`, `processing.score`, `records.availability` jobs | Shipped (no RecordCity migration, no nightly trigger) |
+| Feature005 §§3–4: intake routes and morning checklist (GSX-29) | 2026-12-22 | In review |  |
 
 ## Quality
 | Check | Status |
@@ -34,8 +35,8 @@ Last updated: 2026-12-15
 | Lint | passing |
 | Typecheck | passing |
 | Format | passing |
-| Unit tests | api 497, web 56 (unit tests block non-local network connections) |
-| Integration tests | 15 |
+| Unit tests | api 1071, web 114 (unit tests block non-local network connections) |
+| Integration tests | 56 |
 | E2E tests | 1 (web; not in CI) |
 | CI | passing (GitHub Actions) |
 
