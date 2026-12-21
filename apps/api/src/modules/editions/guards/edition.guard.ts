@@ -1,12 +1,13 @@
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
+import { API_PREFIX } from '../../../core/configure-app';
 import { AppException } from '../../../core/exceptions/app.exception';
 import { SKIP_EDITION } from '../decorators/skip-edition.decorator';
 import { EditionsService } from '../services/editions.service';
 
 /** Matched against the route pattern, so a controller cannot forget to ask for the check. */
-const PUBLIC_API = /^(\/api\/v1)?\/public(\/|$)/;
+const PUBLIC_API = new RegExp(`^(/${API_PREFIX})?/public(/|$)`);
 
 /** Every public endpoint needs a known `X-Edition`, set by the web app (ARCHITECTURE §5.1). */
 @Injectable()

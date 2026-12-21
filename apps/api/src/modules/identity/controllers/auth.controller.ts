@@ -3,7 +3,7 @@ import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import type { AuthUser } from '../../../core/auth/auth-user';
 import { CurrentUser } from '../../../core/auth/current-user.decorator';
-import { Public } from '../../../core/auth/public.decorator';
+import { AllowPasswordChange, Public } from '../../../core/auth/public.decorator';
 import type { AppConfig } from '../../../core/config/app-config';
 import { APP_CONFIG } from '../../../core/config/config.module';
 import { ApiEnvelope } from '../../../core/docs/api-envelope.decorator';
@@ -12,6 +12,7 @@ import {
   LoginDto,
   LoginResponseDto,
   TotpSetupDto,
+  TotpSetupRequestDto,
   TotpVerifyDto,
 } from '../dto/auth.dto';
 import { UserDto } from '../dto/user.dto';
@@ -64,6 +65,7 @@ export class AuthController {
     }
   }
 
+  @AllowPasswordChange()
   @Post('logout')
   @HttpCode(200)
   @ApiOperation({ summary: 'Revoke the current session' })
@@ -76,6 +78,7 @@ export class AuthController {
     return null;
   }
 
+  @AllowPasswordChange()
   @Get('me')
   @ApiOperation({ summary: 'The signed-in user' })
   @ApiEnvelope(UserDto)
@@ -83,6 +86,7 @@ export class AuthController {
     return this.auth.me(caller);
   }
 
+  @AllowPasswordChange()
   @Post('password')
   @HttpCode(200)
   @ApiOperation({ summary: 'Change your own password; other sessions end' })
@@ -98,8 +102,11 @@ export class AuthController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Start TOTP enrolment: returns the otpauth URI' })
   @ApiEnvelope(TotpSetupDto)
-  totpSetup(@CurrentUser() caller: AuthUser): Promise<TotpSetupDto> {
-    return this.auth.totpSetup(caller);
+  totpSetup(
+    @CurrentUser() caller: AuthUser,
+    @Body() dto: TotpSetupRequestDto,
+  ): Promise<TotpSetupDto> {
+    return this.auth.totpSetup(caller, dto.password);
   }
 
   @Post('totp/verify')

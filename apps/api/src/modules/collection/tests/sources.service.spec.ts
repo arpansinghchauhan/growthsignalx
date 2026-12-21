@@ -5,7 +5,7 @@ import { Logger } from '@nestjs/common';
 import { AppConfig } from '../../../core/config/app-config';
 import { findRepoRoot } from '../../../core/config/env';
 import { CitiesService } from '../../cities/services/cities.service';
-import { SourceRepository } from '../repositories/source.repository';
+import { SOURCE_SYNC_ACTOR, SourceRepository } from '../repositories/source.repository';
 import { loadSourceConfigs } from '../services/source-config';
 import { SourcesService } from '../services/sources.service';
 import { FakeSourceRepository } from './fake-source.repository';
@@ -144,6 +144,15 @@ describe('SourcesService', () => {
     await service.syncFromConfig();
     expect(row('pib_rss').status).toBe('paused');
     expect(row('rbi_press').status).toBe('active');
+    expect(row('pib_rss').updatedBy).toBe(SOURCE_SYNC_ACTOR);
+  });
+
+  it('records the sync as the actor on created rows', async () => {
+    await serviceFor(configDir).syncFromConfig();
+    expect(row('rbi_press')).toMatchObject({
+      createdBy: SOURCE_SYNC_ACTOR,
+      updatedBy: SOURCE_SYNC_ACTOR,
+    });
   });
 
   it('a key that returns stays paused until an admin resumes it', async () => {

@@ -168,7 +168,7 @@ function intInRange(env: Env, name: string, fallback: number, min: number, max: 
 function loadProcessing(env: Env): ProcessingConfig {
   return {
     renderDpi: intInRange(env, 'RENDER_DPI', 170, 150, 200),
-    renderMaxPages: intInRange(env, 'RENDER_MAX_PAGES', 30, 1, 100),
+    renderMaxPages: intInRange(env, 'RENDER_MAX_PAGES', 30, 1, 30),
     anthropicApiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
     modelTriage: env.MODEL_TRIAGE?.trim() || 'claude-haiku-5-5',
     modelExtract: env.MODEL_EXTRACT?.trim() || 'claude-sonnet-5-5',

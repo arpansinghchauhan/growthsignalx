@@ -1,4 +1,4 @@
-import { extractMainText } from '../render/html-renderer';
+import { extractMainText, withBase } from '../render/html-renderer';
 
 describe('extractMainText', () => {
   it('keeps the notice text and drops scripts, menus and footers', () => {
@@ -21,5 +21,46 @@ describe('extractMainText', () => {
 
   it('returns an empty string for an empty page', () => {
     expect(extractMainText('<html><body></body></html>')).toBe('');
+  });
+});
+
+describe('extractMainText on ASP.NET and chrome', () => {
+  it('keeps the text of a page wrapped in one body-wide form', () => {
+    const text = extractMainText(
+      '<body><form id="aspnetForm"><div><p>निविदा</p><input type="hidden" value="x"></div>' +
+        '<table><tr><td>दिनांक</td></tr></table><button>खोजें</button></form></body>',
+    );
+    expect(text).toBe('निविदा\nदिनांक');
+  });
+
+  it('keeps header and footer text inside main or article, drops them outside', () => {
+    const text = extractMainText(
+      '<body><header>साइट</header><main><article><header><h1>शीर्षक</h1></header><p>पाठ</p>' +
+        '<footer><p>स्रोत: नगर निगम</p></footer></article></main><footer>कॉपीराइट</footer></body>',
+    );
+    expect(text).toBe('शीर्षक\nपाठ\nस्रोत: नगर निगम');
+  });
+
+  it('drops header and footer when the page has no main element', () => {
+    expect(
+      extractMainText('<body><header>साइट</header><p>पाठ</p><footer>पाद</footer></body>'),
+    ).toBe('पाठ');
+  });
+});
+
+describe('withBase', () => {
+  it('puts the base first inside head, so a doctype stays first and no quirks mode starts', () => {
+    const out = withBase(
+      '<!DOCTYPE html><html><head><title>t</title></head><body>x</body></html>',
+      'https://a.gov.in/p?q="1"',
+    );
+    expect(out.startsWith('<!DOCTYPE html>')).toBe(true);
+    expect(out).toMatch(/<head><base href="https:\/\/a\.gov\.in\/p\?q=&quot;1&quot;"><title>/);
+  });
+
+  it('creates a head when the page has none', () => {
+    expect(withBase('<p>x</p>', 'https://a.gov.in/')).toMatch(
+      /<head><base href="https:\/\/a\.gov\.in\/"><\/head>/,
+    );
   });
 });

@@ -3,6 +3,10 @@ import type { Clock } from './clock';
 /**
  * One request at a time per host, with at least `gapMs` between the end of one request and the
  * start of the next (ADR-0004). Different hosts do not wait for each other.
+ *
+ * The gate lives in one process. Two workers (or a worker and `pnpm reach`) each have their own,
+ * so together they can reach a host more often than every `gapMs`. Run one fetch worker, or add a
+ * shared lock (database or Redis) before running more.
  */
 export class HostGate {
   private readonly tails = new Map<string, Promise<void>>();

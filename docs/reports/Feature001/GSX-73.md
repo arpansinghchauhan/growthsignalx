@@ -16,7 +16,7 @@ Spec coverage: Feature001 §6 (shared utils) slug rules met. Not met: the Kanpur
 
 ## Verification and tests
 
-`slug.spec.ts`: 60 tests pass (new cases for each word, localities, plurals, invalid maxLength). Lint, typecheck and format run before the PR.
+Measured on the branch merged with `main` at fca8821 (`pnpm --filter api exec jest`): `slug.spec.ts` has **71** passing tests (the earlier figure of 60 was from before the phool-bagh fix and the missing loanword cases were added; Jira's 71 is correct), and `src/shared/utils` has 2 suites with 79 passing tests. New cases cover each word, localities, plurals, compounds and invalid `maxLength`. Lint, typecheck and format are recorded in the PR.
 
 ## Independent review
 
@@ -30,7 +30,7 @@ Deviations: none.
 
 ## Unresolved findings
 
-Locality spellings need an owner check against the filled areas seed before the first record is saved.
+Owner decision (GSX-73 Jira comment 10141, 21 Dec 2026): `shyamnagar` (श्यामनगर) and `govindnagar` (गोविंदनगर) are the canonical spellings; existing URLs and stored slugs are preserved and the existing mappings and tests are kept. No locality seed data was invented and no stored slug was rewritten. Still open: the locality list cannot be checked against `areas.seed.csv`, which is still empty, so every later seed must be validated against these spellings when it is filled.
 
 ## Dependencies and follow-ups
 

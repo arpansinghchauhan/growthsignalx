@@ -14,6 +14,7 @@ import { MockAiClient } from './ai/mock-ai-client';
 import { AvailabilityJob } from './jobs/availability.job';
 import { DedupeJob } from './jobs/dedupe.job';
 import { ExtractJob } from './jobs/extract.job';
+import { IntakeSweeperService } from './services/intake-sweeper.service';
 import { RenderJob } from './jobs/render.job';
 import { ScoreJob } from './jobs/score.job';
 import { TriageJob } from './jobs/triage.job';
@@ -66,6 +67,7 @@ import { TriageService } from './services/triage.service';
     RenderService,
     RenderJob,
     IntakeService,
+    IntakeSweeperService,
     TriageService,
     TriageJob,
     ExtractService,

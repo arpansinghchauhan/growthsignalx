@@ -32,11 +32,19 @@
       "AUTH_TOTP_INVALID": "The code is wrong.",
       "VALIDATION_FAILED": "Check what you entered and try again.",
       "NETWORK": "Could not reach the server. Try again.",
-      "UNKNOWN": "Something went wrong. Try again."
+      "UNKNOWN": "Something went wrong. Try again.",
+      "SOURCE_NOT_FOUND": "The source was not found.",
+      "SOURCE_MANUAL_ONLY": "This source is checked by hand and cannot be run.",
+      "SOURCE_PAUSED": "Resume the source first.",
+      "SOURCE_UNAVAILABLE_TLS": "The source failed its certificate check; an admin must resume it once the certificate is fixed.",
+      "CITY_FORBIDDEN": "You may not work on this city.",
+      "FORBIDDEN": "You are not allowed to do that."
     },
     "shell": {
       "nav": "Main menu",
       "signOut": "Sign out",
+      "unreachable": "Could not reach the server. Check your connection and try again.",
+      "retry": "Try again",
       "welcome": "Welcome",
       "soon": "This part is coming soon."
     },
@@ -46,6 +54,36 @@
       "sources": "Sources",
       "health": "Health",
       "users": "Users"
+    },
+    "sources": {
+      "title": "Sources",
+      "table": "List of sources",
+      "key": "Key",
+      "name": "Name",
+      "tier": "Tier",
+      "priority": "Priority",
+      "status": "Status",
+      "lastSuccess": "Last success",
+      "lastNew": "Last new item",
+      "failures": "Failures",
+      "actions": "Actions",
+      "never": "—",
+      "empty": "No sources found.",
+      "loadFailed": "Could not load the sources.",
+      "runNow": "Run now",
+      "pause": "Pause",
+      "resume": "Resume",
+      "queued": "The run was queued.",
+      "alreadyQueued": "A run for this hour is already queued.",
+      "updated": "The source was updated.",
+      "previous": "Previous",
+      "next": "Next",
+      "page": "Page",
+      "statuses": {
+        "active": "Active",
+        "paused": "Paused",
+        "unavailable": "Unavailable"
+      }
     }
   },
   "ui": {

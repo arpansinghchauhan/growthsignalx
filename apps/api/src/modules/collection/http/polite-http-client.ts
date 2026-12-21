@@ -12,6 +12,8 @@ export interface PoliteClientOptions {
   /** Contact page for the User-Agent (`BOT_CONTACT_URL`). */
   botContactUrl: string;
   transport?: HttpTransport;
+  /** Loads a page in a real browser (`needsJs` sources only). Gap, robots.txt and retries still apply. */
+  renderTransport?: HttpTransport;
   clock?: Clock;
   minGapMs?: number;
   retries?: number;
@@ -44,7 +46,9 @@ const DEFAULTS = {
 /** A robots.txt we could not read is remembered briefly, so one run does not ask again per item. */
 const ROBOTS_FAILURE_TTL_MS = 15 * 60 * 1_000;
 
-// Node reports a certificate problem as one of these codes on the error or its cause.
+// Node reports a certificate problem as one of these codes on the error or its cause. Handshake and
+// protocol errors (EPROTO, ERR_SSL_*) are not here on purpose: they can be a passing fault, so they
+// are ordinary network errors and get the normal retries. Verification itself is never relaxed.
 const TLS_CODES = new Set([
   'CERT_HAS_EXPIRED',
   'CERT_NOT_YET_VALID',
@@ -57,10 +61,6 @@ const TLS_CODES = new Set([
   'CERT_UNTRUSTED',
   'CERT_REVOKED',
   'HOSTNAME_MISMATCH',
-  'EPROTO',
-  'ERR_SSL_WRONG_VERSION_NUMBER',
-  'ERR_SSL_UNSUPPORTED_PROTOCOL',
-  'ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION',
 ]);
 
 function errorCodes(error: unknown): string[] {
@@ -78,7 +78,7 @@ export function classify(error: unknown): FetchError {
   if (error instanceof FetchError) return error;
   const codes = errorCodes(error);
   const message = error instanceof Error ? error.message : String(error);
-  if (codes.some((code) => TLS_CODES.has(code) || code.startsWith('ERR_SSL'))) {
+  if (codes.some((code) => TLS_CODES.has(code))) {
     return new FetchError('tls', `TLS verification failed (${codes[0]})`);
   }
   if (
@@ -99,16 +99,20 @@ export function classify(error: unknown): FetchError {
  */
 export class PoliteHttpClient {
   private readonly logger = new Logger(PoliteHttpClient.name);
-  private readonly options: Required<Omit<PoliteClientOptions, 'transport' | 'clock'>>;
+  private readonly options: Required<
+    Omit<PoliteClientOptions, 'transport' | 'renderTransport' | 'clock'>
+  >;
   private readonly transport: HttpTransport;
+  private readonly renderTransport: HttpTransport | undefined;
   private readonly clock: Clock;
   private readonly gate: HostGate;
   private readonly robots = new Map<string, { rules: RobotsRules; expiresAt: number }>();
 
   constructor(options: PoliteClientOptions) {
-    const { transport, clock, ...rest } = options;
+    const { transport, renderTransport, clock, ...rest } = options;
     this.options = { ...DEFAULTS, ...rest };
     this.transport = transport ?? fetchTransport;
+    this.renderTransport = renderTransport;
     this.clock = clock ?? systemClock;
     this.gate = new HostGate(this.clock, this.options.minGapMs);
   }
@@ -122,19 +126,35 @@ export class PoliteHttpClient {
     return `${this.options.botName}-bot/1.0 (+${this.options.botContactUrl})`;
   }
 
-  /** Fetches a page or file. Throws FetchError for every failure, with the kind to record. */
-  async get(url: string): Promise<HttpResponse> {
+  /**
+   * Fetches a page or file. Throws FetchError for every failure, with the kind to record.
+   * `render: true` loads the page in the browser transport (a `needsJs` source); robots.txt is
+   * always read with the plain transport.
+   */
+  async get(url: string, { render = false }: { render?: boolean } = {}): Promise<HttpResponse> {
+    if (render && !this.renderTransport) {
+      throw new FetchError('parse', 'this source needs a browser and none is configured');
+    }
     let current = this.parse(url);
     for (let hop = 0; hop <= this.options.maxRedirects; hop++) {
       await this.assertAllowed(current);
-      const response = await this.requestWithRetries(current);
+      const response = await this.requestWithRetries(current, render);
       if (response.status >= 300 && response.status < 400 && response.location) {
-        current = this.parse(new URL(response.location, current).toString());
+        current = this.followRedirect(current, response.location);
         continue;
       }
       return this.finish(current, response);
     }
     throw new FetchError('network', `more than ${this.options.maxRedirects} redirects`);
+  }
+
+  /** The next hop of a redirect. A secure page is never sent on to plain http. */
+  private followRedirect(from: URL, location: string): URL {
+    const next = this.parse(new URL(location, from).toString());
+    if (from.protocol === 'https:' && next.protocol === 'http:') {
+      throw new FetchError('network', `refused a redirect from https to http on ${from.host}`);
+    }
+    return next;
   }
 
   private parse(url: string): URL {
@@ -173,7 +193,12 @@ export class PoliteHttpClient {
     if (url.pathname === '/robots.txt') return;
     const rules = await this.robotsFor(url);
     if (!rules.isAllowed(url.pathname + url.search)) {
-      throw new FetchError('blocked', `robots.txt does not allow ${url.pathname} on ${url.host}`);
+      throw new FetchError(
+        'blocked',
+        `robots.txt does not allow ${url.pathname} on ${url.host}`,
+        undefined,
+        true,
+      );
     }
   }
 
@@ -191,9 +216,7 @@ export class PoliteHttpClient {
         if (!response.location || hop >= this.options.maxRedirects) {
           throw new FetchError('network', 'robots.txt redirect did not resolve');
         }
-        response = await this.requestWithRetries(
-          this.parse(new URL(response.location, robotsUrl).toString()),
-        );
+        response = await this.requestWithRetries(this.followRedirect(robotsUrl, response.location));
       }
       if (response.status >= 500) throw new FetchError('http_5xx', `HTTP ${response.status}`);
       if (response.status >= 400) {
@@ -215,12 +238,15 @@ export class PoliteHttpClient {
   }
 
   /** One logical request: network errors and 5xx are retried with a growing pause, nothing else. */
-  private async requestWithRetries(url: URL): Promise<Awaited<ReturnType<HttpTransport>>> {
+  private async requestWithRetries(
+    url: URL,
+    render = false,
+  ): Promise<Awaited<ReturnType<HttpTransport>>> {
     const { retries, retryBaseMs } = this.options;
     for (let attempt = 0; ; attempt++) {
       let failure: FetchError;
       try {
-        const response = await this.once(url);
+        const response = await this.once(url, render);
         if (response.status < 500 || this.blockedReason(url, response)) return response;
         failure = new FetchError('http_5xx', `HTTP ${response.status}`, response.status);
         if (attempt >= retries) return response;
@@ -238,10 +264,11 @@ export class PoliteHttpClient {
     }
   }
 
-  private async once(url: URL): Promise<Awaited<ReturnType<HttpTransport>>> {
+  private async once(url: URL, render = false): Promise<Awaited<ReturnType<HttpTransport>>> {
     const release = await this.gate.acquire(url.host);
     try {
-      return await this.transport({
+      const transport = render ? this.renderTransport! : this.transport;
+      return await transport({
         url: url.toString(),
         userAgent: this.userAgent,
         connectTimeoutMs: this.options.connectTimeoutMs,
