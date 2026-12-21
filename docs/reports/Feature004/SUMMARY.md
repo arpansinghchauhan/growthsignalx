@@ -8,7 +8,7 @@ Spec: [../../features/Feature004.md](../../features/Feature004.md). Slices: 7. G
 | [GSX-24](GSX-24.md) | Triage and extract | #20 | merged | 2026-12-16 |
 | [GSX-25](GSX-25.md) | Personal-data detection and stripping | #22 | in-review | 2026-12-17 |
 | [GSX-26](GSX-26.md) | Dedupe, attention score, urgency lane, availability, city scope | #TBD | in-review | 2026-12-17 |
-| [GSX-27](GSX-27.md) | Editionize step: per-edition relevance and drafted copy | #TBD | in-review | 2026-12-22 |
+| [GSX-27](GSX-27.md) | Editionize step: per-edition relevance and drafted copy | #42 | in-review | 2026-12-22 |
 | [GSX-28](GSX-28.md) | Extraction eval harness | #27 | in-review | 2026-12-17 |
 | [GSX-85](GSX-85.md) | Render step hardening (review follow-ups from GSX-23) | #38 | in-review | 2026-12-17 |
 
