@@ -43,6 +43,12 @@ export class DocumentRepository {
     return this.prisma.document.findFirst({ where: { originUrl }, orderBy: { fetchedAt: 'desc' } });
   }
 
+  findByOriginAndSha(originUrl: string, sha256: string): Promise<Document | null> {
+    return this.prisma.document.findUnique({
+      where: { originUrl_sha256: { originUrl, sha256 } },
+    });
+  }
+
   /**
    * Stores the row unless this address already has a document with this sha256. Returns false for
    * the duplicate, also when another worker stored it a moment earlier.

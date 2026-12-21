@@ -5,6 +5,11 @@ import { RequestContextService } from '../../core/context/request-context.servic
 import { DatabaseModule } from '../../core/database/database.module';
 import { QueueService } from '../../core/queue/queue.service';
 import { StorageModule } from '../../core/storage/storage.module';
+import { SnapshotJob } from '../intake/jobs/snapshot.job';
+import { DocumentStoreService } from '../intake/services/document-store.service';
+import { SnapshotService } from '../intake/services/snapshot.service';
+import { RenderJobProducer } from '../processing/jobs/render.definition';
+import { IntakeItemRepository } from '../processing/repositories/intake-item.repository';
 import { kanpurAdapters } from './adapters/kanpur-adapters';
 import { upNationalAdapters } from './adapters/up-national-adapters';
 import { ADAPTERS, AdapterRegistry } from './adapters/adapter-registry';
@@ -42,6 +47,12 @@ import { FetchService } from './services/fetch.service';
     ArchiveService,
     FetchService,
     FetchJob,
+    // A pasted link is fetched here, by the same polite client (Feature005 §4).
+    IntakeItemRepository,
+    DocumentStoreService,
+    RenderJobProducer,
+    SnapshotService,
+    SnapshotJob,
   ],
   exports: [FetchJob],
 })
@@ -49,11 +60,13 @@ export class FetchingModule implements OnApplicationBootstrap, OnApplicationShut
   constructor(
     private readonly queue: QueueService,
     private readonly fetchJob: FetchJob,
+    private readonly snapshotJob: SnapshotJob,
     private readonly browser: BrowserTransport,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
     await this.queue.consume(this.fetchJob);
+    await this.queue.consume(this.snapshotJob);
   }
 
   async onApplicationShutdown(): Promise<void> {

@@ -76,7 +76,7 @@ describe('admin shell', () => {
       json(200, { success: true, data: { accessToken: 't', expiresIn: 900, user: me(false) } });
     mount();
     await screen.findByText('inside');
-    for (const key of ['queue', 'intake', 'sources', 'health', 'users'] as const) {
+    for (const key of ['queue', 'intake', 'checklist', 'sources', 'health', 'users'] as const) {
       expect(screen.getByText(hi.admin.nav[key])).toBeTruthy();
     }
     fireEvent.click(screen.getByRole('button', { name: hi.admin.shell.signOut }));

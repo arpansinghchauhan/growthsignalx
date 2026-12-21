@@ -1,23 +1,14 @@
 import { Injectable } from '@nestjs/common';
-import { BaseJob, RetryPolicy } from '../../../core/queue/base-job';
 import { RenderService } from '../services/render.service';
+import { RenderJobData, RenderJobDefinition } from './render.definition';
 
-export interface RenderJobData {
-  intakeItemId: string;
-}
+export type { RenderJobData };
 
 /** `processing.render` (Feature004 §4): idempotent by (intake item, step). */
 @Injectable()
-export class RenderJob extends BaseJob<RenderJobData> {
-  readonly name = 'processing.render';
-  readonly retry: RetryPolicy = { retryLimit: 2, retryDelaySeconds: 60, retryBackoff: true };
-
+export class RenderJob extends RenderJobDefinition {
   constructor(private readonly renders: RenderService) {
     super();
-  }
-
-  idempotencyKey({ intakeItemId }: RenderJobData): string {
-    return `${intakeItemId}:render`;
   }
 
   async handle({ intakeItemId }: RenderJobData): Promise<void> {

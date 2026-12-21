@@ -32,6 +32,8 @@ Paginated lists: `data: { "items": [], "total": 0, "page": 1, "limit": 20 }`.
 | INTAKE_NOT_FOUND | 404 | No intake item with that id (GSX-24, service-level until the admin endpoints ship) |
 | INTAKE_NOT_RESCUABLE | 409 / 422 | Only a `triaged_out` item can be rescued (409), and the label must be a record content type (422) |
 | AI_OUTPUT_INVALID | 502 | The model answer failed schema validation after the first try and 2 retries; the intake item becomes `failed` (never reaches a client: stored in `IntakeItem.error`) |
+| SCREENSHOT_REQUIRED | 422 | A link from an `official_social` source without a screenshot (GSX-29) |
+| CHECKLIST_ITEM_NOT_FOUND | 404 | No live checklist line with that id |
 | EDITION_REQUIRED | 400 | A `/public/*` route without an `X-Edition` header naming a known edition |
 | AUTH_INVALID_CREDENTIALS | 401 | Wrong email or password (same answer for an unknown email and an inactive account) |
 | AUTH_LOCKED | 423 | 5 failed logins in 15 minutes; locked for 15 minutes (`details.lockedUntil`) |
@@ -91,6 +93,17 @@ Features add their own codes here (Implement.md Step 7).
 **City scope.** A route that takes a city marks it with `@CityScoped('params' | 'query' | 'body', key)`; an editor or viewer naming a city they are not assigned to gets 403 `CITY_FORBIDDEN`. Admins and items with no city (state, national) always pass.
 
 `UserDto` is `{ id, email, name, role, totpEnabled, isActive, mustChangePassword, lastLoginAt, createdAt }`: no hash, no secret, no lockout counters. Access tokens are HS256 JWTs (`sub`, `role`, `sid`, `iat`, `exp`) valid 15 minutes.
+
+## Intake and checklist (Feature005 §§3–4, GSX-29)
+
+All need role `editor`. The city of a submission is the city of its source; another city answers 403 `CITY_FORBIDDEN`.
+
+| Method | Path | Description | Request → response |
+|---|---|---|---|
+| POST | `/admin/intake/link` | Paste a link; multipart field `screenshot` (JPEG/PNG/WebP, ≤20 MB), required for social sources | `LinkIntakeDto` → `IntakeResultDto` (201) |
+| POST | `/admin/intake/upload` | Multipart `files` (≤10, ≤20 MB each, PDF/JPEG/PNG/WebP told from the bytes) | `UploadIntakeDto` → `UploadResultDto` (201) |
+| GET | `/admin/checklist/today` | Lines of the caller's cities with today's (IST) tick and overdue weekly lines | → `ChecklistTodayDto` |
+| POST | `/admin/checklist/:itemId/tick` | Tick for today; a repeat returns the first tick | `TickDto` → `ChecklistItemDto` |
 
 ## Planned endpoint groups
 | Group | Feature | Prefix |
