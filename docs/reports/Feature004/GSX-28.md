@@ -23,9 +23,17 @@ Spec coverage: Feature004 §8 harness and report. Not met: the 20-document label
 
 ## Verification and tests
 
-`tests/eval.spec.ts`: 21 tests pass (was 7), covering qualification (empty, mock, incomplete set, triaged-out, invalid, schema-failed, missing case), dropped versus stored unquoted fields, `localRelevance` none, missing images, schema failure and the page limits. Branch merged with `main` at fca8821: apps/api full suite, typecheck, eslint and prettier are clean (see the PR for CI).
+`tests/eval.spec.ts`: 31 tests pass (21 after the first review, 7 originally), covering qualification (empty, mock, incomplete set, triaged-out, invalid, schema-failed, missing case), dropped versus stored unquoted fields, `localRelevance` none, missing images, schema failure and the page limits. Branch merged with `main` at fca8821: apps/api full suite, typecheck, eslint and prettier are clean (see the PR for CI).
 
 ## Independent review
+
+Second review (head `ce3ef88`), corrections made on the same branch:
+
+1. **Mock is the default.** `pnpm eval` (`src/scripts/eval.ts`, `eval/eval-mode.ts`) uses the mock even when `ANTHROPIC_API_KEY` is configured. A real (paid) run needs `--real`, `EVAL_REAL_AUTHORIZATION` (the reference of the owner's separate data and spend approval) and the key; without them it stops before any client is built. The paid client is constructed only for a real decision. No paid call was made.
+2. **Unique, valid IDs and coverage.** A repeated case id, an empty id, an unknown content type or a case with no expected fields is reported and not scored, so one document can no longer satisfy the 20 / 5 DevLys / 3 named-list shape. A result id that appears twice is unusable, and a result with no labelled case is reported. All of this disqualifies the run.
+3. **Expected type versus triage.** The runner records triage's label; if it is a content type other than the labelled one the case is `wrong_type` and extraction is skipped. The scorer also treats an extracted result whose label differs as `wrong_type`, never a hit.
+
+Real PII flag and redaction evaluation remains unmeasured; nothing here claims PII acceptance.
 
 See the PR (REVIEW-RECORD comment).
 

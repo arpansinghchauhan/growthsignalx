@@ -1,3 +1,4 @@
+import { CONTENT_TYPES } from '../ai/content-types';
 import { normalizeForQuote } from '../ai/schemas';
 import type { CaseResult, CaseStatus, EvalPrices, ExpectedCase } from './eval-types';
 
@@ -74,24 +75,90 @@ export interface EvalScores {
   qualification: string[];
 }
 
-/** The set must have ≥5 DevLys PDFs and ≥3 documents with named lists, 20 in all (§8). */
-export function checkSetShape(cases: ExpectedCase[]): string[] {
+/**
+ * The labelled cases that can be scored, and what is wrong with the rest. One document counts once: a repeated id, an
+ * empty id, an unknown content type or a case with no expected fields is a problem and is NOT scored, so it cannot
+ * help the set reach 20 / 5 DevLys / 3 named lists.
+ */
+export function validateCases(cases: ExpectedCase[]): {
+  valid: ExpectedCase[];
+  problems: string[];
+} {
   const problems: string[] = [];
-  if (cases.length < 20) problems.push(`set has ${cases.length} documents, the spec needs 20`);
-  const devlys = cases.filter((c) => c.devlys).length;
+  const seen = new Set<string>();
+  const valid: ExpectedCase[] = [];
+  for (const [index, expected] of cases.entries()) {
+    const id = typeof expected?.id === 'string' ? expected.id.trim() : '';
+    if (id === '') {
+      problems.push(`case #${index + 1} has no id`);
+      continue;
+    }
+    if (seen.has(id)) {
+      problems.push(`duplicate case id "${id}": only the first is scored`);
+      continue;
+    }
+    seen.add(id);
+    if (!(CONTENT_TYPES as readonly string[]).includes(expected.contentType)) {
+      problems.push(`case "${id}" has no valid contentType`);
+      continue;
+    }
+    const fields = expected.fields;
+    if (!fields || typeof fields !== 'object' || Object.keys(fields).length === 0) {
+      problems.push(`case "${id}" has no expected fields`);
+      continue;
+    }
+    valid.push(expected);
+  }
+  return { valid, problems };
+}
+
+/** Result ids must be unique and belong to a case; a repeated id is unusable (it could be reused for several cases). */
+function validateResults(
+  results: CaseResult[],
+  caseIds: Set<string>,
+): { byId: Map<string, CaseResult>; problems: string[] } {
+  const problems: string[] = [];
+  const count = new Map<string, number>();
+  for (const result of results) count.set(result.id, (count.get(result.id) ?? 0) + 1);
+  const byId = new Map<string, CaseResult>();
+  for (const result of results) {
+    if ((count.get(result.id) ?? 0) > 1) continue;
+    if (!caseIds.has(result.id)) continue;
+    byId.set(result.id, result);
+  }
+  for (const [id, n] of count) {
+    if (n > 1) problems.push(`result id "${id}" appears ${n} times: none of them is used`);
+    else if (!caseIds.has(id)) problems.push(`result "${id}" matches no labelled case`);
+  }
+  return { byId, problems };
+}
+
+/** The set must have ≥5 DevLys PDFs and ≥3 documents with named lists, 20 in all (§8). Counts valid, unique cases only. */
+export function checkSetShape(cases: ExpectedCase[]): string[] {
+  const { valid, problems } = validateCases(cases);
+  if (valid.length < 20) problems.push(`set has ${valid.length} documents, the spec needs 20`);
+  const devlys = valid.filter((c) => c.devlys).length;
   if (devlys < 5) problems.push(`set has ${devlys} DevLys PDFs, the spec needs at least 5`);
-  const lists = cases.filter((c) => c.namedList).length;
+  const lists = valid.filter((c) => c.namedList).length;
   if (lists < 3) problems.push(`set has ${lists} documents with named lists, the spec needs 3`);
   return problems;
 }
 
+function wrongType(expected: ExpectedCase, result: CaseResult): boolean {
+  return result.triageLabel != null && result.triageLabel !== expected.contentType;
+}
+
 export function scoreEval(
-  cases: ExpectedCase[],
+  allCases: ExpectedCase[],
   results: CaseResult[],
   prices?: EvalPrices,
   mode: 'real' | 'mock' = 'mock',
 ): EvalScores {
-  const byId = new Map(results.map((result) => [result.id, result]));
+  const cases = validateCases(allCases).valid;
+  const { byId, problems: resultProblems } = validateResults(
+    results,
+    new Set(cases.map((c) => c.id)),
+  );
   const perFieldCounts = new Map<string, { correct: number; total: number }>();
   let lastDate = { correct: 0, total: 0 };
   let keyFields = { correct: 0, total: 0 };
@@ -104,13 +171,19 @@ export function scoreEval(
     triaged_out: 0,
     invalid: 0,
     schema_failed: 0,
+    wrong_type: 0,
     not_run: 0,
   };
   let tokensIn = 0;
   let tokensOut = 0;
 
   for (const expected of cases) {
-    const result = byId.get(expected.id);
+    const reported = byId.get(expected.id);
+    // Extraction that came from a different content type than the label proves nothing about this case.
+    const result: CaseResult | undefined =
+      reported && reported.status === 'extracted' && wrongType(expected, reported)
+        ? { ...reported, status: 'wrong_type', fields: {}, storedUnquoted: 0, droppedUnquoted: 0 }
+        : reported;
     const key = new Set(expected.keyFields ?? Object.keys(expected.fields));
     for (const [name, value] of Object.entries(expected.fields)) {
       const hit =
@@ -162,10 +235,10 @@ export function scoreEval(
     costPerDocumentUsd,
     projectedMonthlyUsd:
       costPerDocumentUsd === null ? null : costPerDocumentUsd * DOCUMENTS_PER_DAY * DAYS_PER_MONTH,
-    setProblems: checkSetShape(cases),
+    setProblems: [...checkSetShape(allCases), ...resultProblems],
     statuses,
     mode,
-    qualification: qualify(cases, statuses, mode),
+    qualification: qualify(cases, statuses, mode, [...checkSetShape(allCases), ...resultProblems]),
   };
 }
 
@@ -173,15 +246,16 @@ function qualify(
   cases: ExpectedCase[],
   statuses: Record<CaseStatus, number>,
   mode: 'real' | 'mock',
+  setProblems: string[],
 ): string[] {
   const reasons: string[] = [];
   if (cases.length === 0) reasons.push('no labelled documents were evaluated');
   if (mode === 'mock') reasons.push('a mock model answered, so no result describes the real model');
-  reasons.push(...checkSetShape(cases));
+  reasons.push(...setProblems);
   const notExtracted = cases.length - statuses.extracted;
   if (notExtracted > 0) {
     reasons.push(
-      `${notExtracted} of ${cases.length} case(s) did not reach extraction (triaged out ${statuses.triaged_out}, invalid ${statuses.invalid}, schema failed ${statuses.schema_failed}, not run ${statuses.not_run})`,
+      `${notExtracted} of ${cases.length} case(s) did not reach extraction (triaged out ${statuses.triaged_out}, invalid ${statuses.invalid}, schema failed ${statuses.schema_failed}, wrong type ${statuses.wrong_type}, not run ${statuses.not_run})`,
     );
   }
   return reasons;

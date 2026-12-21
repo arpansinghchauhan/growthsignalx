@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MockAiClient } from '../ai/mock-ai-client';
 import { renderEvalReport } from '../eval/eval-report';
+import { resolveEvalMode } from '../eval/eval-mode';
 import { loadExpectedCases, runEval } from '../eval/eval-runner';
 import { judgeTargets, sameValue, scoreEval } from '../eval/eval-score';
 import { TRIAGE_PAGES } from '../services/triage.service';
@@ -270,5 +271,92 @@ describe('runEval', () => {
     });
     expect(client.requests[0]?.images).toHaveLength(TRIAGE_PAGES);
     expect(client.requests[1]?.images).toHaveLength(4);
+  });
+});
+
+describe('set and result validation: nothing is counted twice or unchecked', () => {
+  const realScores = (cases: ExpectedCase[], results: CaseResult[]) =>
+    scoreEval(cases, results, undefined, 'real');
+
+  it('one document repeated 20 times does not make a 20-document set', () => {
+    const one = expected('same', { devlys: true, namedList: true });
+    const cases = Array.from({ length: 20 }, () => one);
+    const s = realScores(cases, [result('same', { piiFlagged: true })]);
+    expect(s.documents).toBe(1);
+    expect(s.setProblems.join()).toContain('duplicate case id "same"');
+    expect(s.setProblems.join()).toContain('set has 1 documents');
+    for (const v of judgeTargets(s)) expect(v.met).not.toBe(true);
+  });
+
+  it('a result id that appears twice is unusable, and an unknown result id is reported', () => {
+    const { cases, results } = completeSet();
+    const s = realScores(cases, [...results, result('d0'), result('ghost')]);
+    expect(s.statuses.not_run).toBe(1);
+    expect(s.setProblems.join()).toContain('result id "d0" appears 2 times');
+    expect(s.setProblems.join()).toContain('result "ghost" matches no labelled case');
+    expect(s.qualification.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ['an empty id', { id: '' }],
+    ['an unknown content type', { contentType: 'gossip' as never }],
+    ['no expected fields', { fields: {} }],
+  ])('a case with %s is reported and not scored', (_name, bad) => {
+    const { cases, results } = completeSet();
+    cases[19] = { ...cases[19]!, ...bad };
+    const s = realScores(cases, results);
+    expect(s.documents).toBe(19);
+    expect(s.qualification.length).toBeGreaterThan(0);
+    expect(verdictOf(s, 'lastDate correct')?.met).not.toBe(true);
+  });
+
+  it('extraction under a different content type than the label is a wrong_type case, never a hit', () => {
+    const { cases, results } = completeSet();
+    results[2] = result(cases[2]!.id, { triageLabel: 'deadline' });
+    const s = realScores(cases, results);
+    expect(s.statuses.wrong_type).toBe(1);
+    expect(s.statuses.extracted).toBe(19);
+    expect(s.qualification.join()).toContain('wrong type 1');
+    expect(verdictOf(s, 'lastDate correct')?.met).not.toBe(true);
+    expect(s.lastDate.correct).toBe(19);
+  });
+});
+
+describe('runEval compares triage with the labelled content type', () => {
+  it('stops at wrong_type without extracting', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'eval-'));
+    mkdirSync(join(dir, 'expected'));
+    mkdirSync(join(dir, 'documents', 'a'), { recursive: true });
+    writeFileSync(join(dir, 'documents', 'a', '001.png'), Buffer.from('png'));
+    writeFileSync(join(dir, 'expected', 'a.json'), JSON.stringify(expected('a')));
+    const client = new MockAiClient(() =>
+      JSON.stringify({ label: 'deadline', localRelevance: 'city', reason: 'r' }),
+    );
+    const [r] = await runEval(loadExpectedCases(dir), { evalDir: dir, client, ...RUN_OPTIONS });
+    expect(r).toMatchObject({ status: 'wrong_type', triageLabel: 'deadline' });
+    expect(r?.reason).toContain('expected benefit, triage said deadline');
+    expect(client.requests).toHaveLength(1);
+  });
+});
+
+describe('resolveEvalMode: the mock is the default, a real run needs explicit authorization', () => {
+  it('stays mock even when an API key is configured', () => {
+    const d = resolveEvalMode([], { EVAL_REAL_AUTHORIZATION: 'ref-1' }, 'sk-test-synthetic');
+    expect(d.mode).toBe('mock');
+    expect(JSON.stringify(d)).not.toContain('sk-test-synthetic');
+  });
+
+  it('--real without the authorization reference or without a key throws before anything is built', () => {
+    expect(() => resolveEvalMode(['--real'], {}, 'k')).toThrow('EVAL_REAL_AUTHORIZATION');
+    expect(() => resolveEvalMode(['--real'], { EVAL_REAL_AUTHORIZATION: '  ' }, 'k')).toThrow();
+    expect(() =>
+      resolveEvalMode(['--real'], { EVAL_REAL_AUTHORIZATION: 'ref' }, undefined),
+    ).toThrow('ANTHROPIC_API_KEY');
+  });
+
+  it('--real with both is the only way to get a real run', () => {
+    expect(resolveEvalMode(['--real'], { EVAL_REAL_AUTHORIZATION: 'ref' }, 'k')).toMatchObject({
+      mode: 'real',
+    });
   });
 });

@@ -91,9 +91,16 @@ export async function runEval(cases: ExpectedCase[], options: RunOptions): Promi
       result.tokensIn += triage.tokensIn;
       result.tokensOut += triage.tokensOut;
       const { label, localRelevance } = triage.data;
+      result.triageLabel = label;
       // Same rule as TriageService.continueAfterTriage: no relevance counts as 'none', and 'none' is out.
       if (!isContentType(label) || (localRelevance ?? 'none') === 'none') {
         result.status = 'triaged_out';
+        continue;
+      }
+      if (label !== expected.contentType) {
+        // Triage disagrees with the label: extraction would answer for the wrong type, so the case fails here.
+        result.status = 'wrong_type';
+        result.reason = `expected ${expected.contentType}, triage said ${label}`;
         continue;
       }
       const extract = await ai.run(

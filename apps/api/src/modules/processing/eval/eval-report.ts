@@ -37,7 +37,7 @@ export function renderEvalReport(scores: EvalScores, context: ReportContext): st
   lines.push(
     '## Case outcomes',
     '',
-    `Extracted ${st.extracted}, triaged out ${st.triaged_out}, invalid (no pages) ${st.invalid}, schema failed ${st.schema_failed}, not run ${st.not_run}.`,
+    `Extracted ${st.extracted}, triaged out ${st.triaged_out}, invalid (no pages) ${st.invalid}, schema failed ${st.schema_failed}, wrong type ${st.wrong_type}, not run ${st.not_run}.`,
     '',
   );
   lines.push('## Targets', '', '| Target | Required | Actual | Result |', '|---|---|---|---|');
