@@ -34,6 +34,11 @@ Paginated lists: `data: { "items": [], "total": 0, "page": 1, "limit": 20 }`.
 | AI_OUTPUT_INVALID | 502 | The model answer failed schema validation after the first try and 2 retries; the intake item becomes `failed` (never reaches a client: stored in `IntakeItem.error`) |
 | SCREENSHOT_REQUIRED | 422 | A link from an `official_social` source without a screenshot (GSX-29) |
 | CHECKLIST_ITEM_NOT_FOUND | 404 | No live checklist line with that id |
+| RECORD_LOCKED | 409 | Another editor holds the 30 minute review lock; details `lockedBy` (name), `lockedUntil` (GSX-30) |
+| RECORD_INVALID_TRANSITION | 409 | The record is not in `draft` or `in_review` |
+| RECORD_CHANGED | 409 | The `revision` sent with an edit or verify is not the record's current one; reload |
+| EVIDENCE_REQUIRED | 400 | An edit without a document, page and quote of this record, or verifying a field that has no evidence |
+| PERSONAL_DATA_NOT_ALLOWED | 400 | A typed value or quote holds a phone or Aadhaar number or a private address |
 | EDITION_REQUIRED | 400 | A `/public/*` route without an `X-Edition` header naming a known edition |
 | AUTH_INVALID_CREDENTIALS | 401 | Wrong email or password (same answer for an unknown email and an inactive account) |
 | AUTH_LOCKED | 423 | 5 failed logins in 15 minutes; locked for 15 minutes (`details.lockedUntil`) |
@@ -104,6 +109,17 @@ All need role `editor`. The city of a submission is the city of its source; anot
 | POST | `/admin/intake/upload` | Multipart `files` (≤10, ≤20 MB each, PDF/JPEG/PNG/WebP told from the bytes) | `UploadIntakeDto` → `UploadResultDto` (201) |
 | GET | `/admin/checklist/today` | Lines of the caller's cities with today's (IST) tick and overdue weekly lines | → `ChecklistTodayDto` |
 | POST | `/admin/checklist/:itemId/tick` | Tick for today; a repeat returns the first tick | `TickDto` → `ChecklistItemDto` |
+
+## Review queue and screen (Feature005 §5, GSX-30)
+
+All need the editor role. An editor acts only on their cities' records and on `up_state`/`national` ones (`CITY_FORBIDDEN`).
+
+| Method | Path | Description | Request → Response |
+|---|---|---|---|
+| GET | `/admin/review/queue` | `draft`/`in_review` records by urgency lane, attention score, age; filters `cityId`, `contentType`, `sourceId`, `area`, `hasPersonalDataRisk`, `mine`; `page`, `limit` | `QueueQueryDto` → `QueuePageDto` |
+| POST | `/admin/review/records/:id/open` | Set `in_review`, take or refresh the lock, return the screen's data (fields, evidence, signed page images) | → `ReviewRecordDto` |
+| PATCH | `/admin/review/records/:id/fields/:field` | New value with its evidence and the screen's `revision`; moves `version`, clears the personal-data certificate | `EditFieldDto` → `ReviewRecordDto` |
+| POST | `/admin/review/records/:id/fields/:field/verify` | Mark the field's evidence verified or not | `VerifyFieldDto` → `ReviewRecordDto` |
 
 ## Planned endpoint groups
 | Group | Feature | Prefix |

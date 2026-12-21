@@ -28,6 +28,7 @@ Last updated: 2026-12-15
 | 2026-12-17 | Feature004 (GSX-25) | Personal-data detection and stripping: `processing.pii` job after extract (regex for Indian mobiles, Aadhaar-like numbers and house addresses, plus model-read name lists), strips record text, evidence and page text, sets `Document.containsPersonalData` and `Record.hasPersonalDataRisk`, fails closed | In review |
 | 2026-12-17 | Feature004 (GSX-26) | Dedupe (same link, or same body + title ≥0.6 + overlapping dates → supporting source, corrigendum updates evidence), attention score, urgency lane and availability from `config/shared/scoring.yaml`, record scope from the source's city; `processing.dedupe`, `processing.score`, `records.availability` jobs | Shipped (no RecordCity migration, no nightly trigger) |
 | Feature005 §§3–4: intake routes and morning checklist (GSX-29) | 2026-12-22 | In review |  |
+| Feature005 §5: review queue and two-pane review screen (GSX-30) | 2026-12-22 | In review |  |
 
 ## Quality
 | Check | Status |

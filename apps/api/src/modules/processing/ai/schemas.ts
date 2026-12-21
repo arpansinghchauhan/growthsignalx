@@ -55,7 +55,7 @@ function isRealDate(text: string): boolean {
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(text);
 }
 
-function validValue(kind: string, value: unknown): boolean {
+export function validValue(kind: string, value: unknown): boolean {
   switch (kind) {
     case 'text':
       return typeof value === 'string' && value.trim() !== '';

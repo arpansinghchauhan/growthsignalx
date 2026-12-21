@@ -192,7 +192,7 @@ Created as a `draft` by the extract step. Mutable, soft delete (`deletedAt`), in
 | availability, attentionScore, urgencyLane, visualPotential | | defaults `unknown`, 0, `deep`, model's guess; set by the score/availability stories |
 | hasPersonalDataRisk | boolean | default false; set by `processing.pii` (GSX-25), never cleared by it |
 | verifiedBy?, verifiedAt?, publishedAt?, version | | |
-| lockedBy?, lockedUntil? | uuid?, timestamptz? | soft review lock (Feature005 §5, GSX-30): the editor and when the lock lapses; both null = unlocked, a past `lockedUntil` = free. Index (`lockedBy`, `lockedUntil`). **Columns only**: nothing reads or writes them yet |
+| lockedBy?, lockedUntil? | uuid?, timestamptz? | soft review lock (Feature005 §5, GSX-30): the editor and when the lock lapses; both null = unlocked, a past `lockedUntil` = free. Index (`lockedBy`, `lockedUntil`). written by `modules/review`: opening, editing and verifying take or refresh a 30 minute lock in one conditional UPDATE |
 | audit fields, deletedAt | | |
 
 ### RecordFieldEvidence (Feature004, GSX-24)

@@ -12,6 +12,7 @@ import { EditionsModule } from './modules/editions/editions.module';
 import { HealthModule } from './modules/health/health.module';
 import { IdentityModule } from './modules/identity/identity.module';
 import { IntakeModule } from './modules/intake/intake.module';
+import { ReviewModule } from './modules/review/review.module';
 
 /** HTTP process. It never runs jobs (ADR-0006). */
 @Module({
@@ -29,6 +30,7 @@ import { IntakeModule } from './modules/intake/intake.module';
     IdentityModule,
     AuditModule,
     IntakeModule,
+    ReviewModule,
   ],
 })
 export class AppModule {}

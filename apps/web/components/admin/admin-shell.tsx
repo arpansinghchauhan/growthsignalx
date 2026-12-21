@@ -9,6 +9,7 @@ import { useAuth } from './auth-provider';
 const NAV = ['queue', 'intake', 'checklist', 'sources', 'health', 'users'] as const;
 /** Pages that exist so far; the other entries are placeholders. */
 const PAGES: Partial<Record<(typeof NAV)[number], string>> = {
+  queue: '/admin/queue',
   intake: '/admin/intake',
   checklist: '/admin/checklist',
   sources: '/admin/sources',
