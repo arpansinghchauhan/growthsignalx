@@ -51,6 +51,8 @@ export interface RecordForPii {
   lifecycle: string;
   publishedAt: Date | null;
   version: number;
+  /** Moves on EVERY write to the record; the content snapshot the check read (an incomplete write does not move `version`). */
+  updatedAt: Date;
   /** A complete check's certificate: valid only while `piiCheckedVersion` equals `version`. */
   piiCheckedAt: Date | null;
   piiCheckedVersion: number | null;
@@ -108,7 +110,7 @@ export class PiiStaleSnapshotError extends Error {
 
 export interface PiiSideEffects {
   /** What the analysis was based on: version and publication state at read time. */
-  expected: { version: number; lifecycle: string; publishedAt: Date | null };
+  expected: { version: number; updatedAt: Date; lifecycle: string; publishedAt: Date | null };
   /** Every source document the check read (a merged record has several); flagged together. */
   documentIds: string[];
   flagDocuments: boolean;
@@ -189,6 +191,7 @@ export class RecordRepository {
         lifecycle: true,
         publishedAt: true,
         version: true,
+        updatedAt: true,
         piiCheckedAt: true,
         piiCheckedVersion: true,
         titleHi: true,
@@ -309,10 +312,21 @@ export class RecordRepository {
       // only the snapshot it read may be written or certified. The write advances `version`: two checks
       // that read the same version cannot both win, and any later change to the record (a merge, an
       // edit) moves the version past the one this check certifies, so the certificate goes stale.
-      const { version, lifecycle, publishedAt } = side.expected;
+      // The snapshot is the (version, updatedAt) pair: an incomplete check does not move `version`, but it does write the record,
+      // so a check that read the content before it fails here and retries on a fresh read. It can never put back text that an
+      // overlapping check has already stripped.
+      const { version, updatedAt, lifecycle, publishedAt } = side.expected;
       const moved = await tx.record.updateMany({
-        where: { id, version, lifecycle: lifecycle as never, publishedAt, deletedAt: null },
+        where: {
+          id,
+          version,
+          updatedAt,
+          lifecycle: lifecycle as never,
+          publishedAt,
+          deletedAt: null,
+        },
         data: {
+          updatedAt: new Date(Math.max(Date.now(), updatedAt.getTime() + 1)),
           ...text,
           ...(hasPersonalDataRisk ? { hasPersonalDataRisk: true } : {}),
           // Only a COMPLETE check moves the version (it certifies the new one). An incomplete one leaves it, so attempts

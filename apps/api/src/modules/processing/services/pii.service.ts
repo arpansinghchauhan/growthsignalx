@@ -303,6 +303,7 @@ export class PiiService {
     await this.records.applyPii(record.id, update, {
       expected: {
         version: record.version,
+        updatedAt: record.updatedAt,
         lifecycle: record.lifecycle,
         publishedAt: record.publishedAt,
       },

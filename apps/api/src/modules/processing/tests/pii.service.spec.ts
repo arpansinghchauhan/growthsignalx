@@ -36,6 +36,7 @@ function record(overrides: Partial<RecordForPii> = {}): RecordForPii {
     lifecycle: 'draft',
     publishedAt: null,
     version: 1,
+    updatedAt: new Date('2026-12-01T00:00:00Z'),
     piiCheckedAt: null,
     piiCheckedVersion: null,
     titleHi: 'आवंटन सूची',
@@ -307,6 +308,7 @@ describe('PiiService', () => {
     expect(h.records.applyPii.mock.calls[0]![2].expected).toEqual({
       version: 7,
       lifecycle: 'draft',
+      updatedAt: new Date('2026-12-01T00:00:00Z'),
       publishedAt: null,
     });
   });

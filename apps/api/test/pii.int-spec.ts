@@ -121,7 +121,7 @@ const KEY = 'int_pii_probe';
     await new RecordRepository(prisma).applyPii(c.id,
       { titleHi: 'changed', summaryHi: null, whatToDoHi: null, issuingBody: null, tags: [], suggestedAudiences: [],
         suggestedAreas: [], hasPersonalDataRisk: true, evidenceQuotes: [], evidenceDeleteIds: before.rec.evidence.map((e) => e.id) },
-      { expected: { version: before.rec.version, lifecycle: before.rec.lifecycle, publishedAt: before.rec.publishedAt },
+      { expected: { version: before.rec.version, updatedAt: before.rec.updatedAt, lifecycle: before.rec.lifecycle, publishedAt: before.rec.publishedAt },
         documentIds: [c.doc.id], flagDocuments: true,
         intakeUpdates: [{ intakeItemId: missingIntake,
           data: { rawText: null, promptVersion: 'x', model: 'x', tokensIn: 0, tokensOut: 0 } }],
@@ -140,7 +140,7 @@ const KEY = 'int_pii_probe';
   const apply = (marker) => new RecordRepository(prisma).applyPii(e.id,
     { titleHi: marker, summaryHi: null, whatToDoHi: null, issuingBody: null, tags: [], suggestedAudiences: [],
       suggestedAreas: [], hasPersonalDataRisk: false, evidenceQuotes: [], evidenceDeleteIds: [] },
-    { expected: { version: base.rec.version, lifecycle: base.rec.lifecycle, publishedAt: base.rec.publishedAt },
+    { expected: { version: base.rec.version, updatedAt: base.rec.updatedAt, lifecycle: base.rec.lifecycle, publishedAt: base.rec.publishedAt },
       documentIds: [e.doc.id], flagDocuments: false,
       intakeUpdates: [{ intakeItemId: e.item.id, data: { rawText: null, promptVersion: 'x', model: 'x', tokensIn: 0, tokensOut: 0 } }],
       complete: true, contentFrozen: false });
@@ -546,6 +546,38 @@ const KEY = 'int_pii_probe';
   out.sharedBudget = { attempts: [firstTwo[0].attempt, firstTwo[1].attempt, third.attempt], fourth: fourth.status,
     certifiedRefused: (await records.reserveAttempt(J.id, J.item.id, 1, 3)).status, wrongLink: (await records.reserveAttempt(I.id, J.item.id, 1, 3)).status };
 
+  // ---- review round 7: overlapping checks never restore text an earlier overlapping check stripped ----
+  const O1 = await seed('सूची'); const O2doc = await seed('दूसरी');
+  await prisma.intakeItem.update({ where: { id: O2doc.item.id }, data: { recordId: O1.id } });
+  const found = JSON.stringify({ containsPersonalData: true, personalValues: [NAME, PHONE] });
+  const clean2 = JSON.stringify({ containsPersonalData: false, personalValues: [] });
+  const gO = gateOf(); let oStarted = false;
+  let bCalls = 0;
+  // B reads the record (version N) while the text still holds the name, and its model answer (no names) arrives LATE
+  const stale = mkService(async () => { oStarted = true; bCalls += 1; await gO.promise; return clean2; });
+  const staleRun = stale.run(O1.item.id, { recordId: O1.id }).then(() => 'ok', (e) => e.constructor.name);
+  while (!oStarted) await new Promise((resolve) => setTimeout(resolve, 20));
+  // A overlaps: finds the name in one source, another source answers invalidly -> INCOMPLETE: strips, version stays N
+  let aCall = 0;
+  const first = mkService(() => (aCall++ === 0 ? found : 'not json'));
+  let aOutcome = 'ok';
+  try { await first.run(O1.item.id, { recordId: O1.id }); } catch (e) { aOutcome = e instanceof PiiIncompleteError ? e.reason : String(e); }
+  const afterA = await live(O1.id);
+  gO.open();
+  const lateResult = await staleRun;
+  const afterB = await live(O1.id);
+  const text = (row) => JSON.stringify([row.titleHi, row.summaryHi, row.slug, row.evidence.map((e) => [e.quote, e.value])]);
+  const itemsAfter = await prisma.intakeItem.findMany({ where: { recordId: O1.id } });
+  // the retry reads the stripped state fresh and may then certify
+  const retry = mkService(() => clean2);
+  await retry.run(O1.item.id, { recordId: O1.id });
+  const afterRetry = await live(O1.id);
+  out.overlap = { incompleteFirst: aOutcome, nameGoneAfterIncomplete: !text(afterA).includes(NAME) && !text(afterA).includes(PHONE) && afterA.piiCheckedAt === null,
+    versionKeptByIncomplete: afterA.version === 1, lateStaleWriterResult: lateResult,
+    nothingRestored: text(afterB) === text(afterA) && afterB.version === afterA.version && afterB.piiCheckedAt === null,
+    rawTextClean: itemsAfter.every((i) => !String(i.rawText).includes(NAME)),
+    retryCertifies: afterRetry.piiCheckedVersion === afterRetry.version && !text(afterRetry).includes(NAME) };
+
   console.log(JSON.stringify(out));
   await prisma.$disconnect();
 })().catch((error) => { console.error(String(error.stack ?? error)); process.exit(1); });
@@ -753,6 +785,15 @@ describe('pii step on the real database', () => {
       markerKept: 'pii_failed:Error#3@v1',
       obsoleteWrote: false,
       missingRecordWrote: false,
+    });
+    expect(result.overlap).toEqual({
+      incompleteFirst: 'model_output_invalid',
+      nameGoneAfterIncomplete: true,
+      versionKeptByIncomplete: true,
+      lateStaleWriterResult: 'PiiStaleSnapshotError',
+      nothingRestored: true,
+      rawTextClean: true,
+      retryCertifies: true,
     });
     expect(result.sharedBudget).toEqual({
       attempts: [1, 2, 3],
