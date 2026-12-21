@@ -578,6 +578,24 @@ const KEY = 'int_pii_probe';
     rawTextClean: itemsAfter.every((i) => !String(i.rawText).includes(NAME)),
     retryCertifies: afterRetry.piiCheckedVersion === afterRetry.version && !text(afterRetry).includes(NAME) };
 
+  // the committed updatedAt is strictly past the snapshot even when the clock has not reached it (complete and incomplete writes)
+  const clock = [];
+  for (const complete of [true, false]) {
+    const K = await seed('सूची');
+    const future = new Date(Date.now() + 3600_000);
+    await prisma.record.update({ where: { id: K.id }, data: { updatedAt: future } });
+    const snap = await live(K.id);
+    await new RecordRepository(prisma).applyPii(K.id,
+      { titleHi: snap.titleHi, summaryHi: snap.summaryHi, whatToDoHi: null, issuingBody: null, tags: [], suggestedAudiences: [],
+        suggestedAreas: [], hasPersonalDataRisk: false, evidenceQuotes: [], evidenceDeleteIds: [] },
+      { expected: { version: snap.version, updatedAt: snap.updatedAt, lifecycle: snap.lifecycle, publishedAt: snap.publishedAt },
+        documentIds: [K.doc.id], flagDocuments: false, intakeUpdates: [], complete, contentFrozen: false,
+        outcome: complete ? null : { reason: 'model_output_invalid', attempts: 1 } });
+    const done = await live(K.id);
+    clock.push(done.updatedAt.getTime() > snap.updatedAt.getTime());
+  }
+  out.monotonicClock = clock;
+
   console.log(JSON.stringify(out));
   await prisma.$disconnect();
 })().catch((error) => { console.error(String(error.stack ?? error)); process.exit(1); });
@@ -795,6 +813,7 @@ describe('pii step on the real database', () => {
       rawTextClean: true,
       retryCertifies: true,
     });
+    expect(result.monotonicClock).toEqual([true, true]);
     expect(result.sharedBudget).toEqual({
       attempts: [1, 2, 3],
       fourth: 'terminal',

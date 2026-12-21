@@ -316,6 +316,8 @@ export class RecordRepository {
       // so a check that read the content before it fails here and retries on a fresh read. It can never put back text that an
       // overlapping check has already stripped.
       const { version, updatedAt, lifecycle, publishedAt } = side.expected;
+      // One strictly increasing value for BOTH writes of this transaction (the clock may not have advanced, or may have gone back).
+      const nextUpdatedAt = new Date(Math.max(Date.now(), updatedAt.getTime() + 1));
       const moved = await tx.record.updateMany({
         where: {
           id,
@@ -326,7 +328,7 @@ export class RecordRepository {
           deletedAt: null,
         },
         data: {
-          updatedAt: new Date(Math.max(Date.now(), updatedAt.getTime() + 1)),
+          updatedAt: nextUpdatedAt,
           ...text,
           ...(hasPersonalDataRisk ? { hasPersonalDataRisk: true } : {}),
           // Only a COMPLETE check moves the version (it certifies the new one). An incomplete one leaves it, so attempts
@@ -367,8 +369,8 @@ export class RecordRepository {
       await tx.record.update({
         where: { id },
         data: side.complete
-          ? { piiCheckedAt: new Date(), piiCheckedVersion: version + 1 }
-          : { piiCheckedAt: null, piiCheckedVersion: null },
+          ? { piiCheckedAt: new Date(), piiCheckedVersion: version + 1, updatedAt: nextUpdatedAt }
+          : { piiCheckedAt: null, piiCheckedVersion: null, updatedAt: nextUpdatedAt },
       });
     });
   }
