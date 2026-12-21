@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import type { Document } from '../../../core/database/generated/client';
+import type { Document, IntakeItem } from '../../../core/database/generated/client';
 import { AppConfig } from '../../../core/config/app-config';
 import { APP_CONFIG } from '../../../core/config/config.module';
 import { StorageService } from '../../../core/storage/storage.service';
@@ -12,12 +12,13 @@ import { piiSchema } from '../ai/schemas';
 import { IntakeItemFailedEvent, PiiCheckedEvent } from '../events/processing-events';
 import { IntakeItemRepository } from '../repositories/intake-item.repository';
 import {
+  PiiStaleSnapshotError,
   RecordRepository,
+  type PiiPin,
   type PiiUpdate,
   type RecordForPii,
 } from '../repositories/record.repository';
 import { hasPersonalData, jsonHasPersonalData, redactText } from '../pii/personal-data';
-import { attemptsAt, formatPiiMarker } from '../pii/pii-marker';
 import { PII_MAX_ATTEMPTS } from '../repositories/record-pipeline.repository';
 import { describeDocument, joinUnique, loadPageImages } from './model-input';
 
@@ -31,6 +32,22 @@ export class PiiIncompleteError extends Error {
     readonly terminal: boolean = false,
   ) {
     super(`pii check incomplete: ${reason}`);
+  }
+}
+
+/** What a queued job was started for; a mismatch makes the job a no-op. */
+export interface PiiExpected {
+  recordId?: string;
+  recordVersion?: number;
+}
+
+/** The run failed before anything was saved. `terminal`: the attempts at this record version are used up, so the queue must stop. */
+export class PiiFailedError extends Error {
+  constructor(
+    readonly failure: unknown,
+    readonly terminal: boolean,
+  ) {
+    super(failure instanceof Error ? failure.message : 'pii check failed');
   }
 }
 
@@ -63,32 +80,91 @@ export class PiiService {
    * checks the WHOLE record: every intake item that points at it (a merged record has several
    * source documents), so the certificate covers all of them or none.
    */
-  async run(intakeItemId: string, recordVersion?: number): Promise<void> {
+  async run(intakeItemId: string, expected: PiiExpected = {}): Promise<void> {
     const item = await this.intake.findById(intakeItemId);
     if (!item?.recordId || !item.documentId) {
       this.logger.warn({ message: 'pii skipped: item has no record', intakeItemId });
       return;
     }
+    // The identity the job was queued for: an intake item that now belongs to another record (a merge relinked it) is not this job's.
+    if (expected.recordId !== undefined && expected.recordId !== item.recordId) {
+      this.logger.log({
+        message: 'pii skipped: intake item is linked to another record now',
+        intakeItemId,
+      });
+      return;
+    }
     const record = await this.records.findForPii(item.recordId);
+    if (!record) {
+      await this.fail(intakeItemId, 'record_or_document_missing');
+      return;
+    }
     // Work that is already done or obsolete costs no model call: a record certified at its current version needs nothing, and a
     // job queued for an older version is superseded by the check of the current one (queued by the merge or the sweeper).
-    if (record && record.piiCheckedAt !== null && record.piiCheckedVersion === record.version) {
+    if (record.piiCheckedAt !== null && record.piiCheckedVersion === record.version) {
       this.logger.log({
         message: 'pii skipped: already certified at the current version',
         intakeItemId,
       });
       return;
     }
-    if (record && recordVersion !== undefined && recordVersion !== record.version) {
+    if (expected.recordVersion !== undefined && expected.recordVersion !== record.version) {
       this.logger.log({
         message: 'pii skipped: job is for an obsolete record version',
         intakeItemId,
-        queuedFor: recordVersion,
+        queuedFor: expected.recordVersion,
         current: record.version,
       });
       return;
     }
-    const siblings = (await this.intake.findByRecordId(item.recordId)).filter(
+    // Reserve an attempt BEFORE any document or model work, under the record lock. Duplicate and concurrent jobs of any producer are
+    // serialized here, a terminal version is refused here, and everything after is pinned to (record, version, attempt).
+    const reservation = await this.records.reserveAttempt(
+      record.id,
+      item.id,
+      record.version,
+      PII_MAX_ATTEMPTS,
+    );
+    if (reservation.status !== 'reserved') {
+      this.logger.log({
+        message:
+          reservation.status === 'terminal'
+            ? 'pii skipped: attempts at this record version are used up'
+            : 'pii skipped: the record or its link changed before the attempt was reserved',
+        intakeItemId,
+        recordId: record.id,
+        version: record.version,
+      });
+      return;
+    }
+    const pin: PiiPin = {
+      recordId: record.id,
+      version: record.version,
+      attempt: reservation.attempt,
+    };
+    try {
+      await this.check(item, record, pin);
+    } catch (error) {
+      if (error instanceof PiiIncompleteError || error instanceof PiiStaleSnapshotError)
+        throw error;
+      // A failure before anything was saved is charged to the PINNED record and version only; if the record has moved on, it is a no-op.
+      const reason = (error instanceof Error ? error.name : 'error').replace(/[^A-Za-z0-9_]/g, '_');
+      await this.records
+        .recordPiiOutcome(pin, { kind: 'failed', reason, attempts: pin.attempt })
+        .catch((failure: unknown) =>
+          this.logger.error({
+            message: 'could not record a pii failure',
+            recordId: pin.recordId,
+            error: (failure as Error).message,
+          }),
+        );
+      throw new PiiFailedError(error, pin.attempt >= PII_MAX_ATTEMPTS);
+    }
+  }
+
+  private async check(item: IntakeItem, record: RecordForPii, pin: PiiPin): Promise<void> {
+    const intakeItemId = item.id;
+    const siblings = (await this.intake.findByRecordId(record.id)).filter(
       (row) => row.documentId !== null,
     );
     if (!siblings.some((row) => row.id === item.id)) siblings.unshift(item);
@@ -108,16 +184,13 @@ export class PiiService {
       if (found) extra.push(found);
       else missingExtra = true;
     }
-    if (!record || sources.length !== siblings.length || missingExtra) {
+    if (sources.length !== siblings.length || missingExtra) {
       // Terminal and durable: retrying cannot bring a document back, and the sweeper must not requeue it at this version.
-      if (record) {
-        await this.markFailed(
-          item.id,
-          record.version,
-          'record_or_document_missing',
-          PII_MAX_ATTEMPTS,
-        );
-      }
+      await this.records.recordPiiOutcome(pin, {
+        kind: 'failed',
+        reason: 'record_or_document_missing',
+        attempts: PII_MAX_ATTEMPTS,
+      });
       await this.fail(intakeItemId, 'record_or_document_missing');
       return;
     }
@@ -210,25 +283,12 @@ export class PiiService {
     const flagged = found || modelSaysPersonal || incomplete !== null;
     update.hasPersonalDataRisk = flagged || record.hasPersonalDataRisk;
 
+    // Deterministic outcomes are terminal at once; otherwise the attempt number was reserved before the model ran.
     const attempts = incomplete
       ? DETERMINISTIC_REASONS.has(incomplete)
         ? PII_MAX_ATTEMPTS
-        : Math.min(
-            PII_MAX_ATTEMPTS,
-            attemptsAt(
-              sources.map((source) => source.item.error),
-              record.version,
-            ) + 1,
-          )
+        : pin.attempt
       : 0;
-    const marker = incomplete
-      ? formatPiiMarker({
-          kind: 'incomplete',
-          reason: incomplete,
-          attempts,
-          version: record.version,
-        })
-      : null;
 
     // Nothing is written unless the stripped output is clean: a retry beats a leak.
     const cleanTexts = [...rawTexts.values()];
@@ -265,12 +325,12 @@ export class PiiService {
               (source.item.tokensOut ?? 0) +
               tokens.tokensOut +
               (source.item.id === item.id ? extraOut : 0),
-            error: marker,
           },
         };
       }),
       complete: incomplete === null,
       contentFrozen: frozen,
+      outcome: incomplete ? { reason: incomplete, attempts } : null,
     });
     this.logger.log({
       message: incomplete ? 'pii incomplete' : 'pii checked',
@@ -347,48 +407,6 @@ export class PiiService {
         tokensOut: error.tokensOut,
       };
     }
-  }
-
-  /**
-   * Records that a run failed BEFORE anything was saved (a model transport error, a missing document) so the failure is
-   * durable and counted per record version. Returns the attempts made at this version. Best effort: it never throws.
-   */
-  async recordFailure(intakeItemId: string, error: unknown): Promise<number> {
-    try {
-      const item = await this.intake.findById(intakeItemId);
-      if (!item?.recordId) return 0;
-      const record = await this.records.findForPii(item.recordId);
-      if (!record) return 0;
-      const items = await this.intake.findByRecordId(item.recordId);
-      const attempts = Math.min(
-        PII_MAX_ATTEMPTS,
-        attemptsAt(
-          items.map((row) => row.error),
-          record.version,
-        ) + 1,
-      );
-      const reason = (error instanceof Error ? error.name : 'error').replace(/[^A-Za-z0-9_]/g, '_');
-      await this.markFailed(item.id, record.version, reason, attempts);
-      return attempts;
-    } catch (failure) {
-      this.logger.error({
-        message: 'could not record a pii failure',
-        intakeItemId,
-        error: (failure as Error).message,
-      });
-      return 0;
-    }
-  }
-
-  private async markFailed(
-    intakeItemId: string,
-    version: number,
-    reason: string,
-    attempts: number,
-  ): Promise<void> {
-    await this.intake.update(intakeItemId, {
-      error: formatPiiMarker({ kind: 'failed', reason, attempts, version }),
-    });
   }
 
   private async fail(intakeItemId: string, reason: string): Promise<void> {

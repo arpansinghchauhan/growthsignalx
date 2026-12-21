@@ -51,6 +51,7 @@ export class DedupeJob extends BaseJob<DedupeJobData> {
       throw new Error(`merged record ${outcome.recordId} has no source document to re-check`);
     await this.queue.enqueue(this.piiJob, {
       intakeItemId: checkable.id,
+      recordId: outcome.recordId,
       recordVersion: outcome.version,
     });
   }

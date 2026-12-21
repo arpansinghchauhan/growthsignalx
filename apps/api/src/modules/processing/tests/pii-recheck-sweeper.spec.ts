@@ -32,10 +32,12 @@ describe('PiiRecheckSweeperService', () => {
     );
     expect(h.queue.enqueue).toHaveBeenCalledWith(h.piiJob, {
       intakeItemId: 'i1',
+      recordId: 'r1',
       recordVersion: 5,
     });
     expect(h.queue.enqueue).toHaveBeenCalledWith(h.piiJob, {
       intakeItemId: 'i2',
+      recordId: 'r2',
       recordVersion: 2,
     });
   });

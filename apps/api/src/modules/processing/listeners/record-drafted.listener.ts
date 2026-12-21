@@ -23,7 +23,10 @@ export class RecordDraftedListener {
   @OnEvent('processing.record.drafted')
   async onDrafted(event: RecordDraftedEvent): Promise<void> {
     try {
-      await this.queue.enqueue(this.piiJob, { intakeItemId: event.intakeItemId });
+      await this.queue.enqueue(this.piiJob, {
+        intakeItemId: event.intakeItemId,
+        recordId: event.recordId,
+      });
     } catch (error) {
       // The record stays a draft with no certification; Feature005's publish gate requires the
       // pii step to have run, and the retry endpoint starts it again.

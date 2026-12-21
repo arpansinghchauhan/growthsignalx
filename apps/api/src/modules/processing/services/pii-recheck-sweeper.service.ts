@@ -53,6 +53,7 @@ export class PiiRecheckSweeperService implements OnApplicationBootstrap, OnAppli
         try {
           const id = await this.queue.enqueue(this.piiJob, {
             intakeItemId: row.intakeItemId,
+            recordId: row.recordId,
             recordVersion: row.version,
           });
           if (id !== null) queued += 1;

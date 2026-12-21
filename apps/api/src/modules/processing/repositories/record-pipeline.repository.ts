@@ -280,7 +280,7 @@ export class RecordPipelineRepository {
   /**
    * Live records with no current personal-data certificate that nothing is working on: the check was never queued
    * (a lost event, a failed enqueue after a merge) or its jobs gave up. Bounded and fair:
-   *  - an outcome marker (`pii_incomplete|pii_failed:<reason>#<attempts>@v<version>`, kept on the intake item) only counts
+   *  - an outcome marker (`pii_attempt|pii_incomplete|pii_failed:<reason>#<attempts>@v<version>`, kept on the intake item) only counts
    *    at the record's CURRENT version, so history from an earlier version never blocks recovery;
    *  - at `maxAttempts` the record is terminal for that version (an editor or a new version moves it on);
    *  - a record attempted within the grace period is left alone, and the oldest attempt goes first, so a record that keeps
@@ -301,10 +301,10 @@ export class RecordPipelineRepository {
       ) i ON true
       LEFT JOIN LATERAL (
         SELECT max(x."updatedAt") AS "at",
-               coalesce(max((regexp_match(x."error", '^pii_(?:incomplete|failed):[^#]*#([0-9]+)@v([0-9]+)$'))[1]::int), 0) AS "attempts"
+               coalesce(max((regexp_match(x."error", '^pii_(?:attempt|incomplete|failed):[^#]*#([0-9]+)@v([0-9]+)$'))[1]::int), 0) AS "attempts"
         FROM "IntakeItem" x
         WHERE x."recordId" = r."id"
-          AND (regexp_match(x."error", '^pii_(?:incomplete|failed):[^#]*#([0-9]+)@v([0-9]+)$'))[2]::int = r."version"
+          AND (regexp_match(x."error", '^pii_(?:attempt|incomplete|failed):[^#]*#([0-9]+)@v([0-9]+)$'))[2]::int = r."version"
       ) att ON true
       WHERE r."deletedAt" IS NULL
         AND r."lifecycle" <> 'rejected'

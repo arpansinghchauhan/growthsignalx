@@ -124,7 +124,7 @@ const KEY = 'int_pii_probe';
       { expected: { version: before.rec.version, lifecycle: before.rec.lifecycle, publishedAt: before.rec.publishedAt },
         documentIds: [c.doc.id], flagDocuments: true,
         intakeUpdates: [{ intakeItemId: missingIntake,
-          data: { rawText: null, promptVersion: 'x', model: 'x', tokensIn: 0, tokensOut: 0, error: null } }],
+          data: { rawText: null, promptVersion: 'x', model: 'x', tokensIn: 0, tokensOut: 0 } }],
         complete: true, contentFrozen: false });
   } catch (e) { thrown = e; }
   const after = await state(c);
@@ -142,7 +142,7 @@ const KEY = 'int_pii_probe';
       suggestedAreas: [], hasPersonalDataRisk: false, evidenceQuotes: [], evidenceDeleteIds: [] },
     { expected: { version: base.rec.version, lifecycle: base.rec.lifecycle, publishedAt: base.rec.publishedAt },
       documentIds: [e.doc.id], flagDocuments: false,
-      intakeUpdates: [{ intakeItemId: e.item.id, data: { rawText: null, promptVersion: 'x', model: 'x', tokensIn: 0, tokensOut: 0, error: null } }],
+      intakeUpdates: [{ intakeItemId: e.item.id, data: { rawText: null, promptVersion: 'x', model: 'x', tokensIn: 0, tokensOut: 0 } }],
       complete: true, contentFrozen: false });
   const settled = await Promise.allSettled([apply('first'), apply('second')]);
   const won = await state(e);
@@ -399,7 +399,7 @@ const KEY = 'int_pii_probe';
   await prisma.document.updateMany({ where: { id: { in: [P.doc.id, D.doc.id] } }, data: { containsPersonalData: false } });
   answer = JSON.stringify({ containsPersonalData: true, personalValues: [NAME, PHONE] });
   const checkedBefore = emitted.length;
-  try { await service.run(pubRecheck[1].intakeItemId, pubRecheck[1].recordVersion); } catch (e) { pubError = e instanceof PiiIncompleteError ? e.reason + ':' + e.terminal : String(e); }
+  try { await service.run(pubRecheck[1].intakeItemId, { recordId: pubRecheck[1].recordId, recordVersion: pubRecheck[1].recordVersion }); } catch (e) { pubError = e instanceof PiiIncompleteError ? e.reason + ':' + e.terminal : String(e); }
   const pAfter = await live(P.id);
   const audit = await prisma.auditLog.findMany({ where: { entityType: 'Record', entityId: P.id } });
   const pItems = await prisma.intakeItem.findMany({ where: { recordId: P.id } });
@@ -444,10 +444,10 @@ const KEY = 'int_pii_probe';
   const C = await seed('सूची'); await certify(C);
   const cRow = await live(C.id);
   calls = 0;
-  await counting.run(C.item.id); await counting.run(C.item.id, cRow.version); await counting.run(C.item.id, cRow.version - 1);
+  await counting.run(C.item.id); await counting.run(C.item.id, { recordVersion: cRow.version }); await counting.run(C.item.id, { recordVersion: cRow.version - 1 });
   const cAfter = await live(C.id);
   const O = await seed('सूची'); const oRow = await live(O.id);
-  await counting.run(O.item.id, oRow.version + 5);
+  await counting.run(O.item.id, { recordVersion: oRow.version + 5 });
   const oAfter = await live(O.id);
   out.noRepeat = { certifiedCalls: calls, certifiedVersionSame: cAfter.version === cRow.version && cAfter.piiCheckedVersion === cRow.piiCheckedVersion,
     obsoleteCalls: calls, obsoleteUntouched: oAfter.version === oRow.version && oAfter.piiCheckedAt === null && oAfter.summaryHi === oRow.summaryHi };
@@ -468,6 +468,83 @@ const KEY = 'int_pii_probe';
   const fReleased = (await pipeline.findUncertified(never, 5000)).some((x) => x.recordId === F.id);
   out.exceptions = { results, modelCalls, marker: fItem.error, recordUntouched: fAfter.version === fRow.version && fAfter.summaryHi === fRow.summaryHi,
     sweptWhenTerminal: fSwept, releasedByLaterVersion: fReleased };
+
+  // ---- review round 6: identity of the attempt, atomic terminal bound ----
+  const records = new RecordRepository(prisma);
+  const markersOf = async (recordId) => (await prisma.intakeItem.findMany({ where: { recordId }, orderBy: { id: 'asc' } })).map((i) => i.error);
+  const gateOf = () => { let open; const promise = new Promise((resolve) => (open = resolve)); return { promise, open }; };
+
+  // (a) a version-N failure that arrives after the record moved to N+1 charges nothing to N+1
+  const gA = gateOf(); let aStarted = false;
+  const lateFail = mkService(async () => { aStarted = true; await gA.promise; throw new Error('model down'); });
+  const A = await seed('सूची');
+  const aRun = lateFail.run(A.item.id, { recordId: A.id, recordVersion: 1 }).then(() => 'ok', (e) => e.constructor.name + ':' + e.terminal);
+  while (!aStarted) await new Promise((resolve) => setTimeout(resolve, 20));
+  const reservedMarkers = await markersOf(A.id);
+  await prisma.record.update({ where: { id: A.id }, data: { version: { increment: 1 } } }); // a merge/edit while the model is pending
+  gA.open();
+  const aResult = await aRun;
+  const aRow = await live(A.id);
+  const afterLate = await markersOf(A.id);
+  const aNext = await records.reserveAttempt(A.id, A.item.id, aRow.version, 3);
+  out.identity = { reservedBeforeModel: reservedMarkers[0] === 'pii_attempt:started#1@v1', lateFailureResult: aResult,
+    newVersionBudgetUntouched: aNext.status === 'reserved' && aNext.attempt === 1,
+    certificateUntouched: aRow.piiCheckedAt === null && aRow.version === 2,
+    lateFailureWroteNothing: afterLate.length === 1 && afterLate[0] === 'pii_attempt:started#1@v1' };
+
+  // (b) the intake item is relinked to a survivor while the model is pending: the survivor is not charged
+  const gB = gateOf(); let bStarted = false;
+  const relinkFail = mkService(async () => { bStarted = true; await gB.promise; throw new Error('model down'); });
+  const B = await seed('सूची'); const B2 = await seed('दूसरी सूची');
+  const bRun = relinkFail.run(B.item.id, { recordId: B.id, recordVersion: 1 }).then(() => 'ok', (e) => e.constructor.name);
+  while (!bStarted) await new Promise((resolve) => setTimeout(resolve, 20));
+  await prisma.intakeItem.update({ where: { id: B.item.id }, data: { recordId: B2.id } });
+  gB.open();
+  const bResult = await bRun;
+  const b2Items = await markersOf(B2.id);
+  const bNext = await records.reserveAttempt(B2.id, B2.item.id, 1, 3);
+  out.relink = { result: bResult, survivorNotCharged: b2Items.every((m) => !m || !m.startsWith('pii_failed')), survivorStillReservable: bNext.status === 'reserved' };
+  // a job queued for the old record, run after the relink, is a no-op
+  let relinkCalls = 0;
+  const afterRelink = mkService(() => { relinkCalls += 1; return JSON.stringify({ containsPersonalData: false, personalValues: [] }); });
+  await afterRelink.run(B.item.id, { recordId: B.id, recordVersion: 1 });
+  out.relink.staleJobCalls = relinkCalls;
+
+  // (c) duplicate and concurrent work: the attempt reservation is atomic, so the bound holds at 3 whatever the number of jobs
+  const E = await seed('सूची');
+  const reservations = await Promise.all(Array.from({ length: 8 }, () => records.reserveAttempt(E.id, E.item.id, 1, 3)));
+  const attemptsGranted = reservations.filter((x) => x.status === 'reserved').map((x) => x.attempt).sort();
+  let concurrentCalls = 0;
+  const concurrent = mkService(async () => { concurrentCalls += 1; await new Promise((resolve) => setTimeout(resolve, 60)); throw new Error('model down'); });
+  const G = await seed('सूची');
+  const concurrentRuns = await Promise.allSettled(Array.from({ length: 8 }, () => concurrent.run(G.item.id, { recordId: G.id, recordVersion: 1 })));
+  const gMarkers = await markersOf(G.id);
+  const callsAtTerminal = concurrentCalls;
+  await concurrent.run(G.item.id, { recordId: G.id, recordVersion: 1 }); // terminal re-enqueue
+  await concurrent.run(G.item.id); // the old unversioned payload
+  const gRow = await live(G.id);
+  out.atomicBound = { grantedAttempts: attemptsGranted, terminalRefusals: reservations.filter((x) => x.status === 'terminal').length,
+    modelCallsUnderConcurrency: callsAtTerminal, rejected: concurrentRuns.filter((x) => x.status === 'rejected').length,
+    terminalMarker: gMarkers[0], noCallsAfterTerminal: concurrentCalls === callsAtTerminal, versionUnchanged: gRow.version === 1 };
+
+  // (d) a stale incomplete writer can neither lower the counter nor overwrite a later marker; an obsolete version writes nothing
+  const H5 = await seed('सूची');
+  await records.recordPiiOutcome({ recordId: H5.id, version: 1, attempt: 3 }, { kind: 'failed', reason: 'Error', attempts: 3 });
+  const lowered = await records.recordPiiOutcome({ recordId: H5.id, version: 1, attempt: 1 }, { kind: 'incomplete', reason: 'model_output_invalid', attempts: 1 });
+  const obsolete = await records.recordPiiOutcome({ recordId: H5.id, version: 7, attempt: 1 }, { kind: 'failed', reason: 'Error', attempts: 1 });
+  const gone = await records.recordPiiOutcome({ recordId: randomUUID(), version: 1, attempt: 1 }, { kind: 'failed', reason: 'Error', attempts: 1 });
+  out.staleWriters = { staleWriteAccepted: lowered, markerKept: (await markersOf(H5.id))[0], obsoleteWrote: obsolete, missingRecordWrote: gone };
+
+  // (e) a second intake item of the same record shares the attempt budget (no aliasing), and a certified record refuses reservation
+  const I = await seed('सूची');
+  const I2doc = await seed('दूसरी'); // a second intake item needs its own document
+  const I2 = await prisma.intakeItem.update({ where: { id: I2doc.item.id }, data: { recordId: I.id } });
+  const firstTwo = [await records.reserveAttempt(I.id, I.item.id, 1, 3), await records.reserveAttempt(I.id, I2.id, 1, 3)];
+  const third = await records.reserveAttempt(I.id, I.item.id, 1, 3);
+  const fourth = await records.reserveAttempt(I.id, I2.id, 1, 3);
+  const J = await seed('सूची'); await certify(J);
+  out.sharedBudget = { attempts: [firstTwo[0].attempt, firstTwo[1].attempt, third.attempt], fourth: fourth.status,
+    certifiedRefused: (await records.reserveAttempt(J.id, J.item.id, 1, 3)).status, wrongLink: (await records.reserveAttempt(I.id, J.item.id, 1, 3)).status };
 
   console.log(JSON.stringify(out));
   await prisma.$disconnect();
@@ -648,6 +725,40 @@ describe('pii step on the real database', () => {
       recordUntouched: true,
       sweptWhenTerminal: false,
       releasedByLaterVersion: true,
+    });
+    expect(result.identity).toEqual({
+      reservedBeforeModel: true,
+      lateFailureResult: 'PiiFailedError:false',
+      newVersionBudgetUntouched: true,
+      certificateUntouched: true,
+      lateFailureWroteNothing: true,
+    });
+    expect(result.relink).toEqual({
+      result: 'PiiFailedError',
+      survivorNotCharged: true,
+      survivorStillReservable: true,
+      staleJobCalls: 0,
+    });
+    expect(result.atomicBound).toEqual({
+      grantedAttempts: [1, 2, 3],
+      terminalRefusals: 5,
+      modelCallsUnderConcurrency: 3,
+      rejected: 3,
+      terminalMarker: 'pii_failed:Error#3@v1',
+      noCallsAfterTerminal: true,
+      versionUnchanged: true,
+    });
+    expect(result.staleWriters).toEqual({
+      staleWriteAccepted: true,
+      markerKept: 'pii_failed:Error#3@v1',
+      obsoleteWrote: false,
+      missingRecordWrote: false,
+    });
+    expect(result.sharedBudget).toEqual({
+      attempts: [1, 2, 3],
+      fourth: 'terminal',
+      certifiedRefused: 'obsolete',
+      wrongLink: 'obsolete',
     });
   }, 180_000);
 });

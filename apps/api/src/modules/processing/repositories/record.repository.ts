@@ -7,6 +7,7 @@ import type {
   SourceTier,
 } from '../../../core/database/generated/client';
 import { PrismaService } from '../../../core/database/prisma.service';
+import { attemptsAt, formatPiiMarker, parsePiiMarker } from '../pii/pii-marker';
 
 export interface NewDraftRecord {
   id: string;
@@ -66,6 +67,20 @@ export interface RecordForPii {
   sourceDocumentIds: string[];
 }
 
+/** The attempt this run reserved, pinned for the whole run: every later write is validated against it. */
+export interface PiiPin {
+  recordId: string;
+  version: number;
+  attempt: number;
+}
+
+export type AttemptReservation =
+  | { status: 'reserved'; attempt: number }
+  /** The record is gone, certified, changed, or no longer linked to the intake item: nothing to do. */
+  | { status: 'obsolete' }
+  /** The attempts at this record version are used up: no model work. */
+  | { status: 'terminal' };
+
 /** The scrubbed text of a record and what happens to each evidence row (Feature004 §4 step 4). */
 export interface PiiUpdate {
   /** A new readable slug, only ever for a draft that has never been published. */
@@ -106,9 +121,13 @@ export interface PiiSideEffects {
       model: string;
       tokensIn: number;
       tokensOut: number;
-      error: string | null;
     };
   }[];
+  /**
+   * Why the check did not certify, written as the durable marker under the record lock and never over a higher attempt count
+   * (a slow, stale writer cannot lower the counter). `null` when complete: the markers are cleared.
+   */
+  outcome: { reason: string; attempts: number } | null;
   /** True only when EVERY source document was read completely and nothing contradicted. */
   complete: boolean;
   /**
@@ -204,6 +223,79 @@ export class RecordRepository {
   }
 
   /**
+   * Reserves one attempt of the personal-data check at `version`, BEFORE any model work, in one transaction that holds the
+   * record's row lock. Concurrent and duplicate jobs (any producer, any intake item of the record) are serialized here: each
+   * gets the next attempt number, and once `max` attempts exist at this version the answer is `terminal` and no model is called.
+   * It also re-validates the identity the job was started with: the record must be live, uncertified, still at `version`, and
+   * the intake item must still be linked to it. The counter is written to every intake item of the record.
+   */
+  async reserveAttempt(
+    recordId: string,
+    intakeItemId: string,
+    version: number,
+    max: number,
+  ): Promise<AttemptReservation> {
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<
+        {
+          version: number;
+          deletedAt: Date | null;
+          piiCheckedAt: Date | null;
+          piiCheckedVersion: number | null;
+        }[]
+      >`SELECT "version", "deletedAt", "piiCheckedAt", "piiCheckedVersion" FROM "Record" WHERE "id" = ${recordId}::uuid FOR UPDATE`;
+      const row = rows[0];
+      if (!row || row.deletedAt !== null || row.version !== version) return { status: 'obsolete' };
+      if (row.piiCheckedAt !== null && row.piiCheckedVersion === row.version)
+        return { status: 'obsolete' };
+      const linked = await tx.intakeItem.findFirst({
+        where: { id: intakeItemId, recordId },
+        select: { id: true },
+      });
+      if (!linked) return { status: 'obsolete' };
+      const items = await tx.intakeItem.findMany({ where: { recordId }, select: { error: true } });
+      const used = attemptsAt(
+        items.map((item) => item.error),
+        version,
+      );
+      if (used >= max) return { status: 'terminal' };
+      const attempt = used + 1;
+      await tx.intakeItem.updateMany({
+        where: { recordId },
+        data: {
+          error: formatPiiMarker({
+            kind: 'attempt',
+            reason: 'started',
+            attempts: attempt,
+            version,
+          }),
+        },
+      });
+      return { status: 'reserved', attempt };
+    });
+  }
+
+  /**
+   * Records how a pinned attempt ended without certifying (a failure before anything was saved, a missing document). Under the
+   * record lock; a no-op when the record has moved on from the pinned version or is gone, so a late failure of version N can never
+   * charge version N+1 or another record, and it never lowers a higher attempt count. Returns whether anything was written.
+   */
+  async recordPiiOutcome(
+    pin: PiiPin,
+    outcome: { kind: 'failed' | 'incomplete'; reason: string; attempts: number },
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<
+        { version: number; deletedAt: Date | null }[]
+      >`SELECT "version", "deletedAt" FROM "Record" WHERE "id" = ${pin.recordId}::uuid FOR UPDATE`;
+      const row = rows[0];
+      if (!row || row.deletedAt !== null || row.version !== pin.version) return false;
+      await writeOutcome(tx, pin.recordId, pin.version, outcome);
+      return true;
+    });
+  }
+
+  /**
    * One transaction: the record text, its evidence, the document flag and the intake item change
    * together or not at all. Risk only goes up. `complete` marks the check finished at the
    * record's current version; an incomplete run saves the stripped text and the flags, but leaves
@@ -249,12 +341,42 @@ export class RecordRepository {
       for (const row of side.intakeUpdates) {
         await tx.intakeItem.update({ where: { id: row.intakeItemId }, data: row.data });
       }
+      if (side.complete) {
+        await tx.intakeItem.updateMany({ where: { recordId: id }, data: { error: null } });
+      } else if (side.outcome) {
+        await writeOutcome(tx, id, side.expected.version, {
+          kind: 'incomplete',
+          reason: side.outcome.reason,
+          attempts: side.outcome.attempts,
+        });
+      }
       await tx.record.update({
         where: { id },
         data: side.complete
           ? { piiCheckedAt: new Date(), piiCheckedVersion: version + 1 }
           : { piiCheckedAt: null, piiCheckedVersion: null },
       });
+    });
+  }
+}
+
+/** Writes the outcome marker to every intake item of the record, never over a higher attempt count at the same version. */
+async function writeOutcome(
+  tx: Prisma.TransactionClient,
+  recordId: string,
+  version: number,
+  outcome: { kind: 'failed' | 'incomplete'; reason: string; attempts: number },
+): Promise<void> {
+  const items = await tx.intakeItem.findMany({
+    where: { recordId },
+    select: { id: true, error: true },
+  });
+  for (const item of items) {
+    const current = parsePiiMarker(item.error);
+    if (current && current.version === version && current.attempts > outcome.attempts) continue;
+    await tx.intakeItem.update({
+      where: { id: item.id },
+      data: { error: formatPiiMarker({ ...outcome, version }) },
     });
   }
 }

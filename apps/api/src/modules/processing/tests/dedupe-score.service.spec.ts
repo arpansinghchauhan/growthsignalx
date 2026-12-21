@@ -245,6 +245,7 @@ describe('DedupeJob', () => {
     expect(h.queue.enqueue).toHaveBeenCalledTimes(1);
     expect(h.queue.enqueue).toHaveBeenCalledWith(h.piiJob, {
       intakeItemId: 'item-old',
+      recordId: 'rec-old',
       recordVersion: 4,
     });
     expect(h.queue.enqueue).not.toHaveBeenCalledWith(h.scoreJob, expect.anything());

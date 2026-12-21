@@ -1,11 +1,12 @@
 /**
  * The durable outcome of a personal-data check that did not certify, kept in the existing `IntakeItem.error` text (no schema
  * change): `pii_incomplete:<reason>#<attempts>@v<version>` for a finished run that could not certify, and
- * `pii_failed:<reason>#<attempts>@v<version>` for a run that failed before anything was saved (model transport error, a
+ * `pii_failed:<reason>#<attempts>@v<version>` for a run that failed before anything was saved, and
+ * `pii_attempt:started#<attempts>@v<version>` written when an attempt is RESERVED (before any model work, under the record lock) (model transport error, a
  * missing document). `version` is the record version the attempts were made at: a marker for an EARLIER version is history
  * and never blocks a check of a later one. At `PII_MAX_ATTEMPTS` the record is terminal at that version.
  */
-export type PiiMarkerKind = 'incomplete' | 'failed';
+export type PiiMarkerKind = 'attempt' | 'incomplete' | 'failed';
 
 export interface PiiMarker {
   kind: PiiMarkerKind;
@@ -19,7 +20,7 @@ export function formatPiiMarker(marker: PiiMarker): string {
 }
 
 export function parsePiiMarker(error: string | null | undefined): PiiMarker | null {
-  const match = /^pii_(incomplete|failed):([^#]*)#(\d+)@v(\d+)$/.exec(error ?? '');
+  const match = /^pii_(attempt|incomplete|failed):([^#]*)#(\d+)@v(\d+)$/.exec(error ?? '');
   if (!match) return null;
   return {
     kind: match[1] as PiiMarkerKind,
