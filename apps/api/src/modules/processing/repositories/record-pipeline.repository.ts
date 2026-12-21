@@ -160,6 +160,8 @@ export class RecordPipelineRepository {
           id: duplicate.id,
           deletedAt: null,
           version: duplicate.version,
+          // Not while an editor has it open: that moves it out of draft.
+          lifecycle: 'draft',
           piiCheckedVersion: duplicate.version,
           piiCheckedAt: { not: null },
         },
@@ -203,7 +205,18 @@ export class RecordPipelineRepository {
         const incoming = await tx.recordFieldEvidence.findMany({
           where: { recordId: duplicate.id },
         });
+        // A value an editor typed is never overwritten; it loses its verified mark so it is looked at again.
+        const edited = await tx.recordFieldEvidence.findMany({
+          where: { recordId: target.id, extractedBy: 'editor' },
+          select: { fieldName: true },
+        });
+        const kept = new Set(edited.map((row) => row.fieldName));
+        await tx.recordFieldEvidence.updateMany({
+          where: { recordId: target.id, fieldName: { in: incoming.map((row) => row.fieldName) } },
+          data: { verified: false, verifiedBy: null, verifiedAt: null },
+        });
         for (const row of incoming) {
+          if (kept.has(row.fieldName)) continue;
           const fields = {
             value: row.value as Prisma.InputJsonValue,
             documentId: row.documentId,

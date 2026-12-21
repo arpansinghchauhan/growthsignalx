@@ -1,0 +1,134 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform, Type } from 'class-transformer';
+import {
+  Allow,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+import { CONTENT_TYPES } from '../../processing/ai/content-types';
+
+/** `true`/`false` from a query string; anything else stays as it is and fails validation. */
+const toBoolean = ({ value }: { value: unknown }) =>
+  value === 'true' ? true : value === 'false' ? false : value;
+
+export class QueueQueryDto {
+  @ApiPropertyOptional() @IsOptional() @IsUUID() cityId?: string;
+  @ApiPropertyOptional({ enum: CONTENT_TYPES })
+  @IsOptional()
+  @IsIn(CONTENT_TYPES)
+  contentType?: (typeof CONTENT_TYPES)[number];
+  @ApiPropertyOptional() @IsOptional() @IsUUID() sourceId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) area?: string;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Transform(toBoolean)
+  @IsBoolean()
+  hasPersonalDataRisk?: boolean;
+  @ApiPropertyOptional({ description: 'Only records this user holds the lock on' })
+  @IsOptional()
+  @Transform(toBoolean)
+  @IsBoolean()
+  mine?: boolean;
+  @ApiPropertyOptional({ default: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(10000)
+  page?: number;
+  @ApiPropertyOptional({ default: 20 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
+}
+
+/** The evidence fields are optional here so that a missing one answers `EVIDENCE_REQUIRED`. */
+export class EditFieldDto {
+  @ApiProperty({ description: 'Shape depends on the field' }) @Allow() value?: unknown;
+  @ApiPropertyOptional() @IsOptional() @IsUUID() documentId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsInt() @Min(1) pageNumber?: number;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(2000) quote?: string;
+}
+
+export class VerifyFieldDto {
+  @ApiProperty() @IsBoolean() verified!: boolean;
+}
+
+export class LockDto {
+  @ApiProperty() name!: string;
+  @ApiProperty() until!: string;
+  @ApiProperty() mine!: boolean;
+}
+
+export class QueueItemDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() contentType!: string;
+  @ApiProperty() titleHi!: string;
+  @ApiProperty() scope!: string;
+  @ApiProperty() lifecycle!: string;
+  @ApiProperty() urgencyLane!: string;
+  @ApiProperty() attentionScore!: number;
+  @ApiProperty() hasPersonalDataRisk!: boolean;
+  @ApiProperty({ nullable: true, type: String }) sourceName!: string | null;
+  @ApiProperty() createdAt!: string;
+  @ApiProperty({ nullable: true, type: LockDto }) lock!: LockDto | null;
+}
+
+export class QueuePageDto {
+  @ApiProperty({ type: [QueueItemDto] }) items!: QueueItemDto[];
+  @ApiProperty() total!: number;
+  @ApiProperty() page!: number;
+  @ApiProperty() limit!: number;
+}
+
+export class EvidenceDto {
+  @ApiProperty() documentId!: string;
+  @ApiProperty() pageNumber!: number;
+  @ApiProperty() quote!: string;
+  @ApiProperty({ nullable: true, type: Object }) bbox!: unknown;
+  @ApiProperty({ enum: ['model', 'editor'] }) extractedBy!: string;
+  @ApiProperty() verified!: boolean;
+}
+
+export class ReviewFieldDto {
+  @ApiProperty() name!: string;
+  @ApiProperty() kind!: string;
+  @ApiProperty({ nullable: true, type: Object }) value!: unknown;
+  @ApiProperty({ nullable: true, type: EvidenceDto }) evidence!: EvidenceDto | null;
+}
+
+export class PageImageDto {
+  @ApiProperty() pageNumber!: number;
+  @ApiProperty({ description: 'Signed, short-lived' }) url!: string;
+}
+
+export class ReviewDocumentDto {
+  @ApiProperty() id!: string;
+  @ApiProperty({ nullable: true, type: String }) title!: string | null;
+  @ApiProperty() sourceName!: string;
+  @ApiProperty({ type: [PageImageDto] }) pages!: PageImageDto[];
+}
+
+export class ReviewRecordDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() contentType!: string;
+  @ApiProperty() scope!: string;
+  @ApiProperty() lifecycle!: string;
+  @ApiProperty() version!: number;
+  @ApiProperty() hasPersonalDataRisk!: boolean;
+  @ApiProperty({ description: 'A personal-data check is complete for this version' })
+  piiChecked!: boolean;
+  @ApiProperty({ nullable: true, type: LockDto }) lock!: LockDto | null;
+  @ApiProperty({ type: [ReviewFieldDto] }) fields!: ReviewFieldDto[];
+  @ApiProperty({ type: [ReviewDocumentDto] }) documents!: ReviewDocumentDto[];
+}

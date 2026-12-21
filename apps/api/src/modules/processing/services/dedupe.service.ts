@@ -68,6 +68,11 @@ export class DedupeService {
       this.logger.warn({ message: 'dedupe skipped: personal-data check not complete', recordId });
       return null;
     }
+    // A record an editor has opened stays where it is (Feature005 §5): folding it away would lose
+    // the review in progress.
+    if (record.lifecycle !== 'draft') {
+      return { recordId: record.id, merged: false, version: record.version };
+    }
     const facts = factsOf(record);
     const candidates = await this.records.findCandidates(
       record.id,

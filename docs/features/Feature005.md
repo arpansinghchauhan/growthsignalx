@@ -1,6 +1,6 @@
 # Feature005 — Intake, Review and Corrections
 
-- **Status:** In progress (§§3–4 intake and checklist: GSX-29)
+- **Status:** In progress (§§3–4 intake and checklist: GSX-29; §5 queue and review screen: GSX-30)
 - **Last Updated:** 2026-12-22
 - **Depends on:** Feature001–004
 
@@ -159,11 +159,11 @@ All admin text is Hindi-first with English labels.
 
 - [ ] Approve and publish are rejected with `RECORD_PUBLISH_GATE_FAILED` whenever any gate rule fails. Tested per rule at the API, not just the UI.
 - [ ] A record with only Tier C/D sources can never be published.
-- [ ] Editing a field without new evidence is rejected with `EVIDENCE_REQUIRED`.
+- [x] Editing a field without new evidence is rejected with `EVIDENCE_REQUIRED`.
 - [x] A social-source link without a screenshot is rejected with `SCREENSHOT_REQUIRED`.
 - [ ] Publishing creates a RecordVersion; editing a published record and re-publishing creates exactly one public Correction.
 - [ ] With `ELECTION_SILENCE=true`, records tagged `election` cannot be published and are excluded from public queries.
-- [ ] Two editors cannot both edit the same record; the second gets `RECORD_LOCKED` until the lock expires or is released.
+- [x] Two editors cannot both edit the same record; the second gets `RECORD_LOCKED` until the lock expires or is released.
 - [ ] A record can be published to Jaankar Bano while its GrowthSignal X copy is still a draft; withdrawing one edition's copy leaves the other published.
 - [ ] Every action writes an AuditLog entry.
 - [ ] An editor sees and can act only on their cities' records (plus state/national records); other cities return `CITY_FORBIDDEN`.

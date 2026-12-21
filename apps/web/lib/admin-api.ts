@@ -99,3 +99,51 @@ export interface RunSourceResult {
   key: string;
   queued: boolean;
 }
+
+export interface ReviewLock {
+  name: string;
+  until: string;
+  mine: boolean;
+}
+
+export interface ReviewQueueItem {
+  id: string;
+  contentType: string;
+  titleHi: string;
+  urgencyLane: 'fast' | 'normal' | 'deep';
+  attentionScore: number;
+  sourceName: string | null;
+  createdAt: string;
+  lock: ReviewLock | null;
+}
+
+export interface ReviewEvidence {
+  documentId: string;
+  pageNumber: number;
+  quote: string;
+  /** Fractions of the page (0 to 1), when the extraction recorded a position. */
+  bbox: { x: number; y: number; width: number; height: number } | null;
+  extractedBy: 'model' | 'editor';
+  verified: boolean;
+}
+
+export interface ReviewField {
+  name: string;
+  kind: 'text' | 'date' | 'amount' | 'url' | 'list' | 'json';
+  value: unknown;
+  evidence: ReviewEvidence | null;
+}
+
+export interface ReviewRecord {
+  id: string;
+  contentType: string;
+  piiChecked: boolean;
+  lock: ReviewLock | null;
+  fields: ReviewField[];
+  documents: {
+    id: string;
+    title: string | null;
+    sourceName: string;
+    pages: { pageNumber: number; url: string }[];
+  }[];
+}

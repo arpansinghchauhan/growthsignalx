@@ -51,6 +51,13 @@ function dedupeHarness(current: PipelineRecord | null, candidates: PipelineRecor
 }
 
 describe('DedupeService', () => {
+  it('never folds away a record an editor has opened (GSX-30)', async () => {
+    const current = record({ lifecycle: 'in_review' });
+    const h = dedupeHarness(current, [record({ id: 'rec-old' })]);
+    expect(await h.service.run('rec-new')).toMatchObject({ merged: false });
+    expect(h.repo.mergeDuplicate).not.toHaveBeenCalled();
+  });
+
   it('folds the same scheme from a second source into the first record', async () => {
     const old = record({ id: 'rec-old', titleHi: 'कन्या सुमंगला योजना में आवेदन शुरू!' });
     const h = dedupeHarness(record(), [old]);
