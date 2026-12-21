@@ -59,6 +59,7 @@ describe('SnapshotService', () => {
     await service.run('i1', URL);
     expect(intake.rows[0]!.documentId).toBe('shot');
     expect(documents.marked).toEqual([documents.rows[0]!.id]);
+    expect(documents.rows[0]!.originUrl).toBe(`${URL}#gsx-snapshot`);
     expect(queued).toEqual([]);
   });
 

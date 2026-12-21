@@ -107,19 +107,14 @@ export class ChecklistService implements OnApplicationBootstrap {
     }
     await this.access.assertAllowed(user, item.cityId);
     const date = istDate(now);
-    const { tick, created } = await this.repository.tick({
+    const { tick } = await this.repository.tick({
       itemId,
       date: new Date(`${date}T00:00:00Z`),
       tickedBy: user.id,
       note: note ?? null,
     });
-    if (created) {
-      this.audit.capture({
-        entityType: 'ChecklistItem',
-        entityId: itemId,
-        after: toTickState(tick),
-      });
-    }
+    // A repeat is audited too, with the tick that stands.
+    this.audit.capture({ entityType: 'ChecklistItem', entityId: itemId, after: toTickState(tick) });
     return this.toDto(item, tick, date);
   }
 

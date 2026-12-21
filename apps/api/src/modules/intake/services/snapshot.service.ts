@@ -69,7 +69,8 @@ export class SnapshotService {
     const stored = await this.store.store(
       {
         source,
-        originUrl: url,
+        // A copy beside a screenshot must not stop the collector from processing the link itself.
+        originUrl: needsDocument ? url : `${url}#gsx-snapshot`,
         body: response.body,
         mimeType,
         extension: EXTENSIONS[mimeType] ?? 'bin',

@@ -62,7 +62,8 @@ export class IntakeSubmissionService {
       if (!type || type.mimeType === 'application/pdf') {
         throw invalid('screenshot must be a JPEG, PNG or WebP image');
       }
-      const document = await this.archive(source, url, screenshot.buffer, type, {
+      // Marked, so the collector does not take the link itself as already fetched.
+      const document = await this.archive(source, `${url}#gsx-intake`, screenshot.buffer, type, {
         ...(dto.note ? { note: dto.note } : {}),
       });
       result = await this.open(user, 'manual_link', source, document, true);
@@ -136,7 +137,7 @@ export class IntakeSubmissionService {
     return { items };
   }
 
-  /** An upload has no address of its own, so it is named by its bytes. */
+  /** An upload has no address of its own, so it is named by its source and bytes. */
   private archive(
     source: Source,
     url: string | null,
@@ -148,7 +149,7 @@ export class IntakeSubmissionService {
     return this.store.store(
       {
         source,
-        originUrl: url ?? `urn:sha256:${sha256Of(body)}`,
+        originUrl: url ?? `urn:gsx:${source.key}:sha256:${sha256Of(body)}`,
         body,
         mimeType: type.mimeType,
         extension: type.extension,

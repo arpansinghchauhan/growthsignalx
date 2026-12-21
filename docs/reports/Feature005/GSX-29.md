@@ -38,7 +38,9 @@ Deviations: a link's note is stored on the document only when there is a screens
 
 - Phone confirmations (§4) need a `PhoneConfirmation` model, so a migration; not built.
 - The note, place and date of a submission are not run through the personal-data check; they are internal only.
-- `proxyClientMaxBodySize` is 205 MB and uploads are buffered in memory.
+- Uploads are buffered in API memory (up to 200 MB per editor request). `/api/v1/admin/intake/*` skips the web proxy so the 10 MB cap stays for every other request.
+- A link without a screenshot stays `new` if the snapshot job exhausts its retries on a storage or database error.
+- A failed multi-file upload leaves the already stored items without an audit entry.
 
 ## Dependencies and follow-ups
 

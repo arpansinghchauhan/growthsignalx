@@ -12,11 +12,7 @@ const nextConfig: NextConfig = {
   turbopack: { root: repoRoot },
   // Stop `next dev` from writing agent instruction files (AGENTS.md) into the repository.
   agentRules: false,
-  experimental: {
-    agentUpgrade: false,
-    // An intake upload passes through the proxy: up to 10 files of 20 MB (Feature005 §4).
-    proxyClientMaxBodySize: '205mb',
-  },
+  experimental: { agentUpgrade: false },
   // The admin pages call the API on their own origin so the refresh cookie (path /api/v1/auth)
   // stays first-party. Next compares the host without its port, so the port is dropped here. Only the admin host: public hosts never reach the API through here.
   async rewrites() {

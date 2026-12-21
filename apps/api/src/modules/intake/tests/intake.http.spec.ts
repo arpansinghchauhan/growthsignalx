@@ -200,7 +200,7 @@ describe('intake and checklist endpoints (Feature005 §§3-4, 8)', () => {
       const [item] = intake.rows;
       expect(item).toMatchObject({ route: 'manual_link', documentId: documents.rows[0]!.id });
       expect(item!.screenshotKey).toBe(documents.rows[0]!.storageKey);
-      expect(documents.rows[0]!.originUrl).toBe('https://social.example.com/post/1');
+      expect(documents.rows[0]!.originUrl).toBe('https://social.example.com/post/1#gsx-intake');
       expect(response.body.data).toMatchObject({ intakeItemId: item!.id, duplicate: false });
       expect(queued.map((q) => q.name)).toEqual(['processing.render', 'intake.snapshot']);
       expect(audit.rows.map((r) => r.action)).toEqual(['intake.link.create']);
@@ -290,7 +290,7 @@ describe('intake and checklist endpoints (Feature005 §§3-4, 8)', () => {
         sourceId: 's-kanpur',
         listingExtra: { dateSeen: '2026-01-05', location: 'Collectorate gate' },
       });
-      expect(documents.rows[0]!.originUrl).toMatch(/^urn:sha256:[0-9a-f]{64}$/);
+      expect(documents.rows[0]!.originUrl).toMatch(/^urn:gsx:notice_boards:sha256:[0-9a-f]{64}$/);
       expect(intake.rows.map((i) => i.route)).toEqual(['photo_upload', 'photo_upload']);
       expect(queued.map((q) => q.name)).toEqual(['processing.render', 'processing.render']);
     });
@@ -332,16 +332,16 @@ describe('intake and checklist endpoints (Feature005 §§3-4, 8)', () => {
       await today('viewer').expect(403);
     });
 
-    it('ticks once per IST day and audits the first tick only', async () => {
+    it('ticks once per IST day and audits each request with the line', async () => {
       const first = await post(`checklist/${KANPUR_LINE}/tick`).send({ note: 'seen' }).expect(200);
       expect(first.body.data.today).toMatchObject({ date: istDate(new Date()), note: 'seen' });
       expect(first.body.data.overdue).toBe(false);
       const second = await post(`checklist/${KANPUR_LINE}/tick`).send({}).expect(200);
       expect(second.body.data.today.note).toBe('seen');
       expect(checklist.ticks).toHaveLength(1);
-      expect(audit.rows.filter((r) => r.action === 'intake.checklist.tick').length).toBeGreaterThan(
-        0,
-      );
+      expect(
+        audit.rows.filter((r) => r.action === 'intake.checklist.tick').map((r) => r.entityId),
+      ).toEqual([KANPUR_LINE, KANPUR_LINE]);
     });
 
     it('refuses another city, an unknown line, a bad id and a viewer', async () => {
