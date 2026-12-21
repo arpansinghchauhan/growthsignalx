@@ -4,7 +4,7 @@ Spec: [../../features/Feature005.md](../../features/Feature005.md). Slices: 1. G
 
 | Ticket | Title | PR | Status | Date |
 |---|---|---|---|---|
-| [GSX-29](GSX-29.md) | Intake routes and the editor's morning checklist | #TBD | in-review | 2026-12-22 |
+| [GSX-29](GSX-29.md) | Intake routes and the editor's morning checklist | #43 | in-review | 2026-12-22 |
 
 ## Follow-ups
 

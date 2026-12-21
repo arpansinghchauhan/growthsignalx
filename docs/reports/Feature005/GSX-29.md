@@ -2,7 +2,7 @@
 
 - Feature: Feature005
 - Jira: GSX-29
-- PR: #TBD
+- PR: #43
 - Status: in-review
 - Date: 2026-12-22
 
