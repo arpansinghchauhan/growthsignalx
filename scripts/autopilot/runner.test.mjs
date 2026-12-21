@@ -1,4 +1,5 @@
 // Orchestration tests: scripts/autopilot.ps1 against a mock CLI. Windows PowerShell 5.1 only.
+import { Buffer } from 'node:buffer';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -162,6 +163,8 @@ function scenario(
           path.join(dir, 'no-credential.xml'),
           '-LogDir',
           path.join(dir, 'logs'),
+          '-MaxCrashRetries',
+          '0', // the test observes the crashed state itself; relaunching is tested separately
           '-RunnerArgs',
           ` ${runnerArgs.join(' ')}`, // a leading space keeps the value from being read as a parameter name
         ]
@@ -665,8 +668,9 @@ const crashedBranch = (g, name, { advance }) => {
   g.git('branch', '-D', name);
   return { snap, merged };
 };
-const crashScenario = (g, snap, merged, mergedHeadForGithub) =>
+const crashScenario = (g, snap, merged, mergedHeadForGithub, extra = {}) =>
   scenario([result('AUTOPILOT: IDLE x')], {
+    ...extra,
     workDir: g.repo,
     heads: { 1: merged },
     github: [{ ...ghMerged(1)[0], headRefOid: mergedHeadForGithub }],
@@ -696,7 +700,27 @@ test(
     const s = crashScenario(g, snap, merged, merged);
     assert.equal(s.final.terminal, 'idle');
     assert.doesNotMatch(g.git('branch', '--list', 'GSX-1-x'), /GSX-1-x/); // not recreated
-    assert.match(s.r.stdout, /deleted after a verified merge/);
+    assert.match(s.r.stdout, /now recorded as complete/);
+    assert.ok(
+      JSON.stringify(s.ledger.completed).includes('GSX-1'),
+      'the merge is recorded in the ledger',
+    );
+  },
+);
+
+test(
+  'recovery: if the verified merge cannot be recorded, the branch is restored and the batch stops',
+  opts,
+  () => {
+    const g = gitRepo();
+    const { snap, merged } = crashedBranch(g, 'GSX-1-x', { advance: true });
+    // GSX-1 was never started in the ledger, so the live-authorized 'complete' is refused
+    const s = crashScenario(g, snap, merged, merged, { started: ['GSX-2', 'GSX-3'] });
+    assert.notEqual(s.final.terminal, 'idle');
+    assert.match(s.r.stdout, /Could not record the verified merge of GSX-1/);
+    assert.match(g.git('branch', '--list', 'GSX-1-x'), /GSX-1-x/); // evidence intact
+    assert.equal(JSON.stringify(s.ledger.completed).includes('GSX-1'), false);
+    assert.equal(s.calls.length, 0);
   },
 );
 
@@ -1126,3 +1150,119 @@ test(
     assert.equal(second.calls.length, first.calls.length + 1); // calls.log accumulates: exactly one new run, no replay
   },
 );
+
+test(
+  'service log upgrade: a UTF-16 or mixed log is preserved byte for byte, never displayed, and a fresh UTF-8 log starts',
+  opts,
+  () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gsx-upg-'));
+    const legacy = path.join(dir, 'launcher.log'); // the earlier launcher's log
+    const utf16 = Buffer.concat([
+      Buffer.from([0xff, 0xfe]),
+      Buffer.from('old launcher text\r\n', 'utf16le'),
+    ]);
+    fs.writeFileSync(legacy, utf16);
+    const mixed = Buffer.concat([Buffer.from('plain line\r\n'), utf16]);
+    fs.writeFileSync(path.join(dir, 'autopilot.log'), mixed);
+    const r = psRun(
+      `. '${service}' -DotSource -LogDir '${dir}' -LegacyLog '${legacy}'; Protect-LegacyLogs; Write-Log 'fresh line'`,
+    );
+    const files = fs.readdirSync(dir);
+    const keptMixed = files.find((f) => f.startsWith('autopilot.legacy-'));
+    const keptLauncher = files.find((f) => f.startsWith('launcher.legacy-'));
+    assert.ok(keptMixed && keptLauncher, files.join());
+    assert.ok(fs.readFileSync(path.join(dir, keptMixed)).equals(mixed)); // byte for byte
+    assert.ok(fs.readFileSync(path.join(dir, keptLauncher)).equals(utf16));
+    assert.ok(!files.includes('launcher.log'));
+    assert.doesNotMatch(r.stdout + r.stderr, /old launcher text|plain line/); // never displayed
+    const fresh = fs.readFileSync(path.join(dir, 'autopilot.log'));
+    assert.ok(!fresh.includes(0) && fresh[0] !== 0xef && fresh[0] !== 0xff);
+    assert.match(fresh.toString('utf8'), /fresh line/);
+    assert.doesNotMatch(fresh.toString('utf8'), /old launcher text|plain line/);
+  },
+);
+
+test('service log upgrade: an already clean UTF-8 log is continued, not moved', opts, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gsx-upg-'));
+  fs.writeFileSync(path.join(dir, 'autopilot.log'), 'earlier line\n', 'utf8');
+  psRun(
+    `. '${service}' -DotSource -LogDir '${dir}' -LegacyLog '${path.join(dir, 'none.log')}'; Protect-LegacyLogs; Write-Log 'next line'`,
+  );
+  assert.deepEqual(fs.readdirSync(dir), ['autopilot.log']);
+  assert.match(
+    fs.readFileSync(path.join(dir, 'autopilot.log'), 'utf8'),
+    /earlier line[\s\S]*next line/,
+  );
+});
+
+// A stub runner that crashes the first N times (exit 7), optionally writing STOP on its last crash.
+const stubService = (crashes, { stopAfter = false, extra = '' } = {}) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gsx-svc-'));
+  const state = path.join(dir, 'state');
+  fs.mkdirSync(state);
+  fs.writeFileSync(path.join(state, 'AUTHORIZATION.json'), '{}');
+  const stub = path.join(dir, 'stub.ps1');
+  fs.writeFileSync(
+    stub,
+    `param($StateDir, $ClaudeExe)
+$c = Join-Path $StateDir 'runs.txt'
+Add-Content $c 'x'
+$n = @(Get-Content $c).Count
+if ($n -le ${crashes}) { ${stopAfter ? 'if ($n -eq ' + crashes + ") { New-Item -ItemType File -Path (Join-Path $StateDir 'STOP') | Out-Null }" : ''}; exit 7 }
+exit 0
+`,
+  );
+  const r = spawnSync(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-File',
+      service,
+      'run',
+      '-StateDir',
+      state,
+      '-RunnerScript',
+      stub,
+      '-CredentialFile',
+      path.join(dir, 'none.xml'),
+      '-LegacyLog',
+      path.join(dir, 'none.log'),
+      '-LogDir',
+      path.join(dir, 'logs'),
+      '-RestartMinutes',
+      '0.005',
+      ...(extra ? extra.split(' ') : []),
+    ],
+    { encoding: 'utf8' },
+  );
+  const runs = fs.readFileSync(path.join(state, 'runs.txt'), 'utf8').trim().split(/\r?\n/).length;
+  return { r, runs, state, log: fs.readFileSync(path.join(dir, 'logs', 'autopilot.log'), 'utf8') };
+};
+
+test(
+  'service: a crashed runner is relaunched by the launcher itself and a clean finish ends it',
+  opts,
+  () => {
+    const s = stubService(2);
+    assert.equal(s.r.status, 0);
+    assert.equal(s.runs, 3);
+    assert.match(s.log, /crash 1[\s\S]*crash 2/);
+  },
+);
+
+test('service: a crash retry never overrides STOP', opts, () => {
+  const s = stubService(5, { stopAfter: false });
+  assert.equal(s.runs, 6); // control: without STOP it keeps retrying until the runner stops crashing
+  const t = stubService(2, { stopAfter: true });
+  assert.equal(t.r.status, 0);
+  assert.equal(t.runs, 2); // STOP written during the second crash: no third launch
+  assert.match(t.log, /STOP file present; not relaunching/);
+});
+
+test('service: repeated crashes are bounded', opts, () => {
+  const s = stubService(99, { extra: '-MaxCrashRetries 2' });
+  assert.equal(s.r.status, 1); // the launcher gives up; the scheduler's own restart is the backstop
+  assert.equal(s.runs, 3);
+});

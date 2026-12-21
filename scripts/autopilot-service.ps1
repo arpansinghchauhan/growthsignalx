@@ -28,6 +28,9 @@ param(
   [string]$JiraBaseUrl,
   [string]$ClaudeExe = (Join-Path $HOME '.gsx-autopilot\claude-no-owner-jira.ps1'),
   [string]$LogDir = (Join-Path $HOME '.gsx-autopilot\logs'),
+  [string]$LegacyLog = (Join-Path $HOME '.gsx-autopilot\launcher.log'),   # written by the earlier launcher (UTF-16 or mixed)
+  [double]$RestartMinutes = 5,     # wait before relaunching a crashed runner
+  [int]$MaxCrashRetries = 20,      # consecutive crashes before the launcher gives up (the scheduler then retries as a backstop)
   [int]$MaxLogMB = 5,
   [int]$KeepLogs = 5,
   [string]$RunnerScript,           # default: autopilot.ps1 next to this script
@@ -70,6 +73,33 @@ function Write-Log([string]$m) {
   foreach ($line in ((Protect-Text $m) -split "`r?`n")) { if ($line.Trim()) { $script:logWriter.WriteLine(("{0:u} {1}" -f (Get-Date), $line)) } }
 }
 
+# A log written by an older launcher may be UTF-16, BOM-prefixed or mixed. It is never appended to or displayed: it is moved
+# aside byte for byte and a fresh UTF-8 log is started. A clean UTF-8 log is simply continued.
+function Test-CleanUtf8([string]$path) {
+  $fs = $null
+  try {
+    $fs = [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite,Delete'); $b = New-Object byte[] ($fs.Length); [void]$fs.Read($b, 0, $b.Length)
+    if ($b.Length -ge 2 -and (($b[0] -eq 0xFF -and $b[1] -eq 0xFE) -or ($b[0] -eq 0xFE -and $b[1] -eq 0xFF))) { return $false }
+    if ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF) { return $false }
+    if ($b -contains 0) { return $false }
+    [void](New-Object System.Text.UTF8Encoding($false, $true)).GetString($b)
+    return $true
+  } catch { return $false } finally { if ($fs) { $fs.Dispose() } }
+}
+function Protect-LegacyLogs {
+  New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
+  $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+  $cur = Join-Path $LogDir 'autopilot.log'
+  if ((Test-Path $cur) -and -not (Test-CleanUtf8 $cur)) {
+    Move-Item $cur (Join-Path $LogDir "autopilot.legacy-$stamp.log") -Force
+    Write-Log 'service: preserved a log with a legacy encoding as autopilot.legacy-*.log and started a fresh UTF-8 log'
+  }
+  if ($LegacyLog -and (Test-Path $LegacyLog)) {
+    try { Move-Item $LegacyLog (Join-Path $LogDir "launcher.legacy-$stamp.log") -Force; Write-Log 'service: preserved the earlier launcher log as launcher.legacy-*.log (not displayed)' }
+    catch { Write-Log 'service: the earlier launcher log is still in use and was left in place' }
+  }
+}
+
 if ($DotSource) { return }
 
 # ---- helpers shared by the control commands --------------------------------------------------------------------------
@@ -93,11 +123,13 @@ switch ($Command) {
     if (-not (Test-Path (Join-Path $state 'AUTHORIZATION.json'))) { throw "No AUTHORIZATION.json in $state; refusing to install a runner without an authorization." }
     $a = '-NoProfile -WindowStyle Hidden -File "{0}" run -StateDir "{1}" -CredentialFile "{2}" -ClaudeExe "{3}" -LogDir "{4}"' -f $MyInvocation.MyCommand.Path, $state, $CredentialFile, $ClaudeExe, $LogDir
     if ($JiraBaseUrl) { $a += ' -JiraBaseUrl "{0}"' -f $JiraBaseUrl }
+    if ($PSBoundParameters.ContainsKey('LegacyLog')) { $a += ' -LegacyLog "{0}"' -f $LegacyLog }
+    if ($PSBoundParameters.ContainsKey('RunnerScript')) { $a += ' -RunnerScript "{0}"' -f $RunnerScript }
     if ($RunnerArgs) { $a += ' -RunnerArgs " {0}"' -f $RunnerArgs }
     $me = "$env:USERDOMAIN\$env:USERNAME"
     $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $a
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User $me
-    $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 20 -RestartInterval (New-TimeSpan -Minutes 5)
+    $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 20 -RestartInterval (New-TimeSpan -Minutes ([Math]::Max(1, [int][Math]::Ceiling($RestartMinutes))))
     $principal = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited
     Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Description 'GrowthSignalX Autopilot runner (standing authorization, subscription only).' -Force | Out-Null
     Write-Host "Registered task $TaskName for $state. Start it with: autopilot-service.ps1 start"
@@ -157,8 +189,9 @@ switch ($Command) {
   }
   'run' {
     $state = Resolve-StateDir
+    Protect-LegacyLogs
     Write-Log "service: starting (state $(Hide-Home $state))"
-    $code = 1
+    $code = 1; $crashes = 0
     try {
       if (Test-Path $CredentialFile) {
         $c = Import-Clixml $CredentialFile
@@ -170,11 +203,22 @@ switch ($Command) {
       if (-not $env:GSX_OWNER_ACCOUNT_ID) { $env:GSX_OWNER_ACCOUNT_ID = [Environment]::GetEnvironmentVariable('GSX_OWNER_ACCOUNT_ID', 'User') }
       Set-Location (Split-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) -Parent)
       $ErrorActionPreference = 'Continue'
-      # A child process: its exit code is exact, and a crash of the runner can never take this launcher's log down with it.
       $extra = @($RunnerArgs -split '\s+' | Where-Object { $_ })
-      & powershell.exe -NoProfile -File $RunnerScript -StateDir $state -ClaudeExe $ClaudeExe @extra 2>&1 | ForEach-Object { Write-Log "$_" }
-      $code = [int]$LASTEXITCODE
-      Write-Log "service: runner exited with code $code"
+      while ($true) {
+        $began = Get-Date
+        # A child process: its exit code is exact, and a crash of the runner can never take this launcher's log down with it.
+        & powershell.exe -NoProfile -File $RunnerScript -StateDir $state -ClaudeExe $ClaudeExe @extra 2>&1 | ForEach-Object { Write-Log "$_" }
+        $code = [int]$LASTEXITCODE
+        Write-Log "service: runner exited with code $code"
+        if ((Get-TaskExitCode $code) -eq 0) { break }                       # a normal or owner-attention stop: never retried
+        if (((Get-Date) - $began).TotalMinutes -gt 10) { $crashes = 0 }      # it ran healthily for a while before dying
+        $crashes++
+        if ($crashes -gt $MaxCrashRetries) { Write-Log "service: $crashes consecutive crashes; giving up (the scheduler retries as a backstop)"; break }
+        Write-Log "service: crash $crashes; relaunching in $RestartMinutes minute(s). STOP, the live authorization check and memory backoff apply to the relaunch."
+        $until = (Get-Date).AddMinutes($RestartMinutes); $stopped = $false
+        while ((Get-Date) -lt $until) { if (Test-Path (Join-Path $state 'STOP')) { $stopped = $true; break }; Start-Sleep -Milliseconds ([Math]::Min(5000, [Math]::Max(20, ($until - (Get-Date)).TotalMilliseconds))) }
+        if ($stopped -or (Test-Path (Join-Path $state 'STOP'))) { Write-Log 'service: STOP file present; not relaunching'; $code = 3; break }
+      }
     } catch { Write-Log "service: failed: $($_.Exception.Message)"; $code = 1 }
     if ($script:logWriter) { $script:logWriter.Dispose() }
     exit (Get-TaskExitCode $code)

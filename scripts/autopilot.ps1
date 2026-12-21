@@ -216,10 +216,21 @@ try {
     $rc = $null; try { $rc = Get-Content $recoveryFile -Raw | ConvertFrom-Json } catch {}
     if ($rc -and $rc.status -eq 'in-run') {
       $recMerged = @{}
-      $keepStart = @(Get-VerifiedMergedBranches @($rc.branches) $recMerged)
+      $keepVerified = @(Get-VerifiedMergedBranches @($rc.branches) $recMerged)
+      # A branch is excused only after its merge is recorded in the ledger by a live-authorized, successful 'complete'.
+      # (Reconcile has already required the Jira merge marker and In Review, so no second sync is run.) If recording fails,
+      # the branch is NOT excused: it is restored, the evidence stays intact and the batch stops for the owner.
+      $keepStart = @(); $completeFailed = @()
+      foreach ($k in $keepVerified) {
+        $kt = ($k -split '-')[0..1] -join '-'
+        $okc = $false
+        $gr = Test-Grant
+        if ($gr.ok -and $gr.grantDigest -eq $auth.grantDigest) { try { $cj = (& node $gate complete $kt --state-dir $StateDir) | ConvertFrom-Json; $okc = ($LASTEXITCODE -eq 0 -and $cj.ok) } catch { $okc = $false } }
+        if ($okc) { $keepStart += $k; Write-Host "Branch $k was deleted after a verified merge, now recorded as complete; not an alarm." }
+        else { $completeFailed += $kt; Write-Host "Could not record the verified merge of $kt in the ledger; restoring its branch and stopping for the owner." }
+      }
       $rr = Restore-Lost @($rc.stashes) @($rc.branches) $keepStart
-      # A merge the crashed run finished but could not record is recorded now, from the same verified evidence.
-      foreach ($k in $keepStart) { $kt = ($k -split '-')[0..1] -join '-'; Write-Host "Branch $k was deleted after a verified merge; not an alarm."; & node $gate jira-sync $kt --state-dir $StateDir *> $null; & node $gate complete $kt --state-dir $StateDir *> $null }
+      if ($completeFailed.Count -gt 0 -and -not $rr.Failed) { $rr = [pscustomobject]@{ Restored = $true; Failed = $false } }
       if ($rr.Failed) { $terminal = 'recovery-failed'; Write-Host 'Recovery of work from an interrupted run failed. Stopping for the owner.' }
       elseif ($rr.Restored) { $terminal = 'recovery-restored'; Write-Host 'Work lost by an interrupted run was restored. Stopping for the owner.' }
     }
