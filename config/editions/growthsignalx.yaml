@@ -23,4 +23,4 @@ contentTypeWeights:
   benefit: 0.3         # e.g. MSME, education
   deadline: 0.5
   alert: 0.5
-bannedWords: [buy now, sell, returns, guaranteed, multibagger, invest now, profit, जरूर खरीदें, मुनाफा, गारंटी]
+bannedWords: [buy, buy now, sell, returns, guaranteed, multibagger, invest now, profit, जरूर खरीदें, मुनाफा, गारंटी]

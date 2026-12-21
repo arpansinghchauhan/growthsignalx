@@ -92,6 +92,7 @@ export function renderHarness(options: { item?: IntakeItem | null; document?: Do
       renderMaxPages: 30,
       modelTriage: 'm-triage',
       modelExtract: 'm-extract',
+      draftEditions: [] as string[],
     },
   } as AppConfig;
   const service = new RenderService(

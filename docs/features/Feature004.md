@@ -1,7 +1,7 @@
 # Feature004 — Document Processing and AI Extraction
 
-- **Status:** In progress (GSX-23 render, GSX-24 triage and extract, GSX-25 personal data, GSX-26 dedupe/score/availability done)
-- **Last Updated:** 2026-12-17
+- **Status:** In progress (GSX-23 render, GSX-24 triage and extract, GSX-25 personal data, GSX-26 dedupe/score/availability, GSX-27 editionize done)
+- **Last Updated:** 2026-12-22
 - **Depends on:** Feature001, Feature002, Feature003
 
 ## 1. Summary
@@ -225,7 +225,7 @@ Feature005 builds the review UI. This feature adds a simple read-only `/admin/re
 - [x] Model output that fails schema validation is retried twice, then the IntakeItem is marked `failed` with `AI_OUTPUT_INVALID`. (`ai-call.service.spec.ts`, `triage.service.spec.ts`, `extract.service.spec.ts`)
 - [x] PII: documents with allottee lists set both flags, and no extracted field or public text contains a name/phone from them (test). (`pii.service.spec.ts`, `personal-data.spec.ts`)
 - [x] Dedupe: the same scheme arriving from two sources yields one Record with two RecordSources. (`dedupe-score.service.spec.ts`; the merge transaction itself has no database test, see status)
-- [ ] editionize: a labour-board camp suggests Jaankar Bano only; a master-plan change suggests both, with two different copies; no copy sentence lacks an evidence reference; a banned word in GrowthSignal X copy is rewritten or flagged (fixtures).
+- [x] editionize: a labour-board camp suggests Jaankar Bano only; a master-plan change suggests both, with two different copies; no copy sentence lacks an evidence reference; a banned word in GrowthSignal X copy is rewritten or flagged (fixtures). (`editionize.service.spec.ts`, mocked model; no real-model run yet)
 - [ ] A Kanpur source creates a record linked to Kanpur; a UP-state source creates an `up_state` record with no city rows. (Scope is resolved: `dedupe-scope`/`dedupe-matching.spec.ts`; the `RecordCity` rows need a migration the owner must run, see status)
 - [x] Scoring and availability match the tables above (table-driven unit tests). (`scoring.spec.ts`)
 - [x] The rescue action re-runs extraction with the editor's label. (`RescueService`, `extract.service.spec.ts`; the HTTP endpoint is a later story)

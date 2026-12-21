@@ -212,8 +212,8 @@ One extracted fact with its place in the document (ADR-0007). Unique (`recordId`
 ### RecordSource (Feature004, GSX-24)
 Unique (`recordId`, `sourceId`, `documentId`); index on `sourceId`. `tier` is copied from the Source at link time; `role` is `primary` for the document that created the record. `supporting` and `lead` come with dedupe.
 
-### RecordEditionCopy (Feature004 §3, GSX-27) — schema only
-The text of one record for one edition (ADR-0010). Mutable, versioned like Record, audit fields, soft delete (`deletedAt`). Two different endings: `status = withdrawn` takes a published copy off the site and keeps it in the editor's list; `deletedAt` removes it from the working set. A soft-deleted copy **still holds its unique pair**, so code reactivates it (clears `deletedAt`) instead of inserting a second row. **Table only**: no code reads or writes it yet.
+### RecordEditionCopy (Feature004 §3, GSX-27)
+The text of one record for one edition (ADR-0010). Mutable, versioned like Record, audit fields, soft delete (`deletedAt`). Two different endings: `status = withdrawn` takes a published copy off the site and keeps it in the editor's list; `deletedAt` removes it from the working set. A soft-deleted copy **still holds its unique pair**, so code reactivates it (clears `deletedAt`) instead of inserting a second row. Written by `processing.editionize` as a `draft`. The pipeline replaces only its own untouched drafts (`status = draft`, `updatedBy` null), and only while the record is certified at the version the copy was drafted from. The per-sentence evidence references are checked at drafting time and **not stored** (no column); an editor-facing flag is written at the start of `fitReason` as `CHECK (…)`.
 
 | Field | Type | Notes |
 |---|---|---|

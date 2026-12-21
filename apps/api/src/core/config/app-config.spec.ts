@@ -248,6 +248,7 @@ describe('loadConfig processing (ADR-0005)', () => {
       anthropicApiKey: undefined,
       modelTriage: 'claude-haiku-5-5',
       modelExtract: 'claude-sonnet-5-5',
+      draftEditions: [],
     });
   });
 

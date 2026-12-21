@@ -1,7 +1,7 @@
 /** DI token for the model client (Feature004 §7). Tests and keyless dev use `MockAiClient`. */
 export const AI_CLIENT = Symbol('AI_CLIENT');
 
-export type AiTask = 'triage' | 'extract' | 'pii';
+export type AiTask = 'triage' | 'extract' | 'pii' | 'editionize';
 
 export interface AiImage {
   mediaType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';

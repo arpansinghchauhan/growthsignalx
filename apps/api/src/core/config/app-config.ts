@@ -48,6 +48,8 @@ export interface ProcessingConfig {
   modelTriage: string;
   /** `MODEL_EXTRACT`: the vision model for extraction. */
   modelExtract: string;
+  /** `EDITIONIZE_DRAFT_EDITIONS`: slugs of not-yet-live editions that still get draft copies. */
+  draftEditions: string[];
 }
 
 const NODE_ENVS = ['development', 'test', 'production'] as const;
@@ -172,6 +174,10 @@ export function loadProcessing(env: Env): ProcessingConfig {
     anthropicApiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
     modelTriage: env.MODEL_TRIAGE?.trim() || 'claude-haiku-5-5',
     modelExtract: env.MODEL_EXTRACT?.trim() || 'claude-sonnet-5-5',
+    draftEditions: (env.EDITIONIZE_DRAFT_EDITIONS ?? '')
+      .split(',')
+      .map((slug) => slug.trim())
+      .filter(Boolean),
   };
 }
 

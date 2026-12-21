@@ -20,6 +20,7 @@ export const config = {
     renderMaxPages: 30,
     modelTriage: 'm-triage',
     modelExtract: 'm-extract',
+    draftEditions: [] as string[],
   },
 } as AppConfig;
 
