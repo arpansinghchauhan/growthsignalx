@@ -5,7 +5,10 @@ import { AuthProvider } from '../components/admin/auth-provider';
 import hi from '../i18n/hi.json';
 
 const replace = vi.fn();
-vi.mock('next/navigation', () => ({ useRouter: () => ({ replace }) }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ replace }),
+  usePathname: () => '/admin',
+}));
 
 const me = (mustChangePassword: boolean) => ({
   id: 'u1',

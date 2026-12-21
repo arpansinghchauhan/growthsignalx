@@ -149,3 +149,36 @@ export interface ReviewRecord {
     pages: { pageNumber: number; url: string }[];
   }[];
 }
+
+export interface HealthAlert {
+  id: string;
+  kind: string;
+  severity: 'warning' | 'critical';
+  status: 'open' | 'acknowledged' | 'resolved';
+  sourceKey: string | null;
+  message: string;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  occurrences: number;
+}
+
+export interface HealthSummary {
+  alerts: {
+    open: number;
+    acknowledged: number;
+    resolved: number;
+    critical: number;
+    warning: number;
+  };
+  sources: {
+    key: string;
+    name: string;
+    status: AdminSource['status'];
+    lastSuccessAt: string | null;
+    lastNewItemAt: string | null;
+    failures: number;
+  }[];
+  queueDepth: number;
+  review: { fastOverdue: number; oldOverdue: number; fastWaitMinutes: number | null };
+  cities: { id: string; nameHi: string; nameEn: string }[];
+}

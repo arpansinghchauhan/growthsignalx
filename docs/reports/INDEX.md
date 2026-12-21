@@ -10,6 +10,7 @@ One report per implementation slice, grouped by feature. Open a feature summary 
 | [Feature004 — Document processing and AI extraction](Feature004/SUMMARY.md) | 6 | GSX-85 |
 | [Feature005 — ](Feature005/SUMMARY.md) | 2 | GSX-30 |
 | [Feature006 — ](Feature006/SUMMARY.md) | 1 | GSX-34 |
+| [Feature007 — ](Feature007/SUMMARY.md) | 1 | GSX-39 |
 
 - Usage and bottleneck data: [USAGE.md](USAGE.md) (aggregate, regenerate with `node scripts/usage/analyze.mjs --md docs/reports/USAGE.md`)
 - Former running log, kept verbatim: [archive/AUTOPILOT_LOG.md](archive/AUTOPILOT_LOG.md)

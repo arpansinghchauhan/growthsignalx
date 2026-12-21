@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, type ReactNode } from 'react';
 import hi from '../../i18n/hi.json';
 import { useAuth } from './auth-provider';
+import { useCriticalAlert } from './use-critical-alert';
 
 const NAV = ['queue', 'intake', 'checklist', 'sources', 'health', 'users'] as const;
 /** Pages that exist so far; the other entries are placeholders. */
@@ -13,6 +14,7 @@ const PAGES: Partial<Record<(typeof NAV)[number], string>> = {
   intake: '/admin/intake',
   checklist: '/admin/checklist',
   sources: '/admin/sources',
+  health: '/admin/health',
 };
 const t = hi.admin;
 
@@ -21,6 +23,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { status, user, signOut } = useAuth();
   const allowed = status === 'signedIn' && user !== null && !user.mustChangePassword;
+  const critical = useCriticalAlert(allowed);
 
   useEffect(() => {
     if (status !== 'loading' && status !== 'unavailable' && !allowed)
@@ -69,6 +72,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
                   </Link>
                 ) : (
                   t.nav[key]
+                )}
+                {key === 'health' && critical && (
+                  <span className="ml-2 inline-block h-2 w-2 rounded-chip bg-alert">
+                    <span className="sr-only">{t.health.criticalOpenNav}</span>
+                  </span>
                 )}
               </li>
             ))}

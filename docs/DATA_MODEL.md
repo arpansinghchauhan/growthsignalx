@@ -259,7 +259,7 @@ An editor's tick of one line for one day. **Append-only**, enforced by triggers:
 | note? | text | |
 | createdAt | timestamptz | |
 
-### HealthAlert (Feature007 §3, GSX-39) — schema only
+### HealthAlert (Feature007 §3, GSX-39)
 An alert for a source or the system. Mutable, audit fields, soft delete. `resolved` means the condition cleared and the row stays as history; `deletedAt` hides a row from the lists. **Table only.**
 
 | Field | Type | Notes |
@@ -275,6 +275,8 @@ An alert for a source or the system. Mutable, audit fields, soft delete. `resolv
 | audit fields, deletedAt | | |
 
 **One unresolved alert per (`kind`, `sourceId`), and one per `kind` among alerts with no source**: two partial unique indexes written by hand in the migration, both `WHERE status <> 'resolved'` (`HealthAlert_one_unresolved_per_kind_source` also `AND sourceId IS NOT NULL`, `HealthAlert_one_unresolved_per_kind_system` also `AND sourceId IS NULL`). A source whose id is the nil uuid is a normal source. Prisma cannot express them, so the code must treat a unique-violation on `HealthAlert` as "increment the existing alert". `acknowledged` counts as unresolved; resolving frees the slot; **soft-deleting an unresolved alert does not**, so resolve it first or reactivate it.
+
+`details` also holds the notifier's own state: `notification {at, severity}` (last message sent) and `summaryDate` (last daily summary that listed it).
 
 ## Planned
 

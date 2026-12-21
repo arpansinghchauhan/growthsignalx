@@ -190,6 +190,35 @@
         "timeWindow": "समय",
         "areas": "क्षेत्र"
       }
+    },
+    "health": {
+      "title": "स्वास्थ्य",
+      "loadFailed": "स्वास्थ्य जानकारी नहीं खुल सकी।",
+      "city": "शहर",
+      "allCities": "सभी शहर",
+      "criticalOpen": "गंभीर अलर्ट",
+      "warningOpen": "चेतावनियाँ",
+      "queueDepth": "कतार में कार्य",
+      "fastWait": "तेज़ लेन में सबसे लंबा इंतज़ार",
+      "minutes": "{count} मिनट",
+      "none": "कोई नहीं",
+      "sourcesTitle": "स्रोत",
+      "sourcesTable": "स्रोतों की स्थिति",
+      "name": "नाम",
+      "status": "स्थिति",
+      "lastSuccess": "आख़िरी सफलता",
+      "lastNew": "आख़िरी नई सूचना",
+      "failures": "विफलताएँ",
+      "never": "कभी नहीं",
+      "alertsTitle": "अलर्ट",
+      "noAlerts": "कोई खुला अलर्ट नहीं है।",
+      "acknowledge": "देख लिया",
+      "acknowledged": "देखा जा चुका",
+      "acknowledgeFailed": "अलर्ट अपडेट नहीं हो सका। दोबारा कोशिश करें।",
+      "seen": "{count} बार",
+      "critical": "गंभीर",
+      "warning": "चेतावनी",
+      "criticalOpenNav": "गंभीर अलर्ट खुला है"
     }
   },
   "ui": {

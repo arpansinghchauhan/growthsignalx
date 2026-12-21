@@ -1,7 +1,7 @@
 # Feature007 — Health Monitoring and Alerts
 
-- **Status:** Planned
-- **Last Updated:** 2026-12-15
+- **Status:** Complete
+- **Last Updated:** 2026-12-22
 - **Depends on:** Feature001–005
 
 ## 1. Summary
@@ -82,13 +82,13 @@ An alert auto-resolves when its condition clears.
 The admin nav shows a red dot while a critical alert is open.
 
 ## 9. Acceptance criteria
-- [ ] A simulated source failing 3 times opens exactly one `source_failing` alert, and a notification is sent once.
-- [ ] A TLS or blocked error opens a critical alert on the next check or immediately through the event listener.
-- [ ] Missing the daily UPSSSC/UPPSC run by 10:00 IST opens `expiring_source_missed`.
-- [ ] Alerts auto-resolve when the condition clears, and repeat occurrences increment the counter instead of duplicating.
-- [ ] Notification rate limit: at most 1 per alert per 6 h (fake-clock test).
-- [ ] The test-notification endpoint works for email, and for Telegram when configured.
-- [ ] The dashboard shows correct counts (e2e with seeded data).
+- [x] A simulated source failing 3 times opens exactly one `source_failing` alert, and a notification is sent once.
+- [x] A TLS or blocked error opens a critical alert on the next check or immediately through the event listener.
+- [x] Missing the daily UPSSSC/UPPSC run by 10:00 IST opens `expiring_source_missed`.
+- [x] Alerts auto-resolve when the condition clears, and repeat occurrences increment the counter instead of duplicating.
+- [x] Notification rate limit: at most 1 per alert per 6 h (fake-clock test).
+- [x] The test-notification endpoint works for email, and for Telegram when configured. (Tested with fake channels; no real message has been sent.)
+- [x] The dashboard shows correct counts (e2e with seeded data).
 
 ## 10. Tests required
 - Unit: each check rule (table-driven), dedupe/auto-resolve, rate limiting.

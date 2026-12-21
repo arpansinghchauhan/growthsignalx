@@ -84,6 +84,35 @@
         "paused": "Paused",
         "unavailable": "Unavailable"
       }
+    },
+    "health": {
+      "title": "Health",
+      "loadFailed": "Could not load the health information.",
+      "city": "City",
+      "allCities": "All cities",
+      "criticalOpen": "Critical alerts",
+      "warningOpen": "Warnings",
+      "queueDepth": "Jobs in the queue",
+      "fastWait": "Longest fast-lane wait",
+      "minutes": "{count} min",
+      "none": "None",
+      "sourcesTitle": "Sources",
+      "sourcesTable": "Source health",
+      "name": "Name",
+      "status": "Status",
+      "lastSuccess": "Last success",
+      "lastNew": "Last new item",
+      "failures": "Failures",
+      "never": "Never",
+      "alertsTitle": "Alerts",
+      "noAlerts": "No alert is open.",
+      "acknowledge": "Acknowledge",
+      "acknowledged": "Acknowledged",
+      "acknowledgeFailed": "Could not update the alert. Try again.",
+      "seen": "{count} times",
+      "critical": "Critical",
+      "warning": "Warning",
+      "criticalOpenNav": "A critical alert is open"
     }
   },
   "ui": {
