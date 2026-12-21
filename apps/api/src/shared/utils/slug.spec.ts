@@ -78,6 +78,42 @@ describe('slugify', () => {
     expect(slugify('abcdefghij', 4)).toBe('abcd');
   });
 
+  it.each([
+    ['होमगार्ड', 'home-guard'],
+    ['एडमिट कार्ड', 'admit-card'],
+    ['रिजल्ट', 'result'],
+    ['फ्री मशीन', 'free-machine'],
+    ['इंटरव्यू', 'interview'],
+    ['सर्किल रेट', 'circle-rate'],
+    ['स्मार्टफोन', 'smartphone'],
+    ['वार्डन', 'warden'],
+    ['अप्रेंटिस', 'apprentice'],
+    ['काउंसलिंग', 'counselling'],
+    ['रजिस्ट्री', 'registry'],
+    ['फोन', 'phone'],
+    ['फाइल', 'file'],
+    ['फंड', 'fund'],
+    ['टूलकिट', 'toolkit'],
+    ['पंप', 'pump'],
+    ['ड्रोन', 'drone'],
+    ['रिकॉर्ड', 'record'],
+    ['अवार्ड', 'award'],
+    ['सब्सिडी', 'subsidy'],
+    ['फूलबाग', 'phool-bagh'],
+    ['श्यामनगर', 'shyamnagar'],
+    ['गोविंदनगर', 'govindnagar'],
+    ['महानगर', 'mahanagar'],
+    ['योजनायें', 'yojanayen'],
+    ['योजनाये', 'yojanayen'],
+    ['योजनाएं', 'yojanayen'],
+  ])('spells %s as %s', (word, slug) => {
+    expect(slugify(word)).toBe(slug);
+  });
+
+  it.each([0, -1, 1.5, Number.NaN])('rejects maxLength %s', (maxLength) => {
+    expect(() => slugify('कानपुर', maxLength)).toThrow(RangeError);
+  });
+
   it('returns an empty string when nothing can be transliterated', () => {
     expect(slugify('— ₹ ।')).toBe('');
   });
