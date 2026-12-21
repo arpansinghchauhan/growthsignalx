@@ -26,7 +26,9 @@ export function readYamlConfig<T extends object>(path: string, type: ClassConstr
     throw new Error(`Invalid config file ${path}: expected a map of settings`);
   }
   const config = plainToInstance(type, content);
-  const problems = problemsOf(validateSync(config, { whitelist: true, forbidNonWhitelisted: true }));
+  const problems = problemsOf(
+    validateSync(config, { whitelist: true, forbidNonWhitelisted: true }),
+  );
   if (problems.length > 0) {
     throw new Error(`Invalid config file ${path}: ${problems.join('; ')}`);
   }

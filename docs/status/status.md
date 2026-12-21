@@ -56,3 +56,8 @@ Last updated: 2026-12-15
 - Jira space GSX created (Kanban): 8 feature epics + Launch operations epic, 34 stories, 12 tasks; labels v1/v1.5; releases "v1 Jaankar Bano" (15 Jan 2027) and "v1.5 GrowthSignal X" (28 Feb 2027). Implement.md now has optional issue-tracker rules.
 
 - ADR-0011: local development without Docker (Neon Postgres for dev/test, local file storage driver).
+
+## 2026-12-17 — GSX-28 extraction eval harness
+- `pnpm eval` (`apps/api/src/scripts/eval.ts`, `modules/processing/eval/`): runs labelled documents through triage + extract, scores per-field accuracy, `lastDate`, key fields, fields without quote, PII recall, tokens, cost and projected monthly cost, writes `EVAL_REPORT.md`.
+- **Gap (acceptance criterion stays open):** the 20-document labelled set (≥5 DevLys, ≥3 named lists) is not in the repo and needs real documents, hand labels and an `ANTHROPIC_API_KEY`: owner task. Plan: owner or editor supplies the documents (see `eval/README.md`), then run `pnpm eval` and record the result here.
+- PII recall reads "not measured" until the pipeline exposes a personal-data flag (GSX-25 area).
