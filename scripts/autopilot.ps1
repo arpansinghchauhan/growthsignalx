@@ -81,6 +81,29 @@ function Restore-Lost($stashes, $branches, $keep) {
   }
   return $res
 }
+# A deleted branch is excused ONLY when its ticket is verified merged (Jira, GitHub, green CI and the ledger, via reconcile)
+# AND every commit the snapshot held is contained in the verified merged head: the snapshot head equals it or is an
+# ancestor of it (a run may legitimately add commits before it merges). Anything unverified stays a restoration alarm.
+function Get-VerifiedMergedBranches($branches, $recByTicket) {
+  $keep = @()
+  $nowBranch = @(Get-BranchSnapshot | ForEach-Object { $_.Name })
+  foreach ($b in $branches) {
+    if ($nowBranch -contains $b.Name) { continue }
+    if ($b.Name -notmatch '^(GSX-\d+)-') { continue }
+    $t = $Matches[1]
+    if (-not $recByTicket.ContainsKey($t)) { $recByTicket[$t] = Test-Reconcile $t 'merged' }
+    $rec = $recByTicket[$t]
+    if (-not ($rec -and $rec.ok -and $rec.mergedHead)) { continue }
+    $mh = "$($rec.mergedHead)"
+    if ($mh -notmatch '^[0-9a-f]{40}$' -or $b.Sha -notmatch '^[0-9a-f]{40}$') { continue }
+    if ($b.Sha -eq $mh) { $keep += $b.Name; continue }
+    git cat-file -e "$mh^{commit}" 2>$null
+    if ($LASTEXITCODE -ne 0) { git fetch -q origin $mh 2>$null | Out-Null }
+    git merge-base --is-ancestor $b.Sha $mh 2>$null
+    if ($LASTEXITCODE -eq 0) { $keep += $b.Name }
+  }
+  return $keep
+}
 function Save-Recovery($stashes, $branches, $status) {
   [IO.File]::WriteAllText($recoveryFile, (@{ status = $status; at = (Get-Date).ToString('s'); stashes = @($stashes); branches = @($branches) } | ConvertTo-Json -Depth 4), $utf8)
 }
@@ -153,7 +176,8 @@ try {
     # An explicit -MaxTickets is a runner-level bound for a supervised first run; by default there is none.
     if (-not $PSBoundParameters.ContainsKey('MaxTickets')) { $MaxTickets = [int]::MaxValue }
     $maxRunMin = [double]$auth.limits.maxRunMinutes
-    $maxDayMin = [double]$auth.limits.maxDailyMinutes   # time caps only: dollar figures are informational on a subscription
+    # The per-run limit is a hung-process watchdog. There is no daily cap and no dollar cap (owner directive, AECO-23 comment
+    # 10138): runtime and estimated cost are telemetry. limits.maxDailyMinutes in an older grant is ignored.
   } else {
     if ($auth.maxTickets -lt $MaxTickets) { $MaxTickets = [int]$auth.maxTickets }
     # The grant's ceilings are enforced, never merely printed; runtime and cost carry across restarts (usage.json).
@@ -191,7 +215,22 @@ try {
   if ($terminal -eq 'unknown' -and (Test-Path $recoveryFile)) {
     $rc = $null; try { $rc = Get-Content $recoveryFile -Raw | ConvertFrom-Json } catch {}
     if ($rc -and $rc.status -eq 'in-run') {
-      $rr = Restore-Lost @($rc.stashes) @($rc.branches) @()
+      $recMerged = @{}
+      $keepVerified = @(Get-VerifiedMergedBranches @($rc.branches) $recMerged)
+      # A branch is excused only after its merge is recorded in the ledger by a live-authorized, successful 'complete'.
+      # (Reconcile has already required the Jira merge marker and In Review, so no second sync is run.) If recording fails,
+      # the branch is NOT excused: it is restored, the evidence stays intact and the batch stops for the owner.
+      $keepStart = @(); $completeFailed = @()
+      foreach ($k in $keepVerified) {
+        $kt = ($k -split '-')[0..1] -join '-'
+        $okc = $false
+        $gr = Test-Grant
+        if ($gr.ok -and $gr.grantDigest -eq $auth.grantDigest) { try { $cj = (& node $gate complete $kt --state-dir $StateDir) | ConvertFrom-Json; $okc = ($LASTEXITCODE -eq 0 -and $cj.ok) } catch { $okc = $false } }
+        if ($okc) { $keepStart += $k; Write-Host "Branch $k was deleted after a verified merge, now recorded as complete; not an alarm." }
+        else { $completeFailed += $kt; Write-Host "Could not record the verified merge of $kt in the ledger; restoring its branch and stopping for the owner." }
+      }
+      $rr = Restore-Lost @($rc.stashes) @($rc.branches) $keepStart
+      if ($completeFailed.Count -gt 0 -and -not $rr.Failed) { $rr = [pscustomobject]@{ Restored = $true; Failed = $false } }
       if ($rr.Failed) { $terminal = 'recovery-failed'; Write-Host 'Recovery of work from an interrupted run failed. Stopping for the owner.' }
       elseif ($rr.Restored) { $terminal = 'recovery-restored'; Write-Host 'Work lost by an interrupted run was restored. Stopping for the owner.' }
     }
@@ -225,18 +264,6 @@ try {
     $use = Usage-Command 'get'
     if (-not $use.ok) { $terminal = 'usage-unknown'; Write-Host "Usage evidence unavailable: $($use.reason). Stopping."; break }
     if ($standing) {
-      # Daily caps renew at 00:00 UTC without owner action; reaching one waits, it never stops or loses state.
-      $dayMin = [double]$use.today.minutes
-      if ($dayMin -ge $maxDayMin) {
-        $until = ([datetime]$use.today.nextResetAt).ToUniversalTime()
-        $secs = [Math]::Max(60, ($until - (Get-Date).ToUniversalTime()).TotalSeconds)
-        Write-Host ("Daily time cap reached ({0:N1} min). Waiting until {1:u}." -f $dayMin, $until)
-        $idleChecks++
-        if ($MaxIdleChecks -gt 0 -and $idleChecks -ge $MaxIdleChecks) { $terminal = 'daily-cap'; break }
-        Write-State @{ authId = $authId; status = 'waiting-daily-cap'; resumeAt = $until.ToString('s'); sessionId = $resumeId; ticketsDone = $done }
-        if (-not (Wait-Interruptible $secs)) { $terminal = 'stopped'; break }
-        continue
-      }
       if (-not $resumeId) {
         $work = Test-WorkAvailable
         if ($null -eq $work) {
@@ -292,7 +319,7 @@ try {
 
     $stashBefore = @(Get-StashSnapshot); $branchBefore = @(Get-BranchSnapshot)
     Save-Recovery $stashBefore $branchBefore 'in-run'   # persisted BEFORE the process starts
-    $capSec = if ($standing) { [Math]::Min($maxRunMin, $maxDayMin - $dayMin) * 60 } else { ([double]$MaxRuntimeMinutes - [double]$use.minutes) * 60 }
+    $capSec = if ($standing) { $maxRunMin * 60 } else { ([double]$MaxRuntimeMinutes - [double]$use.minutes) * 60 }
     if ($MaxRunSeconds -gt 0) { $capSec = [Math]::Min($capSec, $MaxRunSeconds) }
     $reservation = Usage-Command 'reserve' @($runId)
     if (-not $reservation.ok) { $terminal = 'usage-unknown'; Write-Host 'Could not reserve run accounting. Stopping.'; break }
@@ -319,7 +346,7 @@ try {
     $rec = $null; $keep = @()
     if ($r.outcome -eq 'CONTINUE') {
       $rec = Test-Reconcile $r.ticket $r.claim
-      if ($rec.ok -and $r.claim -eq 'merged' -and $rec.mergedHead) { $keep = @($branchBefore | Where-Object { $_.Name -like "$($r.ticket)-*" -and $_.Sha -eq $rec.mergedHead } | ForEach-Object { $_.Name }) }
+      if ($rec.ok -and $r.claim -eq 'merged' -and $rec.mergedHead) { $keep = @(Get-VerifiedMergedBranches @($branchBefore | Where-Object { $_.Name -like "$($r.ticket)-*" }) @{ $r.ticket = $rec }) }
     }
     $rr = Restore-Lost $stashBefore $branchBefore $keep
     if (-not $rr.Failed) { Save-Recovery (Get-StashSnapshot) (Get-BranchSnapshot) 'checked' }

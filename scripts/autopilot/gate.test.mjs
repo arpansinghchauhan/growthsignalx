@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   authorityNow,
+  authorizationSummary,
   confirmMerge,
   emptyLedger,
   evaluateAction,
@@ -623,6 +624,15 @@ const standingAuth = (o = {}) => {
     ...o,
   };
 };
+test('standing grant: only the per-run watchdog is required; a daily limit is optional and never enforced', () => {
+  const only = standingAuth({ limits: { maxRunMinutes: 60 } });
+  assert.equal(validateAuthorization(only, NOW).ok, true);
+  const old = standingAuth(); // an existing grant that still names maxDailyMinutes keeps its digest and stays valid
+  assert.equal(validateAuthorization(old, NOW).ok, true);
+  assert.doesNotMatch(authorizationSummary(old), /per UTC day|waits for the next day/);
+  assert.match(authorizationSummary(old), /watchdog of 60 min per run/);
+});
+
 const sIssue = (key, o = {}) => ({
   key,
   type: 'Story',
@@ -648,8 +658,8 @@ test('standing grant: mixing in bounded fields or weakening safety terms is reje
     { eligibility: { project: 'GSX', issueTypes: [], labels: ['v1'] } },
     { eligibility: { project: 'GSX', issueTypes: ['Story'], labels: ['needs-owner'] } },
     { eligibility: { project: 'ABC', issueTypes: ['Story'], labels: ['v1'] } },
-    { limits: { maxRunMinutes: 60 } },
-    { limits: { maxRunMinutes: 300, maxDailyMinutes: 240 } },
+    { limits: { maxDailyMinutes: 240 } },
+    { limits: { maxRunMinutes: 60, maxDailyMinutes: -5 } },
     { limits: { maxRunMinutes: 60, maxDailyMinutes: 240, maxRunUsd: -1 } },
     { autoMerge: false },
     { deploymentEffect: 'maybe' },
