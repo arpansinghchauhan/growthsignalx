@@ -58,6 +58,10 @@ export class RecordDedupedEvent extends DomainEvent {
     readonly recordId: string,
     readonly duplicateRecordId: string,
     readonly correction: boolean,
+    /** A correction that was NOT applied because the record is published: the duplicate's evidence waits for an editor. */
+    readonly pendingCorrection: boolean = false,
+    /** The record that was soft-deleted and still holds the pending evidence. */
+    readonly supersededRecordId: string = duplicateRecordId,
   ) {
     super();
   }

@@ -16,6 +16,7 @@ import { DedupeJob } from './jobs/dedupe.job';
 import { ExtractJob } from './jobs/extract.job';
 import { PiiJob } from './jobs/pii.job';
 import { IntakeSweeperService } from './services/intake-sweeper.service';
+import { PiiRecheckSweeperService } from './services/pii-recheck-sweeper.service';
 import { RenderJob } from './jobs/render.job';
 import { ScoreJob } from './jobs/score.job';
 import { TriageJob } from './jobs/triage.job';
@@ -70,6 +71,7 @@ import { TriageService } from './services/triage.service';
     RenderJob,
     IntakeService,
     IntakeSweeperService,
+    PiiRecheckSweeperService,
     TriageService,
     TriageJob,
     ExtractService,

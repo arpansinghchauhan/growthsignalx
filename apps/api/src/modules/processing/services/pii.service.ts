@@ -70,7 +70,18 @@ export class PiiService {
       const found = row.documentId ? await this.documents.findById(row.documentId) : null;
       if (found) sources.push({ item: row, document: found });
     }
-    if (!record || sources.length !== siblings.length) {
+    // Full coverage: a document the record rests on through its sources or its evidence is read too, even when no
+    // intake item links to it (a merge can bring in a source whose intake link was never made).
+    const covered = new Set(sources.map((source) => source.document.id));
+    const extra: Document[] = [];
+    let missingExtra = false;
+    for (const id of record?.sourceDocumentIds ?? []) {
+      if (covered.has(id)) continue;
+      const found = await this.documents.findById(id);
+      if (found) extra.push(found);
+      else missingExtra = true;
+    }
+    if (!record || sources.length !== siblings.length || missingExtra) {
       await this.fail(intakeItemId, 'record_or_document_missing');
       return;
     }
@@ -87,6 +98,17 @@ export class PiiService {
       modelSaysPersonal ||= read.modelSaysPersonal;
       incomplete ??= read.incomplete;
       perItem.set(source.item.id, { tokensIn: read.tokensIn, tokensOut: read.tokensOut });
+    }
+    let extraIn = 0;
+    let extraOut = 0;
+    for (const document of extra) {
+      const read = await this.read(document, model, item.id);
+      for (const value of read.listedValues)
+        if (!listedValues.includes(value)) listedValues.push(value);
+      modelSaysPersonal ||= read.modelSaysPersonal;
+      incomplete ??= read.incomplete;
+      extraIn += read.tokensIn;
+      extraOut += read.tokensOut;
     }
 
     const scrub = (text: string): string => redactText(text, listedValues).text;
@@ -126,12 +148,6 @@ export class PiiService {
     found ||= recordTextChanged(record, update);
     for (const source of sources) found ||= rawTexts.get(source.item.id) !== source.item.rawText;
 
-    // A model that flags personal data but names nothing is unusable, even when the patterns
-    // found numbers: that does not show the names on the page were read.
-    if (!incomplete && modelSaysPersonal && listedValues.length === 0) {
-      incomplete = 'model_flagged_without_values';
-    }
-
     // A draft never published gets its readable slug only after a complete check, from the
     // stripped title; when the title held personal data, or the check is incomplete, the slug is
     // opaque. A published URL is never rewritten.
@@ -163,7 +179,7 @@ export class PiiService {
         lifecycle: record.lifecycle,
         publishedAt: record.publishedAt,
       },
-      documentIds: sources.map((source) => source.document.id),
+      documentIds: [...sources.map((source) => source.document.id), ...extra.map((doc) => doc.id)],
       flagDocuments: flagged,
       intakeUpdates: sources.map((source) => {
         const tokens = perItem.get(source.item.id) ?? { tokensIn: 0, tokensOut: 0 };
@@ -173,8 +189,15 @@ export class PiiService {
             rawText: rawTexts.get(source.item.id) ?? null,
             promptVersion: joinUnique(source.item.promptVersion, PII_PROMPT_VERSION),
             model: joinUnique(source.item.model, model),
-            tokensIn: (source.item.tokensIn ?? 0) + tokens.tokensIn,
-            tokensOut: (source.item.tokensOut ?? 0) + tokens.tokensOut,
+            // Tokens of documents that have no intake item of their own are booked on the item that triggered the check.
+            tokensIn:
+              (source.item.tokensIn ?? 0) +
+              tokens.tokensIn +
+              (source.item.id === item.id ? extraIn : 0),
+            tokensOut:
+              (source.item.tokensOut ?? 0) +
+              tokens.tokensOut +
+              (source.item.id === item.id ? extraOut : 0),
             error: incomplete ? `pii_incomplete:${incomplete}` : null,
           },
         };
@@ -231,6 +254,12 @@ export class PiiService {
       // A model that lists values but says there are none contradicts itself.
       if (!incomplete && !result.data.containsPersonalData && listedValues.length > 0) {
         incomplete = 'contradictory_model_answer';
+      }
+      // A model that flags personal data in THIS document but names nothing is unusable, even when another document of the
+      // record listed values or the patterns found numbers: that does not show the names on this page were read. It is
+      // judged per document, so one source can never mask another.
+      if (!incomplete && result.data.containsPersonalData && listedValues.length === 0) {
+        incomplete = 'model_flagged_without_values';
       }
       return {
         listedValues,

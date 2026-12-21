@@ -65,7 +65,7 @@ Feature004 is built story by story. This file records what exists so far.
 | Repositories | Done | `RecordPipelineRepository` (candidates, merge in one transaction, save score, dated ids) |
 | Services | Done | `DedupeService`, `ScoreService` (score, lane, availability, nightly `refreshAll`); pure rules in `dedupe/matching.ts`, `dedupe/scope.ts`, `scoring/score.ts`; config in `scoring/scoring-config.ts` |
 | Controllers / routes | Not in this story | |
-| Jobs / schedules | Partly | `processing.dedupe` (queued by `RecordDraftedListener` on `processing.pii.checked`, i.e. only after a complete personal-data check; then queues `processing.score`, or a personal-data re-check of the survivor after a merge), `processing.score`, `records.availability` (consumed, one pass per IST day). Nothing enqueues the nightly pass yet: the scheduler process has no schedule facility |
+| Jobs / schedules | Partly | `processing.dedupe` (queued by `RecordDraftedListener` on `processing.pii.checked`, i.e. only after a complete personal-data check; then queues `processing.score`, or a personal-data re-check of the survivor after a merge, which `PiiRecheckSweeperService` recovers if it cannot be queued), `processing.score`, `records.availability` (consumed, one pass per IST day). Nothing enqueues the nightly pass yet: the scheduler process has no schedule facility |
 | Frontend | Backend-only. No frontend changes | |
 | Unit tests | 75 new | `scoring.spec.ts`, `dedupe-matching.spec.ts`, `dedupe-score.service.spec.ts` |
 | Integration tests | 0 | Jest cannot run Prisma; `mergeDuplicate` and the candidate query are not run against a database |

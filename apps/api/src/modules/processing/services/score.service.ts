@@ -6,6 +6,7 @@ import { istDate } from '../../../shared/utils/dates';
 import { FIELDS_BY_TYPE, isContentType } from '../ai/content-types';
 import { RecordScoredEvent } from '../events/processing-events';
 import {
+  isPiiCertified,
   RecordPipelineRepository,
   type PipelineRecord,
 } from '../repositories/record-pipeline.repository';
@@ -71,6 +72,11 @@ export class ScoreService {
       this.logger.warn({ message: 'score skipped: record not found', recordId });
       return;
     }
+    // Privacy before score: a record without a complete personal-data check at its current version is not scored.
+    if (!isPiiCertified(record)) {
+      this.logger.warn({ message: 'score skipped: personal-data check not current', recordId });
+      return;
+    }
     const today = istDate(this.now());
     const scoring = this.scoringConfig();
     const input = scoringInputOf(record);
@@ -79,15 +85,36 @@ export class ScoreService {
       urgencyLane: urgencyLane(input, today),
       availability: availabilityOf(input, today, scoring, isDatedType(record.contentType)),
     };
-    await this.records.saveScore(record.id, score);
+    // Re-checked inside the write: if a merge or a personal-data write moved the record meanwhile, nothing is saved or emitted.
+    const saved = await this.records.saveScore(record.id, score, record.version);
+    if (!saved) {
+      this.logger.warn({ message: 'score not saved: record changed since it was read', recordId });
+      return;
+    }
     const event = new RecordScoredEvent(record.id, score.attentionScore, score.availability);
     this.events.emit(event.name, event);
   }
 
-  /** The nightly pass: every record whose availability can still change. */
+  /**
+   * The nightly pass: every record whose availability can still change. It writes AVAILABILITY only, which depends on the
+   * calendar and not on the content, so a record that is waiting for its personal-data check still closes on time and
+   * this pass can never score, or emit a score for, an unchecked record.
+   */
   async refreshAll(): Promise<number> {
     const ids = await this.records.findDatedIds();
-    for (const id of ids) await this.run(id);
+    const today = istDate(this.now());
+    const scoring = this.scoringConfig();
+    for (const id of ids) {
+      const record = await this.records.find(id);
+      if (!record) continue;
+      const availability = availabilityOf(
+        scoringInputOf(record),
+        today,
+        scoring,
+        isDatedType(record.contentType),
+      );
+      await this.records.saveAvailability(record.id, availability);
+    }
     return ids.length;
   }
 }

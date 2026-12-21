@@ -43,6 +43,7 @@ function record(overrides: Partial<RecordForPii> = {}): RecordForPii {
     suggestedAudiences: [],
     suggestedAreas: ['टेस्ट नगर'],
     hasPersonalDataRisk: false,
+    sourceDocumentIds: ['doc-1'],
     evidence: [
       {
         id: 'e1',
@@ -455,10 +456,15 @@ describe('PiiService', () => {
 describe('PiiJob and RecordDraftedListener', () => {
   const dedupeJob = { name: 'processing.dedupe' } as DedupeJob;
 
-  it('keys the job by intake item and step', () => {
+  it('keys the job by intake item and step, and by record version for a re-check', () => {
     const job = new PiiJob({ run: jest.fn() } as unknown as PiiService);
     expect(job.name).toBe('processing.pii');
     expect(job.idempotencyKey({ intakeItemId: 'item-9' })).toBe('item-9:pii');
+    // A check for a new version is never suppressed by older work on the same item still queued or running.
+    expect(job.idempotencyKey({ intakeItemId: 'item-9', recordVersion: 4 })).toBe('item-9:pii:v4');
+    expect(job.idempotencyKey({ intakeItemId: 'item-9', recordVersion: 4 })).not.toBe(
+      job.idempotencyKey({ intakeItemId: 'item-9', recordVersion: 3 }),
+    );
   });
 
   it('a drafted record goes to the pii check and NOT straight to dedupe; a queue failure is survived', async () => {
@@ -496,7 +502,12 @@ describe('PiiJob and RecordDraftedListener', () => {
 
 describe('PiiService on a record with several source documents (after a merge)', () => {
   const second = '9123456780';
-  function buildMulti(responder: MockResponder, failSecondDocument = false) {
+  function buildMulti(
+    responder: MockResponder,
+    failSecondDocument = false,
+    sourceDocumentIds = ['doc-1', 'doc-2'],
+    missingDocuments: string[] = [],
+  ) {
     const first = item({
       id: 'item-1',
       documentId: 'doc-1',
@@ -512,16 +523,18 @@ describe('PiiService on a record with several source documents (after a merge)',
     const items = [first, moved];
     const documents = {
       findById: jest.fn(async (id: string) =>
-        document({
-          id,
-          pageImageKeys: failSecondDocument && id === 'doc-2' ? [] : ['p/1.png'],
-          pageCount: 1,
-        }),
+        missingDocuments.includes(id)
+          ? null
+          : document({
+              id,
+              pageImageKeys: failSecondDocument && id === 'doc-2' ? [] : ['p/1.png'],
+              pageCount: 1,
+            }),
       ),
     };
     const records = {
       findForPii: jest.fn(async () =>
-        record({ summaryHi: `सूची में ${NAME} का फोन ${second}`, evidence: [] }),
+        record({ summaryHi: `सूची में ${NAME} का फोन ${second}`, evidence: [], sourceDocumentIds }),
       ),
       applyPii: jest.fn<Promise<void>, [string, PiiUpdate, PiiSideEffects]>(async () => undefined),
     };
@@ -564,6 +577,57 @@ describe('PiiService on a record with several source documents (after a merge)',
     }
     expect(side.complete).toBe(true);
     expect(h.events.emit).toHaveBeenCalledWith('processing.pii.checked', expect.anything());
+  });
+
+  it('a document that flags personal data with no values cannot be masked by another document that lists names', async () => {
+    let call = 0;
+    const h = buildMulti(() =>
+      JSON.stringify(
+        ++call === 1
+          ? { containsPersonalData: true, personalValues: [NAME] }
+          : { containsPersonalData: true, personalValues: [] },
+      ),
+    );
+    await expect(h.service.run('item-1')).rejects.toBeInstanceOf(PiiIncompleteError);
+    const side = h.records.applyPii.mock.calls[0]![2];
+    expect(side.complete).toBe(false);
+    expect(side.flagDocuments).toBe(true);
+    expect(
+      side.intakeUpdates.every(
+        (row) => row.data.error === 'pii_incomplete:model_flagged_without_values',
+      ),
+    ).toBe(true);
+    expect(h.events.emit).not.toHaveBeenCalledWith('processing.pii.checked', expect.anything());
+  });
+
+  it('also reads a document the record rests on through its sources or evidence that no intake item links to', async () => {
+    const h = buildMulti(
+      () => JSON.stringify({ containsPersonalData: true, personalValues: [NAME] }),
+      false,
+      ['doc-1', 'doc-2', 'doc-orphan'],
+    );
+    await h.service.run('item-1');
+    expect(h.client.requests.filter((r) => r.task === 'pii')).toHaveLength(3);
+    const side = h.records.applyPii.mock.calls[0]![2];
+    expect(side.documentIds).toEqual(['doc-1', 'doc-2', 'doc-orphan']);
+    expect(side.intakeUpdates.map((row) => row.intakeItemId)).toEqual(['item-1', 'item-2']);
+    expect(side.complete).toBe(true);
+  });
+
+  it('a source document that cannot be found fails the check and certifies nothing', async () => {
+    const h = buildMulti(
+      () => JSON.stringify({ containsPersonalData: false, personalValues: [] }),
+      false,
+      ['doc-1', 'doc-2', 'doc-gone'],
+      ['doc-gone'],
+    );
+    await h.service.run('item-1');
+    expect(h.records.applyPii).not.toHaveBeenCalled();
+    expect(h.events.emit).toHaveBeenCalledWith(
+      'processing.intakeItem.failed',
+      expect.objectContaining({ step: 'pii', reason: 'record_or_document_missing' }),
+    );
+    expect(h.events.emit).not.toHaveBeenCalledWith('processing.pii.checked', expect.anything());
   });
 
   it('is never certified when ANY source document could not be read completely', async () => {

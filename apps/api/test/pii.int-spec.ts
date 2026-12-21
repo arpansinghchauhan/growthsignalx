@@ -19,6 +19,10 @@ const { PiiStaleSnapshotError } = require('./dist/modules/processing/repositorie
 const { PiiService, PiiIncompleteError } = require('./dist/modules/processing/services/pii.service');
 const { RecordPipelineRepository } = require('./dist/modules/processing/repositories/record-pipeline.repository');
 const { DedupeService } = require('./dist/modules/processing/services/dedupe.service');
+const { DedupeJob } = require('./dist/modules/processing/jobs/dedupe.job');
+const { ScoreService } = require('./dist/modules/processing/services/score.service');
+const { PipelineStaleError } = require('./dist/modules/processing/repositories/record-pipeline.repository');
+const path = require('node:path');
 
 const NAME = 'Testnaam Kumar';
 const PHONE = '9876543210';
@@ -69,6 +73,13 @@ const KEY = 'int_pii_probe';
   // flagged) rather than clean; the numbers the patterns can see are still stripped.
   const phoneLeaks = (st) => JSON.stringify([st.rec.summaryHi, st.rec.slug, st.rec.evidence.map((e) => [e.quote, e.value]), st.item.rawText]).includes(PHONE);
   const out = {};
+  const snap = (r) => ({ id: r.id, version: r.version, lifecycle: r.lifecycle, publishedAt: r.publishedAt });
+  const live = (id) => prisma.record.findUnique({ where: { id }, include: { evidence: true } });
+  const certify = async (s) => {
+    answer = JSON.stringify({ containsPersonalData: false, personalValues: [] });
+    await service.run(s.item.id);
+  };
+  const pipeline = new RecordPipelineRepository(prisma);
 
   // success: completed, stripped values persisted, the slug rewritten for an unpublished draft
   const a = await seed('Testnaam ' + PHONE + ' सूची');
@@ -175,7 +186,7 @@ const KEY = 'int_pii_probe';
   out.combined.dupRisk = dupBefore.hasPersonalDataRisk;
   out.combined.targetRiskBefore = targetBefore.hasPersonalDataRisk;
   // same notice: fold the duplicate into the target (a corrigendum would also copy evidence)
-  await new RecordPipelineRepository(prisma).mergeDuplicate(target.id, dup.id, false);
+  await new RecordPipelineRepository(prisma).mergeDuplicate(snap(targetBefore), { id: dup.id, version: dupBefore.version }, false);
   const merged = await prisma.record.findUnique({ where: { id: target.id } });
   const movedItems = await prisma.intakeItem.findMany({ where: { recordId: target.id } });
   out.combined.afterMerge = { versionMoved: merged.version > targetBefore.version, uncertified: merged.piiCheckedAt === null && merged.piiCheckedVersion === null,
@@ -219,6 +230,137 @@ const KEY = 'int_pii_probe';
       unchecked: after.rec.piiCheckedAt === null && after.rec.piiCheckedVersion === null, risk: after.rec.hasPersonalDataRisk,
       docFlag: after.doc.containsPersonalData, slugKept: after.rec.slug === slugBefore, itemKept: after.item.rawText.includes(NAME) };
   }
+
+  // ---- review round 3 regressions ----
+  // published target + correction: the live evidence is NOT replaced; the correction stays pending on the superseded record
+  const pt = await seed('सूची'); const pd = await seed('सूची');
+  await certify(pt); await certify(pd);
+  await prisma.record.update({ where: { id: pt.id }, data: { lifecycle: 'published', publishedAt: new Date() } });
+  await prisma.recordFieldEvidence.updateMany({ where: { recordId: pd.id, fieldName: 'lastDate' }, data: { value: '2027-01-31' } });
+  const ptRow = await live(pt.id); const pdRow = await live(pd.id);
+  const pub = await pipeline.mergeDuplicate(snap(ptRow), { id: pd.id, version: pdRow.version }, true);
+  const ptAfter = await live(pt.id); const pdAfter = await live(pd.id);
+  out.published = { pending: pub.pendingCorrection, applied: pub.evidenceApplied,
+    liveEvidenceKept: ptAfter.evidence.find((e) => e.fieldName === 'lastDate').value === '2026-12-31',
+    incomingKept: pdAfter.evidence.find((e) => e.fieldName === 'lastDate').value === '2027-01-31',
+    duplicateDeleted: pdAfter.deletedAt !== null, slugKept: ptAfter.slug === ptRow.slug, stillPublished: ptAfter.lifecycle === 'published',
+    certificateCleared: ptAfter.piiCheckedAt === null && ptAfter.version === ptRow.version + 1 };
+  // the same correction on an unpublished target IS applied (existing behaviour)
+  const ut = await seed('सूची'); const ud = await seed('सूची');
+  await certify(ut); await certify(ud);
+  await prisma.recordFieldEvidence.updateMany({ where: { recordId: ud.id, fieldName: 'lastDate' }, data: { value: '2027-01-31' } });
+  const utRow = await live(ut.id); const udRow = await live(ud.id);
+  const unpub = await pipeline.mergeDuplicate(snap(utRow), { id: ud.id, version: udRow.version }, true);
+  out.unpublished = { applied: unpub.evidenceApplied, pending: unpub.pendingCorrection,
+    value: (await live(ut.id)).evidence.find((e) => e.fieldName === 'lastDate').value };
+
+  // a stale merge writes nothing: the duplicate changed after dedupe read it, then the target moved
+  const s1t = await seed('सूची'); const s1d = await seed('सूची');
+  await certify(s1t); await certify(s1d);
+  const s1tRow = await live(s1t.id); const s1dRow = await live(s1d.id);
+  await prisma.record.update({ where: { id: s1d.id }, data: { version: { increment: 1 } } }); // a pii write after the read
+  let staleDup = null;
+  try { await pipeline.mergeDuplicate(snap(s1tRow), { id: s1d.id, version: s1dRow.version }, false); } catch (e) { staleDup = e instanceof PipelineStaleError; }
+  const s2t = await seed('सूची'); const s2d = await seed('सूची');
+  await certify(s2t); await certify(s2d);
+  const s2tRow = await live(s2t.id); const s2dRow = await live(s2d.id);
+  await prisma.record.update({ where: { id: s2t.id }, data: { version: { increment: 1 } } }); // the target moved
+  let staleTarget = null;
+  try { await pipeline.mergeDuplicate(snap(s2tRow), { id: s2d.id, version: s2dRow.version }, false); } catch (e) { staleTarget = e instanceof PipelineStaleError; }
+  out.staleMerge = { staleDup, staleTarget,
+    dupAlive: (await live(s1d.id)).deletedAt === null && (await live(s2d.id)).deletedAt === null,
+    dupClaimRolledBack: (await live(s2d.id)).deletedAt === null,
+    intakeKept: (await prisma.intakeItem.findUnique({ where: { id: s2d.item.id } })).recordId === s2d.id,
+    targetUntouched: (await live(s1t.id)).version === s1tRow.version };
+
+  // score is guarded at the write: a moved or uncertified record is not scored and no event is emitted
+  const scored = [];
+  events.on('processing.record.scored', (e) => scored.push(e.recordId));
+  const scoring = new ScoreService(pipeline, { configDir: path.join(process.cwd(), '..', '..', 'config') }, events);
+  const sc = await seed('सूची');
+  await prisma.record.update({ where: { id: sc.id }, data: { contentType: 'benefit', pillar: 'money_benefit' } });
+  await prisma.recordFieldEvidence.updateMany({ where: { recordId: sc.id, fieldName: 'lastDate' }, data: { value: '2020-01-01' } });
+  await scoring.run(sc.id); // never certified
+  const unchecked = await live(sc.id);
+  await certify(sc);
+  await scoring.run(sc.id); // certified
+  const checkedRow = await live(sc.id);
+  const savedFalse = await pipeline.saveScore(sc.id, { attentionScore: 1, urgencyLane: 'deep', availability: 'open' }, checkedRow.version - 1);
+  await prisma.record.update({ where: { id: sc.id }, data: { version: { increment: 1 } } }); // moved after the read
+  const savedStale = await pipeline.saveScore(sc.id, { attentionScore: 2, urgencyLane: 'deep', availability: 'open' }, checkedRow.version);
+  const movedRow = await live(sc.id);
+  scored.length = 0;
+  await scoring.run(sc.id); // now uncertified (version moved)
+  // the nightly pass changes availability only, without a certificate, and emits nothing
+  await prisma.record.update({ where: { id: sc.id }, data: { availability: 'open' } });
+  await scoring.refreshAll();
+  const nightly = await live(sc.id);
+  out.score = { uncheckedNotScored: unchecked.attentionScore === 0 || unchecked.attentionScore === null || unchecked.attentionScore === undefined,
+    certifiedScored: checkedRow.attentionScore !== unchecked.attentionScore || checkedRow.availability !== unchecked.availability,
+    savedOldVersion: savedFalse, savedMoved: savedStale, scoreUnchangedByRefusals: movedRow.attentionScore === checkedRow.attentionScore,
+    noEventForUncertified: scored.length === 0, nightlyClosed: nightly.availability === 'closed', nightlyKeptScore: nightly.attentionScore === checkedRow.attentionScore };
+
+  // recovery: the merge committed but the re-check could not be queued; the duplicate is gone, so only the sweep query finds it
+  const recoveryLink = 'https://example.invalid/scheme/' + randomUUID();
+  const rt = await seed('सूची'); const rd = await seed('सूची');
+  for (const s of [rt, rd]) {
+    await prisma.recordFieldEvidence.create({ data: { recordId: s.id, fieldName: 'officialLink', value: recoveryLink, documentId: s.doc.id, pageNumber: 1, extractedBy: 'model', quote: 'q' } });
+    await prisma.record.update({ where: { id: s.id }, data: { issuingBody: 'Recovery Body ' + recoveryLink } });
+  }
+  await certify(rt); await certify(rd);
+  const dedupeSvc = new DedupeService(pipeline, events);
+  const failingQueue = { enqueue: async () => { throw new Error('queue down'); } };
+  const job = new DedupeJob(dedupeSvc, failingQueue, { name: 'processing.score' }, { name: 'processing.pii' }, new IntakeItemRepository(prisma));
+  let jobError = null;
+  try { await job.handle({ recordId: rd.id }); } catch (e) { jobError = e.message; }
+  const retried = await dedupeSvc.run(rd.id); // a retry of the job finds nothing: the duplicate is already folded
+  const survivor = await live(rt.id);
+  const never = new Date(Date.now() + 3600_000);
+  const stuck = await pipeline.findUncertified(never, 1000);
+  const mine = stuck.find((r) => r.recordId === rt.id);
+  // an incomplete check is NOT swept (it needs an editor), a certified record is not swept, a deleted one is not swept
+  answer = 'not json';
+  const inc = await seed('सूची');
+  try { await service.run(inc.item.id); } catch (e) { /* incomplete */ }
+  out.recovery = { jobFailed: jobError === 'queue down', retryFindsNothing: retried === null, survivorUncertified: survivor.piiCheckedAt === null,
+    swept: mine !== undefined && mine.version === survivor.version, sweptItemOnSurvivor: mine ? (await prisma.intakeItem.findUnique({ where: { id: mine.intakeItemId } })).recordId === rt.id : false,
+    duplicateNotSwept: !stuck.some((r) => r.recordId === rd.id),
+    incompleteNotSwept: !(await pipeline.findUncertified(never, 1000)).some((r) => r.recordId === inc.id),
+    certifiedNotSwept: !stuck.some((r) => r.recordId === s1t.id) };
+  answer = JSON.stringify({ containsPersonalData: false, personalValues: [] });
+  await service.run(mine.intakeItemId); // the sweeper's job: re-check both documents at the current version
+  const recovered = await live(rt.id);
+  out.recovery.recertified = recovered.piiCheckedVersion === recovered.version && recovered.piiCheckedAt !== null;
+  out.recovery.noLongerSwept = !(await pipeline.findUncertified(never, 1000)).some((r) => r.recordId === rt.id);
+  out.recovery.dedupeAdvances = (await dedupeSvc.run(rt.id)) !== null;
+
+  // coverage: a document reachable only through a RecordSource (no intake link) is read and flagged too
+  const cv = await seed('सूची');
+  const orphanSha = randomUUID().replace(/-/g, '');
+  const orphan = await prisma.document.create({ data: { sourceId: source.id, originUrl: 'https://example.invalid/' + orphanSha,
+    fetchedAt: new Date(), sha256: orphanSha, mimeType: 'application/pdf', storageKey: 'k/' + orphanSha, sizeBytes: 3, pageCount: 1, pageImageKeys: ['p/1.png'] } });
+  await prisma.recordSource.create({ data: { recordId: cv.id, sourceId: source.id, documentId: orphan.id, tier: 'D', role: 'supporting' } });
+  const coverageReads = [];
+  const covering = new PiiService(new IntakeItemRepository(prisma), new DocumentRepository(prisma), new RecordRepository(prisma),
+    { get: async () => Buffer.from('png') },
+    new AiCallService(new MockAiClient((r) => { coverageReads.push(1); return JSON.stringify({ containsPersonalData: true, personalValues: [NAME] }); })), config, events);
+  await covering.run(cv.item.id);
+  const cvRow = await live(cv.id);
+  out.coverage = { documentsRead: coverageReads.length, orphanFlagged: (await prisma.document.findUnique({ where: { id: orphan.id } })).containsPersonalData,
+    certified: cvRow.piiCheckedVersion === cvRow.version && cvRow.piiCheckedAt !== null };
+
+  // a flagged-but-empty document is not masked by another that lists names (per-document check on the real database)
+  const mk = await seed('सूची');
+  const mk2 = await seed('सूची');
+  await prisma.intakeItem.update({ where: { id: mk2.item.id }, data: { recordId: mk.id } });
+  let n = 0;
+  const masking = new PiiService(new IntakeItemRepository(prisma), new DocumentRepository(prisma), new RecordRepository(prisma),
+    { get: async () => Buffer.from('png') },
+    new AiCallService(new MockAiClient(() => JSON.stringify(++n === 1 ? { containsPersonalData: true, personalValues: [NAME] } : { containsPersonalData: true, personalValues: [] }))), config, events);
+  let maskReason = null;
+  try { await masking.run(mk.item.id); } catch (e) { maskReason = e instanceof PiiIncompleteError ? e.reason : String(e); }
+  const mkRow = await live(mk.id);
+  out.masking = { reason: maskReason, certified: mkRow.piiCheckedAt !== null, risk: mkRow.hasPersonalDataRisk };
 
   console.log(JSON.stringify(out));
   await prisma.$disconnect();
@@ -310,6 +452,54 @@ describe('pii step on the real database', () => {
         bothDocsFlagged: true,
       },
       advancesAfterRecheck: true,
+    });
+    expect(result.published).toEqual({
+      pending: true,
+      applied: false,
+      liveEvidenceKept: true,
+      incomingKept: true,
+      duplicateDeleted: true,
+      slugKept: true,
+      stillPublished: true,
+      certificateCleared: true,
+    });
+    expect(result.unpublished).toEqual({ applied: true, pending: false, value: '2027-01-31' });
+    expect(result.staleMerge).toEqual({
+      staleDup: true,
+      staleTarget: true,
+      dupAlive: true,
+      dupClaimRolledBack: true,
+      intakeKept: true,
+      targetUntouched: true,
+    });
+    expect(result.score).toEqual({
+      uncheckedNotScored: true,
+      certifiedScored: true,
+      savedOldVersion: false,
+      savedMoved: false,
+      scoreUnchangedByRefusals: true,
+      noEventForUncertified: true,
+      nightlyClosed: true,
+      nightlyKeptScore: true,
+    });
+    expect(result.recovery).toEqual({
+      jobFailed: true,
+      retryFindsNothing: true,
+      survivorUncertified: true,
+      swept: true,
+      sweptItemOnSurvivor: true,
+      duplicateNotSwept: true,
+      incompleteNotSwept: true,
+      certifiedNotSwept: true,
+      recertified: true,
+      noLongerSwept: true,
+      dedupeAdvances: true,
+    });
+    expect(result.coverage).toEqual({ documentsRead: 2, orphanFlagged: true, certified: true });
+    expect(result.masking).toEqual({
+      reason: 'model_flagged_without_values',
+      certified: false,
+      risk: true,
     });
   }, 180_000);
 });

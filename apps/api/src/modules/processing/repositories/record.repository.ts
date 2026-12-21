@@ -59,6 +59,8 @@ export interface RecordForPii {
   suggestedAreas: string[];
   hasPersonalDataRisk: boolean;
   evidence: { id: string; fieldName: string; value: Prisma.JsonValue; quote: string }[];
+  /** Every source document the record rests on, through its sources AND its evidence (not only through intake links). */
+  sourceDocumentIds: string[];
 }
 
 /** The scrubbed text of a record and what happens to each evidence row (Feature004 §4 step 4). */
@@ -152,7 +154,7 @@ export class RecordRepository {
   }
 
   async findForPii(id: string): Promise<RecordForPii | null> {
-    return this.prisma.record.findFirst({
+    const found = await this.prisma.record.findFirst({
       where: { id, deletedAt: null },
       select: {
         id: true,
@@ -168,9 +170,27 @@ export class RecordRepository {
         suggestedAudiences: true,
         suggestedAreas: true,
         hasPersonalDataRisk: true,
-        evidence: { select: { id: true, fieldName: true, value: true, quote: true } },
+        evidence: {
+          select: { id: true, fieldName: true, value: true, quote: true, documentId: true },
+        },
+        sources: { select: { documentId: true } },
       },
     });
+    if (!found) return null;
+    const { sources, ...rest } = found;
+    const documentIds = new Set<string>();
+    for (const row of sources) if (row.documentId) documentIds.add(row.documentId);
+    for (const row of found.evidence) documentIds.add(row.documentId);
+    return {
+      ...rest,
+      evidence: found.evidence.map(({ id, fieldName, value, quote }) => ({
+        id,
+        fieldName,
+        value,
+        quote,
+      })),
+      sourceDocumentIds: [...documentIds],
+    };
   }
 
   /**

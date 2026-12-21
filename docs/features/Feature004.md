@@ -126,7 +126,7 @@ Triggered by `collection.document.archived`, or by intake creation in Feature005
 5. **dedupe** (`processing.dedupe`):
    - candidates: same `issuingBody` + trigram title similarity ≥0.6 + overlapping dates, or the same `officialLink`
    - runs only for a record whose pii check completed at its current version
-   - on a match, attach as a supporting RecordSource and do not create a new record; the surviving record then loses its certificate (its version moves, risk is carried across) and is checked again over all its documents before it can advance
+   - on a match, attach as a supporting RecordSource and do not create a new record; the surviving record then loses its certificate (its version moves, risk is carried across) and is checked again over all its documents before it can advance; a correction for a published record is never applied to its live evidence
    - a corrigendum or extension (e.g. "अंतिम तिथि बढ़ाई गई", last date extended) updates the existing record's evidence; if the record is published, Feature005 turns this into a correction on approval
 6. **score** (`processing.score`): attention score and urgency lane (section 5).
 6a. **editionize** (`processing.editionize`, `MODEL_EXTRACT`, ADR-0010):
