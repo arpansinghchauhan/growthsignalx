@@ -1,6 +1,6 @@
 # Feature004 — Document Processing and AI Extraction
 
-- **Status:** In progress (GSX-23 render, GSX-24 triage and extract, GSX-26 dedupe/score/availability done)
+- **Status:** In progress (GSX-23 render, GSX-24 triage and extract, GSX-25 personal data, GSX-26 dedupe/score/availability done)
 - **Last Updated:** 2026-12-17
 - **Depends on:** Feature001, Feature002, Feature003
 
@@ -122,9 +122,11 @@ Triggered by `collection.document.archived`, or by intake creation in Feature005
    - regex for Indian mobile numbers, Aadhaar-like 12-digit numbers and house addresses, plus model-assisted detection of name lists and beneficiary/allottee tables
    - sets `Document.containsPersonalData` and `Record.hasPersonalDataRisk`
    - **strips personal values from every extracted field and from the public text**
+   - covers every source document of the record; the record is certified (`piiCheckedVersion = version`) only when a check is complete, and nothing after this step runs for a record without that certificate
 5. **dedupe** (`processing.dedupe`):
    - candidates: same `issuingBody` + trigram title similarity ≥0.6 + overlapping dates, or the same `officialLink`
-   - on a match, attach as a supporting RecordSource and do not create a new record
+   - runs only for a record whose pii check completed at its current version
+   - on a match, attach as a supporting RecordSource and do not create a new record; the surviving record then loses its certificate (its version moves, risk is carried across) and is checked again over all its documents before it can advance; a correction for a published record is never applied to its live evidence
    - a corrigendum or extension (e.g. "अंतिम तिथि बढ़ाई गई", last date extended) updates the existing record's evidence; if the record is published, Feature005 turns this into a correction on approval
 6. **score** (`processing.score`): attention score and urgency lane (section 5).
 6a. **editionize** (`processing.editionize`, `MODEL_EXTRACT`, ADR-0010):
@@ -221,7 +223,7 @@ Feature005 builds the review UI. This feature adds a simple read-only `/admin/re
 - [x] Hindi PDFs are read only through page images (test asserts no text-extraction path for PDFs). (`render.service.spec.ts`, `test/render.int-spec.ts`)
 - [x] No extracted field without `pageNumber` and `quote` is stored (unit test with a mocked model output missing quotes). (`schemas.spec.ts`, `extract.service.spec.ts`; columns are `NOT NULL`)
 - [x] Model output that fails schema validation is retried twice, then the IntakeItem is marked `failed` with `AI_OUTPUT_INVALID`. (`ai-call.service.spec.ts`, `triage.service.spec.ts`, `extract.service.spec.ts`)
-- [ ] PII: documents with allottee lists set both flags, and no extracted field or public text contains a name/phone from them (test).
+- [x] PII: documents with allottee lists set both flags, and no extracted field or public text contains a name/phone from them (test). (`pii.service.spec.ts`, `personal-data.spec.ts`)
 - [x] Dedupe: the same scheme arriving from two sources yields one Record with two RecordSources. (`dedupe-score.service.spec.ts`; the merge transaction itself has no database test, see status)
 - [ ] editionize: a labour-board camp suggests Jaankar Bano only; a master-plan change suggests both, with two different copies; no copy sentence lacks an evidence reference; a banned word in GrowthSignal X copy is rewritten or flagged (fixtures).
 - [ ] A Kanpur source creates a record linked to Kanpur; a UP-state source creates an `up_state` record with no city rows. (Scope is resolved: `dedupe-scope`/`dedupe-matching.spec.ts`; the `RecordCity` rows need a migration the owner must run, see status)

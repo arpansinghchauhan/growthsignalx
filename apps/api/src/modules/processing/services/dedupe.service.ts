@@ -3,6 +3,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { isCorrigendum, matchReason, type DedupeFacts } from '../dedupe/matching';
 import { RecordDedupedEvent } from '../events/processing-events';
 import {
+  isPiiCertified,
   RecordPipelineRepository,
   type PipelineRecord,
 } from '../repositories/record-pipeline.repository';
@@ -31,6 +32,15 @@ export function sameScope(a: PipelineRecord, b: PipelineRecord): boolean {
   return b.sources.some((row) => row.source.cityId && cities.has(row.source.cityId));
 }
 
+export interface DedupeOutcome {
+  /** The record the pipeline continues with. */
+  recordId: string;
+  /** True when the record was folded into `recordId`: that record must be checked again before it advances. */
+  merged: boolean;
+  /** The survivor's version after the merge (what its new personal-data check will certify). */
+  version: number;
+}
+
 /**
  * `processing.dedupe` (Feature004 §4 step 5). A new draft that matches an older record is folded
  * into it as a supporting source and does not become a second record. Returns the id of the record
@@ -45,11 +55,17 @@ export class DedupeService {
     private readonly events: EventEmitter2,
   ) {}
 
-  async run(recordId: string): Promise<string | null> {
+  async run(recordId: string): Promise<DedupeOutcome | null> {
     const record = await this.records.find(recordId);
     if (!record) {
       // Already folded into another record by an earlier run, or removed.
       this.logger.warn({ message: 'dedupe skipped: record not found', recordId });
+      return null;
+    }
+    // Privacy before dedupe: only a complete personal-data check made at the record's current version
+    // lets it advance. A failed, incomplete or stale check leaves it where it is.
+    if (!isPiiCertified(record)) {
+      this.logger.warn({ message: 'dedupe skipped: personal-data check not complete', recordId });
       return null;
     }
     const facts = factsOf(record);
@@ -66,18 +82,29 @@ export class DedupeService {
       // Only a candidate of the same content type is the same notice.
       if (candidate.contentType !== record.contentType) continue;
       const correction = isCorrigendum(record.titleHi, record.summaryHi);
-      await this.records.mergeDuplicate(candidate.id, record.id, correction);
+      const outcome = await this.records.mergeDuplicate(
+        candidate,
+        { id: record.id, version: record.version },
+        correction,
+      );
       this.logger.log({
         message: 'record folded into an existing record',
         recordId: record.id,
         targetId: candidate.id,
         reason,
         correction,
+        pendingCorrection: outcome.pendingCorrection,
       });
-      const event = new RecordDedupedEvent(candidate.id, record.id, correction);
+      const event = new RecordDedupedEvent(
+        candidate.id,
+        record.id,
+        correction,
+        outcome.pendingCorrection,
+        record.id,
+      );
       this.events.emit(event.name, event);
-      return candidate.id;
+      return { recordId: candidate.id, merged: true, version: outcome.targetVersion };
     }
-    return record.id;
+    return { recordId: record.id, merged: false, version: record.version };
   }
 }

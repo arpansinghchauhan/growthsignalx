@@ -38,6 +38,24 @@ Feature004 is built story by story. This file records what exists so far.
 | Docs updated | Done | DATA_MODEL, API_SPEC (error codes), ARCHITECTURE, status, Feature004 criteria, `.env.example` |
 | Known gaps | | pii, dedupe, score, editionize, availability are later stories: a drafted record has `hasPersonalDataRisk = false` because nothing has checked it yet, so nothing may be published before GSX-25 and Feature005's gate. Areas, audiences and city links are only suggested names. The eval (`pnpm eval`) is GSX-28. No test runs the real Anthropic client |
 
+## GSX-25 — Personal-data detection and stripping (2026-12-17)
+
+| Item | Status | Notes |
+|---|---|---|
+| Schema / migration | Not in this story | `Document.containsPersonalData` and `Record.hasPersonalDataRisk` already exist (GSX-19, GSX-24) |
+| DTOs | Not in this story | zod `piiSchema` for the model answer (`processing/ai/schemas.ts`) |
+| Repositories | Done | `RecordRepository.findForPii` / `applyPii` (record text, flag and evidence in one transaction), `DocumentRepository.markContainsPersonalData` (only ever sets true) |
+| Services | Done | `PiiService`; pure detector `processing/pii/personal-data.ts` |
+| Controllers / routes | Not in this story | |
+| Jobs / schedules | Done | `processing.pii` (retry 3, key `<id>:pii`), queued by `RecordDraftedListener` on `processing.record.drafted`; emits `processing.pii.checked` only after a complete, certified check, which is what queues `processing.dedupe` |
+| Frontend | Backend-only. No frontend changes | |
+| Unit tests | see slice report | `processing/pii/tests/personal-data.spec.ts`, `processing/tests/pii.service.spec.ts` |
+| Integration tests | 1 file | `test/pii.int-spec.ts` runs the real service, `applyPii` (rollback, compare-and-set race) and `mergeDuplicate` + dedupe against a disposable database |
+| E2E tests | 0 | |
+| Lint / typecheck / format | Clean | |
+| Docs updated | Done | Feature004 criterion, DATA_MODEL, ARCHITECTURE, status |
+| Known gaps | | A drafted record exists with unstripped text until `processing.pii` runs (seconds, but not zero): nothing may publish it, and Feature005's gate must require `PiiCheckedEvent`/the step to have run. Regexes also strip official mobile numbers and any plain 12-digit number (fail-safe, may over-redact). Landlines, e-mail addresses and names outside a model-read list are not detected. Page images are not modified, so an editor still sees the original. No test runs the real model on a real scan; the model prompt `pii_v1` is unevaluated until the eval (GSX-28) |
+
 ## GSX-26 — Dedupe, attention score, urgency lane, availability, city scope (2026-12-17)
 
 | Item | Status | Notes |
@@ -47,7 +65,7 @@ Feature004 is built story by story. This file records what exists so far.
 | Repositories | Done | `RecordPipelineRepository` (candidates, merge in one transaction, save score, dated ids) |
 | Services | Done | `DedupeService`, `ScoreService` (score, lane, availability, nightly `refreshAll`); pure rules in `dedupe/matching.ts`, `dedupe/scope.ts`, `scoring/score.ts`; config in `scoring/scoring-config.ts` |
 | Controllers / routes | Not in this story | |
-| Jobs / schedules | Partly | `processing.dedupe` (queued by `RecordDraftedListener`, then queues `processing.score`), `processing.score`, `records.availability` (consumed, one pass per IST day). Nothing enqueues the nightly pass yet: the scheduler process has no schedule facility |
+| Jobs / schedules | Partly | `processing.dedupe` (queued by `RecordDraftedListener` on `processing.pii.checked`, i.e. only after a complete personal-data check; then queues `processing.score`, or a personal-data re-check of the survivor after a merge, which `PiiRecheckSweeperService` recovers if it cannot be queued), `processing.score`, `records.availability` (consumed, one pass per IST day). Nothing enqueues the nightly pass yet: the scheduler process has no schedule facility |
 | Frontend | Backend-only. No frontend changes | |
 | Unit tests | 75 new | `scoring.spec.ts`, `dedupe-matching.spec.ts`, `dedupe-score.service.spec.ts` |
 | Integration tests | 0 | Jest cannot run Prisma; `mergeDuplicate` and the candidate query are not run against a database |

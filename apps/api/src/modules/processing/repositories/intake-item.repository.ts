@@ -23,6 +23,11 @@ export class IntakeItemRepository {
     return this.prisma.intakeItem.findUnique({ where: { id } });
   }
 
+  /** Every intake item that points at a record, with the source document of each (a merge repoints more in). */
+  findByRecordId(recordId: string): Promise<IntakeItem[]> {
+    return this.prisma.intakeItem.findMany({ where: { recordId }, orderBy: { createdAt: 'asc' } });
+  }
+
   findByDocumentId(documentId: string): Promise<IntakeItem | null> {
     return this.prisma.intakeItem.findUnique({ where: { documentId } });
   }

@@ -58,6 +58,10 @@ export class RecordDedupedEvent extends DomainEvent {
     readonly recordId: string,
     readonly duplicateRecordId: string,
     readonly correction: boolean,
+    /** A correction that was NOT applied because the record is published: the duplicate's evidence waits for an editor. */
+    readonly pendingCorrection: boolean = false,
+    /** The record that was soft-deleted and still holds the pending evidence. */
+    readonly supersededRecordId: string = duplicateRecordId,
   ) {
     super();
   }
@@ -70,6 +74,18 @@ export class RecordScoredEvent extends DomainEvent {
     readonly recordId: string,
     readonly attentionScore: number,
     readonly availability: string,
+  ) {
+    super();
+  }
+}
+
+/** The pii step finished a complete check: personal values are stripped and the flags are set. No values here. */
+export class PiiCheckedEvent extends DomainEvent {
+  readonly name = 'processing.pii.checked';
+  constructor(
+    readonly recordId: string,
+    readonly intakeItemId: string,
+    readonly containsPersonalData: boolean,
   ) {
     super();
   }

@@ -414,6 +414,11 @@ model Record {
   urgencyLane         UrgencyLane           @default(deep)
   visualPotential     Boolean               @default(false)
   hasPersonalDataRisk Boolean               @default(false)
+  /// Set only when the pii step finished a complete, stripped check (Feature004 §4 step 4). Null
+  /// means pending or failed: the record must not advance, whatever `hasPersonalDataRisk` says.
+  piiCheckedAt        DateTime?             @db.Timestamptz(3)
+  /// `version` the check was made at; a later change to the record makes the check stale.
+  piiCheckedVersion   Int?
   verifiedBy          String?
   verifiedAt          DateTime?             @db.Timestamptz(3)
   publishedAt         DateTime?             @db.Timestamptz(3)

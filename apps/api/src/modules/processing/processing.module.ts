@@ -14,7 +14,9 @@ import { MockAiClient } from './ai/mock-ai-client';
 import { AvailabilityJob } from './jobs/availability.job';
 import { DedupeJob } from './jobs/dedupe.job';
 import { ExtractJob } from './jobs/extract.job';
+import { PiiJob } from './jobs/pii.job';
 import { IntakeSweeperService } from './services/intake-sweeper.service';
+import { PiiRecheckSweeperService } from './services/pii-recheck-sweeper.service';
 import { RenderJob } from './jobs/render.job';
 import { ScoreJob } from './jobs/score.job';
 import { TriageJob } from './jobs/triage.job';
@@ -28,6 +30,7 @@ import { RecordPipelineRepository } from './repositories/record-pipeline.reposit
 import { RecordRepository } from './repositories/record.repository';
 import { DedupeService } from './services/dedupe.service';
 import { ExtractService } from './services/extract.service';
+import { PiiService } from './services/pii.service';
 import { IntakeService } from './services/intake.service';
 import { RenderService } from './services/render.service';
 import { RescueService } from './services/rescue.service';
@@ -68,10 +71,13 @@ import { TriageService } from './services/triage.service';
     RenderJob,
     IntakeService,
     IntakeSweeperService,
+    PiiRecheckSweeperService,
     TriageService,
     TriageJob,
     ExtractService,
     ExtractJob,
+    PiiService,
+    PiiJob,
     RescueService,
     RecordPipelineRepository,
     DedupeService,
@@ -91,6 +97,7 @@ export class ProcessingModule implements OnApplicationBootstrap {
     private readonly renderJob: RenderJob,
     private readonly triageJob: TriageJob,
     private readonly extractJob: ExtractJob,
+    private readonly piiJob: PiiJob,
     private readonly dedupeJob: DedupeJob,
     private readonly scoreJob: ScoreJob,
     private readonly availabilityJob: AvailabilityJob,
@@ -100,6 +107,7 @@ export class ProcessingModule implements OnApplicationBootstrap {
     await this.queue.consume(this.renderJob);
     await this.queue.consume(this.triageJob);
     await this.queue.consume(this.extractJob);
+    await this.queue.consume(this.piiJob);
     await this.queue.consume(this.dedupeJob);
     await this.queue.consume(this.scoreJob);
     await this.queue.consume(this.availabilityJob);

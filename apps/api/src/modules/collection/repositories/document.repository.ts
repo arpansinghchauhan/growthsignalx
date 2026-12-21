@@ -33,6 +33,11 @@ export class DocumentRepository {
     await this.prisma.document.update({ where: { id }, data: { pageCount, pageImageKeys } });
   }
 
+  /** Feature004 pii step: a document that lists or names private people. Only ever set to true. */
+  async markContainsPersonalData(id: string): Promise<void> {
+    await this.prisma.document.update({ where: { id }, data: { containsPersonalData: true } });
+  }
+
   /** The newest stored version of a document address. */
   latestByOriginUrl(originUrl: string): Promise<Document | null> {
     return this.prisma.document.findFirst({ where: { originUrl }, orderBy: { fetchedAt: 'desc' } });

@@ -32,6 +32,11 @@ export class AnthropicAiClient implements AiClient {
       ],
     });
     const text = message.content.map((block) => (block.type === 'text' ? block.text : '')).join('');
-    return { text, tokensIn: message.usage.input_tokens, tokensOut: message.usage.output_tokens };
+    return {
+      text,
+      tokensIn: message.usage.input_tokens,
+      tokensOut: message.usage.output_tokens,
+      stopReason: message.stop_reason,
+    };
   }
 }

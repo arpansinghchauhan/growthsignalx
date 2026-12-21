@@ -37,3 +37,9 @@ export function describeDocument(
 export function clip(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}\n[text cut]` : text;
 }
+
+/** Adds a prompt version or model name to the comma-joined list stored on an intake item. */
+export function joinUnique(previous: string | null, next: string): string {
+  const parts = previous ? previous.split(',') : [];
+  return (parts.includes(next) ? parts : [...parts, next]).join(',');
+}

@@ -1,5 +1,5 @@
 import { FIELDS_BY_TYPE } from '../content-types';
-import { cleanFields, extractSchema, parseJsonAnswer, triageSchema } from '../schemas';
+import { cleanFields, extractSchema, parseJsonAnswer, piiSchema, triageSchema } from '../schemas';
 
 const good = { value: '2026-12-31', pageNumber: 1, quote: 'अंतिम तिथि 31 दिसंबर 2026' };
 
@@ -112,5 +112,15 @@ describe('triageSchema and parseJsonAnswer', () => {
       triageSchema.safeParse({ label: 'alert', localRelevance: 'mars', reason: 'r' }).success,
     ).toBe(false);
     expect(() => parseJsonAnswer('no json here')).toThrow('no JSON object');
+  });
+});
+
+describe('piiSchema', () => {
+  it('needs both fields: a missing list is not "no personal data"', () => {
+    expect(piiSchema.safeParse({ containsPersonalData: false }).success).toBe(false);
+    expect(piiSchema.safeParse({ personalValues: [] }).success).toBe(false);
+    expect(piiSchema.safeParse({ containsPersonalData: false, personalValues: [] }).success).toBe(
+      true,
+    );
   });
 });

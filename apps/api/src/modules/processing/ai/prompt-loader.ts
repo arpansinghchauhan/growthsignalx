@@ -4,6 +4,7 @@ import { FIELDS_BY_TYPE, type ContentTypeName } from './content-types';
 
 export const TRIAGE_PROMPT_VERSION = 'triage_v1';
 export const EXTRACT_PROMPT_VERSION = 'extract_v1';
+export const PII_PROMPT_VERSION = 'pii_v1';
 
 /** `apps/api/prompts`, found from both `src/` and the compiled `dist/`. */
 const PROMPT_DIR = join(__dirname, '..', '..', '..', '..', 'prompts');
@@ -30,4 +31,8 @@ export function extractPrompt(contentType: ContentTypeName): string {
   return loadPrompt(EXTRACT_PROMPT_VERSION)
     .replace('{{CONTENT_TYPE}}', contentType)
     .replace('{{FIELD_LIST}}', fields);
+}
+
+export function piiPrompt(): string {
+  return loadPrompt(PII_PROMPT_VERSION);
 }
