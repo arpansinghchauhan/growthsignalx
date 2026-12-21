@@ -7,12 +7,14 @@ import { QueueService } from '../../core/queue/queue.service';
 import { StorageModule } from '../../core/storage/storage.module';
 import { DocumentRepository } from '../collection/repositories/document.repository';
 import { SourceRepository } from '../collection/repositories/source.repository';
+import { EditionRepository } from '../editions/repositories/edition.repository';
 import { AiCallService } from './ai/ai-call.service';
 import { AI_CLIENT, type AiClient } from './ai/ai-client';
 import { AnthropicAiClient } from './ai/anthropic-ai-client';
 import { MockAiClient } from './ai/mock-ai-client';
 import { AvailabilityJob } from './jobs/availability.job';
 import { DedupeJob } from './jobs/dedupe.job';
+import { EditionizeJob } from './jobs/editionize.job';
 import { ExtractJob } from './jobs/extract.job';
 import { PiiJob } from './jobs/pii.job';
 import { IntakeSweeperService } from './services/intake-sweeper.service';
@@ -23,12 +25,15 @@ import { TriageJob } from './jobs/triage.job';
 import { DocumentArchivedListener } from './listeners/document-archived.listener';
 import { DocumentRenderedListener } from './listeners/document-rendered.listener';
 import { RecordDraftedListener } from './listeners/record-drafted.listener';
+import { RecordScoredListener } from './listeners/record-scored.listener';
 import { HTML_RENDERER, PlaywrightHtmlRenderer } from './render/html-renderer';
 import { MupdfPdfRenderer, PDF_RENDERER } from './render/pdf-renderer';
+import { EditionCopyRepository } from './repositories/edition-copy.repository';
 import { IntakeItemRepository } from './repositories/intake-item.repository';
 import { RecordPipelineRepository } from './repositories/record-pipeline.repository';
 import { RecordRepository } from './repositories/record.repository';
 import { DedupeService } from './services/dedupe.service';
+import { EditionizeService } from './services/editionize.service';
 import { ExtractService } from './services/extract.service';
 import { PiiService } from './services/pii.service';
 import { IntakeService } from './services/intake.service';
@@ -85,7 +90,12 @@ import { TriageService } from './services/triage.service';
     ScoreService,
     ScoreJob,
     AvailabilityJob,
+    EditionRepository,
+    EditionCopyRepository,
+    EditionizeService,
+    EditionizeJob,
     DocumentArchivedListener,
+    RecordScoredListener,
     DocumentRenderedListener,
     RecordDraftedListener,
   ],
@@ -101,6 +111,7 @@ export class ProcessingModule implements OnApplicationBootstrap {
     private readonly dedupeJob: DedupeJob,
     private readonly scoreJob: ScoreJob,
     private readonly availabilityJob: AvailabilityJob,
+    private readonly editionizeJob: EditionizeJob,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -111,5 +122,6 @@ export class ProcessingModule implements OnApplicationBootstrap {
     await this.queue.consume(this.dedupeJob);
     await this.queue.consume(this.scoreJob);
     await this.queue.consume(this.availabilityJob);
+    await this.queue.consume(this.editionizeJob);
   }
 }

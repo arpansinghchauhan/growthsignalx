@@ -11,6 +11,13 @@ export function defaultMockAnswer(request: AiRequest): string {
       reason: 'mock client: no model configured',
     });
   }
+  if (request.task === 'editionize') {
+    return JSON.stringify({
+      fits: false,
+      fitReason: 'mock client: no model configured',
+      copy: null,
+    });
+  }
   if (request.task === 'pii') {
     return JSON.stringify({ containsPersonalData: false, personalValues: [] });
   }

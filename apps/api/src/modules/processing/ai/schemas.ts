@@ -146,3 +146,29 @@ export function parseJsonAnswer(text: string): unknown {
   if (start === -1 || end <= start) throw new Error('no JSON object in the answer');
   return JSON.parse(body.slice(start, end + 1));
 }
+
+const copySentence = z.object({
+  text: z.string().max(1000),
+  evidence: z.array(z.string()).default([]),
+});
+
+export const editionizeSchema = z
+  .object({
+    fits: z.boolean(),
+    fitReason: z.string().trim().min(1).max(500),
+    copy: z
+      .object({
+        title: copySentence.nullable().default(null),
+        summary: z.array(copySentence).max(20).default([]),
+        whyItMatters: z.array(copySentence).max(20).default([]),
+        whatToDo: z.array(copySentence).max(20).default([]),
+      })
+      .nullable()
+      .default(null),
+  })
+  .refine((answer) => !answer.fits || answer.copy !== null, {
+    message: 'copy is required when fits is true',
+    path: ['copy'],
+  });
+
+export type EditionizeAnswer = z.infer<typeof editionizeSchema>;

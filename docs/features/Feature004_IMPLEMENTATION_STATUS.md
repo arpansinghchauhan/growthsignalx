@@ -73,3 +73,21 @@ Feature004 is built story by story. This file records what exists so far.
 | Lint / typecheck / format | Clean | |
 | Docs updated | Done | Feature004 criteria, ARCHITECTURE, status |
 | Known gaps | | (1) `RecordCity` rows: scope is set from the source (`resolveScope`), the city of a city record is still reachable only through its `RecordSource` → `Source.cityId`. (2) Nightly availability trigger. (3) Candidate lookup matches `officialLink` only when written identically in the database; the same-body path compares normalised links. (4) `pg_trgm` is not installed, so title similarity is computed in the worker over at most 300 candidates of the same body. (5) pii runs separately (GSX-25) and also starts from `processing.record.drafted`; the two do not yet wait for each other |
+
+## GSX-27 — Editionize step (2026-12-22)
+
+| Item | Status | Notes |
+|---|---|---|
+| Schema / migration | None | Uses `RecordEditionCopy` from migration `20261221000000` |
+| DTOs | Done | `editionizeSchema` (model output) |
+| Repositories | Done | `EditionCopyRepository` (locked, version-checked write) |
+| Services | Done | `EditionizeService`, `editionize/copy-checks.ts` |
+| Controllers / routes | None | Feature005 builds the review UI |
+| Jobs / schedules | Done | `processing.editionize`, queued on `processing.record.scored` |
+| Frontend | None | Backend only |
+| Unit tests | Done | `editionize.service.spec.ts` |
+| Integration tests | Done | `test/editionize.int-spec.ts` |
+| E2E tests | None | No endpoint |
+| Lint / typecheck / format | Pass | |
+| Docs updated | Done | |
+| Known gaps | | Sentence references are not persisted; no real-model run; the banned-words publish block is Feature005's |
