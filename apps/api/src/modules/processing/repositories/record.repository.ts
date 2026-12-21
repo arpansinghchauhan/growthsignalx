@@ -50,6 +50,9 @@ export interface RecordForPii {
   lifecycle: string;
   publishedAt: Date | null;
   version: number;
+  /** A complete check's certificate: valid only while `piiCheckedVersion` equals `version`. */
+  piiCheckedAt: Date | null;
+  piiCheckedVersion: number | null;
   titleHi: string;
   summaryHi: string | null;
   whatToDoHi: string | null;
@@ -108,6 +111,11 @@ export interface PiiSideEffects {
   }[];
   /** True only when EVERY source document was read completely and nothing contradicted. */
   complete: boolean;
+  /**
+   * A published or ever-published record: its public text, evidence and slug are NOT written (they change only through
+   * Feature005's editor flow). Only private effects (flags, risk, intake text) are saved.
+   */
+  contentFrozen: boolean;
 }
 
 /** Writes a draft record, its evidence and links, and closes the intake item, in one transaction. */
@@ -162,6 +170,8 @@ export class RecordRepository {
         lifecycle: true,
         publishedAt: true,
         version: true,
+        piiCheckedAt: true,
+        piiCheckedVersion: true,
         titleHi: true,
         summaryHi: true,
         whatToDoHi: true,
@@ -200,7 +210,8 @@ export class RecordRepository {
    * the record unchecked.
    */
   async applyPii(id: string, update: PiiUpdate, side: PiiSideEffects): Promise<void> {
-    const { evidenceQuotes, evidenceDeleteIds, hasPersonalDataRisk, ...text } = update;
+    const { evidenceQuotes, evidenceDeleteIds, hasPersonalDataRisk, ...stripped } = update;
+    const text = side.contentFrozen ? {} : stripped;
     await this.prisma.$transaction(async (tx) => {
       // Compare-and-set, before any other row is touched. The model ran outside this transaction, so
       // only the snapshot it read may be written or certified. The write advances `version`: two checks
@@ -212,16 +223,18 @@ export class RecordRepository {
         data: {
           ...text,
           ...(hasPersonalDataRisk ? { hasPersonalDataRisk: true } : {}),
-          version: { increment: 1 },
+          // Only a COMPLETE check moves the version (it certifies the new one). An incomplete one leaves it, so attempts
+          // at one version can be counted and a later change (a merge) makes the history stale.
+          ...(side.complete ? { version: { increment: 1 } } : {}),
         },
       });
       if (moved.count !== 1) throw new PiiStaleSnapshotError();
-      if (evidenceDeleteIds.length > 0) {
+      if (!side.contentFrozen && evidenceDeleteIds.length > 0) {
         await tx.recordFieldEvidence.deleteMany({
           where: { recordId: id, id: { in: evidenceDeleteIds } },
         });
       }
-      for (const row of evidenceQuotes) {
+      for (const row of side.contentFrozen ? [] : evidenceQuotes) {
         await tx.recordFieldEvidence.update({
           where: { id: row.id },
           data: { quote: row.quote },

@@ -84,6 +84,9 @@ export function isPiiCertified(record: {
   return record.piiCheckedAt !== null && record.piiCheckedVersion === record.version;
 }
 
+/** Attempts at one record version before the check is terminal there (queue retries and sweeper passes share this bound). */
+export const PII_MAX_ATTEMPTS = 3;
+
 export interface Score {
   attentionScore: number;
   urgencyLane: UrgencyLane;
@@ -222,6 +225,27 @@ export class RecordPipelineRepository {
         where: { recordId: duplicate.id },
         data: { recordId: target.id },
       });
+      if (published) {
+        // Durable association of the superseded record with the published target (an event alone is transient). GSX-31 /
+        // Feature005's editor flow reads these rows to find the incoming sources and, for a correction, the evidence that
+        // was NOT applied. An existing table; no schema change.
+        await tx.auditLog.create({
+          data: {
+            action: updateEvidence
+              ? 'record.merge.pending_correction'
+              : 'record.merge.into_published',
+            entityType: 'Record',
+            entityId: target.id,
+            before: { version: target.version },
+            after: {
+              supersededRecordId: duplicate.id,
+              targetVersion: target.version + 1,
+              correctionNotApplied: updateEvidence,
+            },
+            requestId: `pipeline:dedupe:${duplicate.id}`,
+          },
+        });
+      }
       return {
         targetVersion: target.version + 1,
         evidenceApplied,
@@ -255,12 +279,17 @@ export class RecordPipelineRepository {
 
   /**
    * Live records with no current personal-data certificate that nothing is working on: the check was never queued
-   * (a lost event, a failed enqueue after a merge) or its jobs gave up. A record whose last check came back INCOMPLETE
-   * is left for an editor's retry, not queued again every pass.
+   * (a lost event, a failed enqueue after a merge) or its jobs gave up. Bounded and fair:
+   *  - an outcome marker (`pii_incomplete|pii_failed:<reason>#<attempts>@v<version>`, kept on the intake item) only counts
+   *    at the record's CURRENT version, so history from an earlier version never blocks recovery;
+   *  - at `maxAttempts` the record is terminal for that version (an editor or a new version moves it on);
+   *  - a record attempted within the grace period is left alone, and the oldest attempt goes first, so a record that keeps
+   *    failing cannot starve the others.
    */
   async findUncertified(
     olderThan: Date,
     limit: number,
+    maxAttempts: number = PII_MAX_ATTEMPTS,
   ): Promise<{ recordId: string; version: number; intakeItemId: string }[]> {
     return this.prisma.$queryRaw<{ recordId: string; version: number; intakeItemId: string }[]>`
       SELECT r."id" AS "recordId", r."version" AS "version", i."id" AS "intakeItemId"
@@ -270,15 +299,20 @@ export class RecordPipelineRepository {
         WHERE "recordId" = r."id" AND "documentId" IS NOT NULL
         ORDER BY "createdAt" ASC LIMIT 1
       ) i ON true
+      LEFT JOIN LATERAL (
+        SELECT max(x."updatedAt") AS "at",
+               coalesce(max((regexp_match(x."error", '^pii_(?:incomplete|failed):[^#]*#([0-9]+)@v([0-9]+)$'))[1]::int), 0) AS "attempts"
+        FROM "IntakeItem" x
+        WHERE x."recordId" = r."id"
+          AND (regexp_match(x."error", '^pii_(?:incomplete|failed):[^#]*#([0-9]+)@v([0-9]+)$'))[2]::int = r."version"
+      ) att ON true
       WHERE r."deletedAt" IS NULL
         AND r."lifecycle" <> 'rejected'
         AND (r."piiCheckedAt" IS NULL OR r."piiCheckedVersion" IS DISTINCT FROM r."version")
         AND r."updatedAt" < ${olderThan}
-        AND NOT EXISTS (
-          SELECT 1 FROM "IntakeItem" x
-          WHERE x."recordId" = r."id" AND x."error" LIKE 'pii\\_incomplete:%'
-        )
-      ORDER BY r."updatedAt" ASC
+        AND att."attempts" < ${maxAttempts}
+        AND (att."at" IS NULL OR att."at" < ${olderThan})
+      ORDER BY coalesce(att."at", r."updatedAt") ASC
       LIMIT ${limit}`;
   }
 

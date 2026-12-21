@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { BaseJob, RetryPolicy } from '../../../core/queue/base-job';
-import { PiiService } from '../services/pii.service';
+import { PII_MAX_ATTEMPTS } from '../repositories/record-pipeline.repository';
+import { PiiStaleSnapshotError } from '../repositories/record.repository';
+import { PiiIncompleteError, PiiService } from '../services/pii.service';
 
 export interface PiiJobData {
   intakeItemId: string;
@@ -28,7 +30,24 @@ export class PiiJob extends BaseJob<PiiJobData> {
       : `${intakeItemId}:pii:v${recordVersion}`;
   }
 
-  async handle({ intakeItemId }: PiiJobData): Promise<void> {
-    await this.pii.run(intakeItemId);
+  /**
+   * An obsolete or already-certified job is a no-op inside the service (no model call). A terminal outcome (an incomplete
+   * check that cannot change, or attempts used up at this version) ends the job without a retry; its state is durable on the
+   * intake item. A stale snapshot is contention, not a failure: it retries on fresh data. Any other error is counted per
+   * record version before it propagates, so a permanently failing record stops after `PII_MAX_ATTEMPTS`.
+   */
+  async handle({ intakeItemId, recordVersion }: PiiJobData): Promise<void> {
+    try {
+      await this.pii.run(intakeItemId, recordVersion);
+    } catch (error) {
+      if (error instanceof PiiIncompleteError) {
+        if (error.terminal) return;
+        throw error;
+      }
+      if (error instanceof PiiStaleSnapshotError) throw error;
+      const attempts = await this.pii.recordFailure(intakeItemId, error);
+      if (attempts >= PII_MAX_ATTEMPTS) return;
+      throw error;
+    }
   }
 }

@@ -21,6 +21,7 @@ const { RecordPipelineRepository } = require('./dist/modules/processing/reposito
 const { DedupeService } = require('./dist/modules/processing/services/dedupe.service');
 const { DedupeJob } = require('./dist/modules/processing/jobs/dedupe.job');
 const { ScoreService } = require('./dist/modules/processing/services/score.service');
+const { PiiJob } = require('./dist/modules/processing/jobs/pii.job');
 const { PipelineStaleError } = require('./dist/modules/processing/repositories/record-pipeline.repository');
 const path = require('node:path');
 
@@ -124,7 +125,7 @@ const KEY = 'int_pii_probe';
         documentIds: [c.doc.id], flagDocuments: true,
         intakeUpdates: [{ intakeItemId: missingIntake,
           data: { rawText: null, promptVersion: 'x', model: 'x', tokensIn: 0, tokensOut: 0, error: null } }],
-        complete: true });
+        complete: true, contentFrozen: false });
   } catch (e) { thrown = e; }
   const after = await state(c);
   out.atomic = { failedForMissingIntake: thrown !== null && !(thrown instanceof PiiStaleSnapshotError) && /not found|P2025|No record/i.test(String(thrown.code ?? '') + ' ' + String(thrown.message ?? '')),
@@ -142,7 +143,7 @@ const KEY = 'int_pii_probe';
     { expected: { version: base.rec.version, lifecycle: base.rec.lifecycle, publishedAt: base.rec.publishedAt },
       documentIds: [e.doc.id], flagDocuments: false,
       intakeUpdates: [{ intakeItemId: e.item.id, data: { rawText: null, promptVersion: 'x', model: 'x', tokensIn: 0, tokensOut: 0, error: null } }],
-      complete: true });
+      complete: true, contentFrozen: false });
   const settled = await Promise.allSettled([apply('first'), apply('second')]);
   const won = await state(e);
   out.concurrent = { fulfilled: settled.filter((r) => r.status === 'fulfilled').length,
@@ -318,14 +319,17 @@ const KEY = 'int_pii_probe';
   const never = new Date(Date.now() + 3600_000);
   const stuck = await pipeline.findUncertified(never, 1000);
   const mine = stuck.find((r) => r.recordId === rt.id);
-  // an incomplete check is NOT swept (it needs an editor), a certified record is not swept, a deleted one is not swept
+  // an incomplete check is swept only while its attempts at THIS version are below the bound; a certified or deleted record never
   answer = 'not json';
   const inc = await seed('सूची');
   try { await service.run(inc.item.id); } catch (e) { /* incomplete */ }
+  const incSweptWhileBounded = (await pipeline.findUncertified(never, 1000)).some((x) => x.recordId === inc.id);
+  for (let i = 0; i < 2; i++) { try { await service.run(inc.item.id); } catch (e) { /* incomplete */ } }
   out.recovery = { jobFailed: jobError === 'queue down', retryFindsNothing: retried === null, survivorUncertified: survivor.piiCheckedAt === null,
     swept: mine !== undefined && mine.version === survivor.version, sweptItemOnSurvivor: mine ? (await prisma.intakeItem.findUnique({ where: { id: mine.intakeItemId } })).recordId === rt.id : false,
     duplicateNotSwept: !stuck.some((r) => r.recordId === rd.id),
-    incompleteNotSwept: !(await pipeline.findUncertified(never, 1000)).some((r) => r.recordId === inc.id),
+    incompleteSweptWhileBounded: incSweptWhileBounded,
+    incompleteTerminalNotSwept: !(await pipeline.findUncertified(never, 1000)).some((x) => x.recordId === inc.id),
     certifiedNotSwept: !stuck.some((r) => r.recordId === s1t.id) };
   answer = JSON.stringify({ containsPersonalData: false, personalValues: [] });
   await service.run(mine.intakeItemId); // the sweeper's job: re-check both documents at the current version
@@ -362,6 +366,109 @@ const KEY = 'int_pii_probe';
   const mkRow = await live(mk.id);
   out.masking = { reason: maskReason, certified: mkRow.piiCheckedAt !== null, risk: mkRow.hasPersonalDataRisk };
 
+  // ---- review round 4 regressions ----
+  const mkService = (responder) => new PiiService(new IntakeItemRepository(prisma), new DocumentRepository(prisma), new RecordRepository(prisma),
+    { get: async () => Buffer.from('png') }, new AiCallService(new MockAiClient(responder)), config, events);
+  const publicState = (row) => JSON.stringify({ t: row.titleHi, s: row.summaryHi, w: row.whatToDoHi, b: row.issuingBody, slug: row.slug,
+    lifecycle: row.lifecycle, publishedAt: row.publishedAt, tags: row.tags,
+    evidence: row.evidence.map((e) => [e.fieldName, e.value, e.quote, e.verified]).sort() });
+  const deduped = [];
+  events.on('processing.record.deduped', (e) => deduped.push(e));
+  const queued = [];
+  const capture = { enqueue: async (j, d) => { queued.push([j.name, d]); return 'id'; } };
+
+  // published target + overlapping names: the FULL path merge -> re-check -> dedupe never changes public state
+  const pubLink = 'https://example.invalid/pub/' + randomUUID();
+  const P = await seed('सूची');
+  const D = await seed('शुद्धिपत्र सूची');
+  for (const s of [P, D]) {
+    await prisma.recordFieldEvidence.create({ data: { recordId: s.id, fieldName: 'officialLink', value: pubLink, documentId: s.doc.id, pageNumber: 1, extractedBy: 'model', quote: 'q' } });
+    await prisma.record.update({ where: { id: s.id }, data: { issuingBody: 'Public Body ' + pubLink } });
+  }
+  answer = JSON.stringify({ containsPersonalData: true, personalValues: [NAME, PHONE] });
+  await service.run(D.item.id); // the incoming source is certified (its own text is stripped)
+  await prisma.record.update({ where: { id: P.id }, data: { slug: 'public-' + P.id.slice(0, 8), lifecycle: 'published', publishedAt: new Date(), piiCheckedAt: new Date(), piiCheckedVersion: 1 } });
+  const pBefore = await live(P.id);
+  const publicBefore = publicState(pBefore);
+  deduped.length = 0; queued.length = 0;
+  const pubJob = new DedupeJob(dedupeSvc, capture, { name: 'processing.score' }, { name: 'processing.pii' }, new IntakeItemRepository(prisma));
+  await pubJob.handle({ recordId: D.id });
+  const mergedEvent = deduped[0];
+  const pubRecheck = queued.find((q) => q[0] === 'processing.pii');
+  let pubError = null;
+  await prisma.document.updateMany({ where: { id: { in: [P.doc.id, D.doc.id] } }, data: { containsPersonalData: false } });
+  answer = JSON.stringify({ containsPersonalData: true, personalValues: [NAME, PHONE] });
+  const checkedBefore = emitted.length;
+  try { await service.run(pubRecheck[1].intakeItemId, pubRecheck[1].recordVersion); } catch (e) { pubError = e instanceof PiiIncompleteError ? e.reason + ':' + e.terminal : String(e); }
+  const pAfter = await live(P.id);
+  const audit = await prisma.auditLog.findMany({ where: { entityType: 'Record', entityId: P.id } });
+  const pItems = await prisma.intakeItem.findMany({ where: { recordId: P.id } });
+  const dRow = await live(D.id);
+  scored.length = 0;
+  await scoring.run(P.id);
+  const swept = (await pipeline.findUncertified(never, 1000)).some((x) => x.recordId === P.id);
+  out.publishedPath = { mergedPending: mergedEvent && mergedEvent.pendingCorrection === true && mergedEvent.supersededRecordId === D.id,
+    recheckQueuedForVersion: pubRecheck && pubRecheck[1].recordVersion === pBefore.version + 1,
+    result: pubError, publicStateUnchanged: publicState(pAfter) === publicBefore,
+    notCertified: pAfter.piiCheckedAt === null, riskFlagged: pAfter.hasPersonalDataRisk === true,
+    docsFlagged: (await prisma.document.findMany({ where: { id: { in: [P.doc.id, D.doc.id] } } })).every((d) => d.containsPersonalData),
+    markers: pItems.map((i) => i.error).filter(Boolean).every((e) => e === 'pii_incomplete:published_content_needs_review#3@v' + pAfter.version) && pItems.some((i) => i.error),
+    noCheckedEvent: emitted.length === checkedBefore,
+    dedupeBlocked: (await dedupeSvc.run(P.id)) === null, scoreBlocked: scored.length === 0 && pAfter.attentionScore === pBefore.attentionScore,
+    notSwept: swept === false,
+    durableAssociation: audit.some((a) => a.action === 'record.merge.pending_correction' && a.after.supersededRecordId === D.id),
+    incomingEvidenceRetained: dRow.deletedAt !== null && dRow.evidence.some((e) => e.fieldName === 'lastDate'),
+    liveLastDateKept: pAfter.evidence.find((e) => e.fieldName === 'lastDate').value === '2026-12-31' };
+
+  // recovery: history at an EARLIER version never blocks; the current version's terminal marker does; recent attempts back off
+  const setErr = (s, error) => prisma.intakeItem.update({ where: { id: s.item.id }, data: { error } });
+  const H = await seed('सूची');
+  await setErr(H, 'pii_incomplete:model_output_invalid#3@v0'); // history at version 0
+  const H2 = await seed('सूची'); await setErr(H2, 'pii_incomplete:model_output_invalid#3@v1'); // terminal at the current version
+  const H3 = await seed('सूची'); await setErr(H3, 'pii_failed:Error#2@v1'); // attempts left
+  const sweptIds = (await pipeline.findUncertified(never, 5000)).map((x) => x.recordId);
+  await prisma.record.update({ where: { id: H2.id }, data: { version: { increment: 1 } } }); // a merge-like change makes the marker history
+  const afterChange = (await pipeline.findUncertified(never, 5000)).map((x) => x.recordId);
+  await prisma.record.update({ where: { id: H3.id }, data: { updatedAt: new Date(Date.now() - 2 * 3600_000) } });
+  const cutoff = new Date(Date.now() - 30 * 60_000);
+  const backoffBefore = (await pipeline.findUncertified(cutoff, 5000)).some((x) => x.recordId === H3.id);
+  await prisma.intakeItem.update({ where: { id: H3.item.id }, data: { updatedAt: new Date(Date.now() - 2 * 3600_000) } });
+  const backoffAfter = (await pipeline.findUncertified(cutoff, 5000)).some((x) => x.recordId === H3.id);
+  out.sweepRules = { historicDoesNotBlock: sweptIds.includes(H.id), currentTerminalBlocks: !sweptIds.includes(H2.id),
+    attemptsLeftSwept: sweptIds.includes(H3.id), laterVersionReleases: afterChange.includes(H2.id),
+    recentAttemptBacksOff: backoffBefore === false, oldAttemptSwept: backoffAfter === true };
+
+  // certified and obsolete work makes NO model call and changes nothing
+  let calls = 0;
+  const counting = mkService(() => { calls += 1; return JSON.stringify({ containsPersonalData: false, personalValues: [] }); });
+  const C = await seed('सूची'); await certify(C);
+  const cRow = await live(C.id);
+  calls = 0;
+  await counting.run(C.item.id); await counting.run(C.item.id, cRow.version); await counting.run(C.item.id, cRow.version - 1);
+  const cAfter = await live(C.id);
+  const O = await seed('सूची'); const oRow = await live(O.id);
+  await counting.run(O.item.id, oRow.version + 5);
+  const oAfter = await live(O.id);
+  out.noRepeat = { certifiedCalls: calls, certifiedVersionSame: cAfter.version === cRow.version && cAfter.piiCheckedVersion === cRow.piiCheckedVersion,
+    obsoleteCalls: calls, obsoleteUntouched: oAfter.version === oRow.version && oAfter.piiCheckedAt === null && oAfter.summaryHi === oRow.summaryHi };
+
+  // an exception before anything is saved: bounded, durable, terminal at the version, and released by a later version
+  let modelCalls = 0;
+  const failing = mkService(() => { modelCalls += 1; throw new Error('model down'); });
+  const failJob = new PiiJob(failing);
+  const F = await seed('सूची'); const fRow = await live(F.id);
+  const results = [];
+  for (let i = 0; i < 5; i++) {
+    try { await failJob.handle({ intakeItemId: F.item.id, recordVersion: fRow.version }); results.push('done'); break; } catch (e) { results.push('retry'); }
+  }
+  const fAfter = await live(F.id);
+  const fItem = await prisma.intakeItem.findUnique({ where: { id: F.item.id } });
+  const fSwept = (await pipeline.findUncertified(never, 5000)).some((x) => x.recordId === F.id);
+  await prisma.record.update({ where: { id: F.id }, data: { version: { increment: 1 } } });
+  const fReleased = (await pipeline.findUncertified(never, 5000)).some((x) => x.recordId === F.id);
+  out.exceptions = { results, modelCalls, marker: fItem.error, recordUntouched: fAfter.version === fRow.version && fAfter.summaryHi === fRow.summaryHi,
+    sweptWhenTerminal: fSwept, releasedByLaterVersion: fReleased };
+
   console.log(JSON.stringify(out));
   await prisma.$disconnect();
 })().catch((error) => { console.error(String(error.stack ?? error)); process.exit(1); });
@@ -373,7 +480,8 @@ describe('pii step on the real database', () => {
   });
 
   it('persists completion with the stripped state, fails closed, retries and is atomic', () => {
-    const out = execFileSync(process.execPath, ['-e', SCRIPT], {
+    const out = execFileSync(process.execPath, ['-'], {
+      input: SCRIPT,
       cwd: apiDir,
       env: testEnv(),
       encoding: 'utf8',
@@ -394,7 +502,7 @@ describe('pii step on the real database', () => {
       checked: null,
       risk: true,
       docFlag: true,
-      itemError: 'pii_incomplete:model_output_invalid',
+      itemError: 'pii_incomplete:model_output_invalid#1@v1',
       leaks: false,
       emitted: 1,
     });
@@ -489,7 +597,8 @@ describe('pii step on the real database', () => {
       swept: true,
       sweptItemOnSurvivor: true,
       duplicateNotSwept: true,
-      incompleteNotSwept: true,
+      incompleteSweptWhileBounded: true,
+      incompleteTerminalNotSwept: true,
       certifiedNotSwept: true,
       recertified: true,
       noLongerSwept: true,
@@ -500,6 +609,45 @@ describe('pii step on the real database', () => {
       reason: 'model_flagged_without_values',
       certified: false,
       risk: true,
+    });
+    expect(result.publishedPath).toEqual({
+      mergedPending: true,
+      recheckQueuedForVersion: true,
+      result: 'published_content_needs_review:true',
+      publicStateUnchanged: true,
+      notCertified: true,
+      riskFlagged: true,
+      docsFlagged: true,
+      markers: true,
+      noCheckedEvent: true,
+      dedupeBlocked: true,
+      scoreBlocked: true,
+      notSwept: true,
+      durableAssociation: true,
+      incomingEvidenceRetained: true,
+      liveLastDateKept: true,
+    });
+    expect(result.sweepRules).toEqual({
+      historicDoesNotBlock: true,
+      currentTerminalBlocks: true,
+      attemptsLeftSwept: true,
+      laterVersionReleases: true,
+      recentAttemptBacksOff: true,
+      oldAttemptSwept: true,
+    });
+    expect(result.noRepeat).toEqual({
+      certifiedCalls: 0,
+      certifiedVersionSame: true,
+      obsoleteCalls: 0,
+      obsoleteUntouched: true,
+    });
+    expect(result.exceptions).toEqual({
+      results: ['retry', 'retry', 'done'],
+      modelCalls: 3,
+      marker: 'pii_failed:Error#3@v1',
+      recordUntouched: true,
+      sweptWhenTerminal: false,
+      releasedByLaterVersion: true,
     });
   }, 180_000);
 });

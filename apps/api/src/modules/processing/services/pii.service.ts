@@ -17,16 +17,25 @@ import {
   type RecordForPii,
 } from '../repositories/record.repository';
 import { hasPersonalData, jsonHasPersonalData, redactText } from '../pii/personal-data';
+import { attemptsAt, formatPiiMarker } from '../pii/pii-marker';
+import { PII_MAX_ATTEMPTS } from '../repositories/record-pipeline.repository';
 import { describeDocument, joinUnique, loadPageImages } from './model-input';
 
 const PII_MAX_TOKENS = 4000;
 
 /** The check could not be finished. Stripping was still saved and the flags set; nothing advances. */
 export class PiiIncompleteError extends Error {
-  constructor(readonly reason: string) {
+  constructor(
+    readonly reason: string,
+    /** No retry can change the outcome (or the attempts are used up): the queue must stop. */
+    readonly terminal: boolean = false,
+  ) {
     super(`pii check incomplete: ${reason}`);
   }
 }
+
+/** Outcomes a retry cannot change: they are terminal at once and routed to an editor. */
+const DETERMINISTIC_REASONS = new Set(['published_content_needs_review', 'published_slug_unsafe']);
 
 /**
  * `processing.pii` (Feature004 §4 step 4): regex plus a model read of the page images find
@@ -54,13 +63,31 @@ export class PiiService {
    * checks the WHOLE record: every intake item that points at it (a merged record has several
    * source documents), so the certificate covers all of them or none.
    */
-  async run(intakeItemId: string): Promise<void> {
+  async run(intakeItemId: string, recordVersion?: number): Promise<void> {
     const item = await this.intake.findById(intakeItemId);
     if (!item?.recordId || !item.documentId) {
       this.logger.warn({ message: 'pii skipped: item has no record', intakeItemId });
       return;
     }
     const record = await this.records.findForPii(item.recordId);
+    // Work that is already done or obsolete costs no model call: a record certified at its current version needs nothing, and a
+    // job queued for an older version is superseded by the check of the current one (queued by the merge or the sweeper).
+    if (record && record.piiCheckedAt !== null && record.piiCheckedVersion === record.version) {
+      this.logger.log({
+        message: 'pii skipped: already certified at the current version',
+        intakeItemId,
+      });
+      return;
+    }
+    if (record && recordVersion !== undefined && recordVersion !== record.version) {
+      this.logger.log({
+        message: 'pii skipped: job is for an obsolete record version',
+        intakeItemId,
+        queuedFor: recordVersion,
+        current: record.version,
+      });
+      return;
+    }
     const siblings = (await this.intake.findByRecordId(item.recordId)).filter(
       (row) => row.documentId !== null,
     );
@@ -82,6 +109,15 @@ export class PiiService {
       else missingExtra = true;
     }
     if (!record || sources.length !== siblings.length || missingExtra) {
+      // Terminal and durable: retrying cannot bring a document back, and the sweeper must not requeue it at this version.
+      if (record) {
+        await this.markFailed(
+          item.id,
+          record.version,
+          'record_or_document_missing',
+          PII_MAX_ATTEMPTS,
+        );
+      }
       await this.fail(intakeItemId, 'record_or_document_missing');
       return;
     }
@@ -160,8 +196,39 @@ export class PiiService {
     if (!rewritable && slugCarriesPersonalData(slug, listedValues))
       incomplete ??= 'published_slug_unsafe';
 
+    // A published or ever-published record: its public text, evidence and slug change only through Feature005's editor flow
+    // (GSX-31). If the check would change any of it, nothing public is written and the check fails closed for an editor.
+    const frozen = record.publishedAt !== null || record.lifecycle === 'published';
+    if (frozen) {
+      const publicChange =
+        evidenceDeleteIds.length > 0 ||
+        evidenceQuotes.length > 0 ||
+        recordTextChanged(record, update);
+      if (publicChange) incomplete ??= 'published_content_needs_review';
+    }
+
     const flagged = found || modelSaysPersonal || incomplete !== null;
     update.hasPersonalDataRisk = flagged || record.hasPersonalDataRisk;
+
+    const attempts = incomplete
+      ? DETERMINISTIC_REASONS.has(incomplete)
+        ? PII_MAX_ATTEMPTS
+        : Math.min(
+            PII_MAX_ATTEMPTS,
+            attemptsAt(
+              sources.map((source) => source.item.error),
+              record.version,
+            ) + 1,
+          )
+      : 0;
+    const marker = incomplete
+      ? formatPiiMarker({
+          kind: 'incomplete',
+          reason: incomplete,
+          attempts,
+          version: record.version,
+        })
+      : null;
 
     // Nothing is written unless the stripped output is clean: a retry beats a leak.
     const cleanTexts = [...rawTexts.values()];
@@ -198,11 +265,12 @@ export class PiiService {
               (source.item.tokensOut ?? 0) +
               tokens.tokensOut +
               (source.item.id === item.id ? extraOut : 0),
-            error: incomplete ? `pii_incomplete:${incomplete}` : null,
+            error: marker,
           },
         };
       }),
       complete: incomplete === null,
+      contentFrozen: frozen,
     });
     this.logger.log({
       message: incomplete ? 'pii incomplete' : 'pii checked',
@@ -215,7 +283,7 @@ export class PiiService {
       evidenceRedacted: evidenceQuotes.length,
     });
     // No success event and no completion unless the check finished; the queue retries.
-    if (incomplete) throw new PiiIncompleteError(incomplete);
+    if (incomplete) throw new PiiIncompleteError(incomplete, attempts >= PII_MAX_ATTEMPTS);
     const event = new PiiCheckedEvent(record.id, item.id, update.hasPersonalDataRisk);
     this.events.emit(event.name, event);
   }
@@ -279,6 +347,48 @@ export class PiiService {
         tokensOut: error.tokensOut,
       };
     }
+  }
+
+  /**
+   * Records that a run failed BEFORE anything was saved (a model transport error, a missing document) so the failure is
+   * durable and counted per record version. Returns the attempts made at this version. Best effort: it never throws.
+   */
+  async recordFailure(intakeItemId: string, error: unknown): Promise<number> {
+    try {
+      const item = await this.intake.findById(intakeItemId);
+      if (!item?.recordId) return 0;
+      const record = await this.records.findForPii(item.recordId);
+      if (!record) return 0;
+      const items = await this.intake.findByRecordId(item.recordId);
+      const attempts = Math.min(
+        PII_MAX_ATTEMPTS,
+        attemptsAt(
+          items.map((row) => row.error),
+          record.version,
+        ) + 1,
+      );
+      const reason = (error instanceof Error ? error.name : 'error').replace(/[^A-Za-z0-9_]/g, '_');
+      await this.markFailed(item.id, record.version, reason, attempts);
+      return attempts;
+    } catch (failure) {
+      this.logger.error({
+        message: 'could not record a pii failure',
+        intakeItemId,
+        error: (failure as Error).message,
+      });
+      return 0;
+    }
+  }
+
+  private async markFailed(
+    intakeItemId: string,
+    version: number,
+    reason: string,
+    attempts: number,
+  ): Promise<void> {
+    await this.intake.update(intakeItemId, {
+      error: formatPiiMarker({ kind: 'failed', reason, attempts, version }),
+    });
   }
 
   private async fail(intakeItemId: string, reason: string): Promise<void> {

@@ -16,6 +16,7 @@ import type {
   RecordForPii,
   RecordRepository,
 } from '../repositories/record.repository';
+import { PiiStaleSnapshotError } from '../repositories/record.repository';
 import { PiiService } from '../services/pii.service';
 import { document, item } from './fakes';
 
@@ -35,6 +36,8 @@ function record(overrides: Partial<RecordForPii> = {}): RecordForPii {
     lifecycle: 'draft',
     publishedAt: null,
     version: 1,
+    piiCheckedAt: null,
+    piiCheckedVersion: null,
     titleHi: 'आवंटन सूची',
     summaryHi: `सूची में ${NAME} और ${NAME_HI} के नाम हैं, फोन ${PHONE}।`,
     whatToDoHi: `${NAME_HI} से संपर्क करें`,
@@ -65,8 +68,14 @@ function build(options: {
   rawText?: string | null;
   pageKeys?: string[];
   pageCount?: number;
+  itemError?: string | null;
 }) {
-  const current = item({ status: 'linked', recordId: 'rec-1', rawText: options.rawText ?? null });
+  const current = item({
+    status: 'linked',
+    recordId: 'rec-1',
+    rawText: options.rawText ?? null,
+    error: options.itemError ?? null,
+  });
   const rec = options.record === undefined ? record() : options.record;
   const intakeRepo = {
     findById: jest.fn(async () => current),
@@ -211,7 +220,7 @@ describe('PiiService', () => {
     const [, update, side] = h.records.applyPii.mock.calls[0]!;
     expect(update.hasPersonalDataRisk).toBe(true);
     expect(side).toMatchObject({ flagDocuments: true, complete: false });
-    expect(side.intakeUpdates[0]!.data.error).toBe('pii_incomplete:model_output_invalid');
+    expect(side.intakeUpdates[0]!.data.error).toBe('pii_incomplete:model_output_invalid#1@v1');
     expect(everyText(update).join('\n')).not.toContain(PHONE);
     expect(h.events.emit).not.toHaveBeenCalled();
   });
@@ -541,6 +550,7 @@ describe('PiiService on a record with several source documents (after a merge)',
     const intake = {
       findById: jest.fn(async (id: string) => items.find((row) => row.id === id) ?? null),
       findByRecordId: jest.fn(async () => items),
+      update: jest.fn(async () => undefined),
     };
     const events = { emit: jest.fn() };
     const client = new MockAiClient(responder);
@@ -553,7 +563,7 @@ describe('PiiService on a record with several source documents (after a merge)',
       config,
       events as never,
     );
-    return { service, records, events, client };
+    return { service, records, events, client, intake };
   }
 
   it('reads every source document and strips the union of what each lists', async () => {
@@ -594,7 +604,7 @@ describe('PiiService on a record with several source documents (after a merge)',
     expect(side.flagDocuments).toBe(true);
     expect(
       side.intakeUpdates.every(
-        (row) => row.data.error === 'pii_incomplete:model_flagged_without_values',
+        (row) => row.data.error === 'pii_incomplete:model_flagged_without_values#1@v1',
       ),
     ).toBe(true);
     expect(h.events.emit).not.toHaveBeenCalledWith('processing.pii.checked', expect.anything());
@@ -628,6 +638,11 @@ describe('PiiService on a record with several source documents (after a merge)',
       expect.objectContaining({ step: 'pii', reason: 'record_or_document_missing' }),
     );
     expect(h.events.emit).not.toHaveBeenCalledWith('processing.pii.checked', expect.anything());
+    // Durable and terminal at this version, so no sweep or retry repeats it.
+    expect(h.intake.update).toHaveBeenCalledWith('item-1', {
+      error: 'pii_failed:record_or_document_missing#3@v1',
+    });
+    expect(h.client.requests).toHaveLength(0);
   });
 
   it('is never certified when ANY source document could not be read completely', async () => {
@@ -640,5 +655,161 @@ describe('PiiService on a record with several source documents (after a merge)',
     expect(side.complete).toBe(false);
     expect(side.flagDocuments).toBe(true);
     expect(h.events.emit).not.toHaveBeenCalledWith('processing.pii.checked', expect.anything());
+  });
+});
+
+describe('PiiService: obsolete, certified, published and bounded work', () => {
+  const clean = () => JSON.stringify({ containsPersonalData: false, personalValues: [] });
+  const cleanRecord = (overrides: Partial<RecordForPii> = {}) =>
+    record({
+      summaryHi: 'सूचना',
+      whatToDoHi: null,
+      tags: [],
+      suggestedAreas: [],
+      evidence: [],
+      ...overrides,
+    });
+
+  it('a record already certified at its current version costs no model call and no write', async () => {
+    const h = build({
+      responder: clean,
+      record: cleanRecord({ version: 4, piiCheckedAt: new Date(), piiCheckedVersion: 4 }),
+    });
+    await h.service.run('item-1');
+    expect(h.client.requests).toHaveLength(0);
+    expect(h.records.applyPii).not.toHaveBeenCalled();
+    expect(h.events.emit).not.toHaveBeenCalled();
+  });
+
+  it('a job queued for an older record version is a no-op: the current version has its own check', async () => {
+    const h = build({ responder: clean, record: cleanRecord({ version: 5 }) });
+    await h.service.run('item-1', 4);
+    expect(h.client.requests).toHaveLength(0);
+    expect(h.records.applyPii).not.toHaveBeenCalled();
+    await h.service.run('item-1', 5);
+    expect(h.client.requests.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ['published', { lifecycle: 'published', publishedAt: new Date('2026-12-01T00:00:00Z') }],
+    [
+      'unpublished after publication',
+      { lifecycle: 'unpublished', publishedAt: new Date('2026-12-01T00:00:00Z') },
+    ],
+  ])(
+    'a %s record whose public text or evidence carries the listed names is never rewritten',
+    async (_n, state) => {
+      const h = build({ responder: allottees, record: record(state) });
+      await expect(h.service.run('item-1')).rejects.toMatchObject({
+        reason: 'published_content_needs_review',
+        terminal: true,
+      });
+      const side = h.records.applyPii.mock.calls[0]![2];
+      expect(side.contentFrozen).toBe(true);
+      expect(side.complete).toBe(false);
+      expect(side.flagDocuments).toBe(true);
+      expect(h.records.applyPii.mock.calls[0]![1].hasPersonalDataRisk).toBe(true);
+      expect(side.intakeUpdates[0]!.data.error).toBe(
+        'pii_incomplete:published_content_needs_review#3@v1',
+      );
+      expect(h.events.emit).not.toHaveBeenCalledWith('processing.pii.checked', expect.anything());
+    },
+  );
+
+  it('a published record with nothing to change is certified, content frozen', async () => {
+    const h = build({
+      responder: clean,
+      record: cleanRecord({
+        lifecycle: 'published',
+        publishedAt: new Date('2026-12-01T00:00:00Z'),
+      }),
+    });
+    await h.service.run('item-1');
+    const side = h.records.applyPii.mock.calls[0]![2];
+    expect(side).toMatchObject({ contentFrozen: true, complete: true });
+    expect(h.events.emit).toHaveBeenCalledWith('processing.pii.checked', expect.anything());
+  });
+
+  it('counts attempts per record version: history at an older version does not count, this version does', async () => {
+    const older = build({
+      responder: () => 'not json',
+      itemError: 'pii_incomplete:model_output_invalid#3@v0',
+    });
+    await expect(older.service.run('item-1')).rejects.toMatchObject({ terminal: false });
+    expect(older.records.applyPii.mock.calls[0]![2].intakeUpdates[0]!.data.error).toBe(
+      'pii_incomplete:model_output_invalid#1@v1',
+    );
+    const same = build({
+      responder: () => 'not json',
+      itemError: 'pii_incomplete:model_output_invalid#2@v1',
+    });
+    await expect(same.service.run('item-1')).rejects.toMatchObject({ terminal: true });
+    expect(same.records.applyPii.mock.calls[0]![2].intakeUpdates[0]!.data.error).toBe(
+      'pii_incomplete:model_output_invalid#3@v1',
+    );
+  });
+
+  it('recordFailure counts a failure before persistence per version, durably, and never throws', async () => {
+    const h = build({ responder: clean, itemError: 'pii_failed:Error#1@v1' });
+    expect(await h.service.recordFailure('item-1', new Error('model down'))).toBe(2);
+    expect(h.intakeRepo.update).toHaveBeenCalledWith('item-1', { error: 'pii_failed:Error#2@v1' });
+    h.intakeRepo.findById.mockRejectedValueOnce(new Error('db down'));
+    expect(await h.service.recordFailure('item-1', new Error('x'))).toBe(0);
+  });
+});
+
+describe('PiiJob.handle: bounded, version-aware, terminal', () => {
+  const make = (run: jest.Mock, recordFailure = jest.fn(async () => 1)) => ({
+    job: new PiiJob({ run, recordFailure } as unknown as PiiService),
+    run,
+    recordFailure,
+  });
+
+  it('passes the queued record version on to the service', async () => {
+    const h = make(jest.fn(async () => undefined));
+    await h.job.handle({ intakeItemId: 'i', recordVersion: 7 });
+    expect(h.run).toHaveBeenCalledWith('i', 7);
+  });
+
+  it('a terminal incomplete outcome ends the job (durable on the item) and a non-terminal one retries', async () => {
+    const terminal = make(
+      jest.fn(async () => {
+        throw new PiiIncompleteError('published_content_needs_review', true);
+      }),
+    );
+    await expect(terminal.job.handle({ intakeItemId: 'i' })).resolves.toBeUndefined();
+    const retryable = make(
+      jest.fn(async () => {
+        throw new PiiIncompleteError('model_output_invalid', false);
+      }),
+    );
+    await expect(retryable.job.handle({ intakeItemId: 'i' })).rejects.toBeInstanceOf(
+      PiiIncompleteError,
+    );
+  });
+
+  it('an error before persistence is counted, retried until the attempts are used up, then the job stops', async () => {
+    const calls = jest.fn(async () => {
+      throw new Error('model down');
+    });
+    const counter = jest
+      .fn()
+      .mockResolvedValueOnce(1)
+      .mockResolvedValueOnce(2)
+      .mockResolvedValueOnce(3);
+    const h = make(calls, counter);
+    await expect(h.job.handle({ intakeItemId: 'i' })).rejects.toThrow('model down');
+    await expect(h.job.handle({ intakeItemId: 'i' })).rejects.toThrow('model down');
+    await expect(h.job.handle({ intakeItemId: 'i' })).resolves.toBeUndefined();
+  });
+
+  it('a stale snapshot is contention: retried, never counted as a failure', async () => {
+    const h = make(
+      jest.fn(async () => {
+        throw new PiiStaleSnapshotError();
+      }),
+    );
+    await expect(h.job.handle({ intakeItemId: 'i' })).rejects.toBeInstanceOf(PiiStaleSnapshotError);
+    expect(h.recordFailure).not.toHaveBeenCalled();
   });
 });

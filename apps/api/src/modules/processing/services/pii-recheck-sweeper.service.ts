@@ -11,9 +11,11 @@ const BATCH = 100;
 /**
  * Recovers records stuck without a current personal-data certificate: a merge that committed but whose re-check could
  * not be queued (the duplicate is gone, so the dedupe job cannot repeat it), a lost event, or a check that gave up.
- * The check is queued for the record's CURRENT version, so it is never suppressed by older work. A record whose last
- * check was incomplete is not queued again here (an editor retries it). Safe to repeat: the job is idempotent per
- * (item, version) and the record's compare-and-set refuses a stale write.
+ * The check is queued for the record's CURRENT version, so it is never suppressed by older work. Bounded and fair: the outcome
+ * markers on the intake items (`pii_incomplete|pii_failed:<reason>#<attempts>@v<version>`) count only at the record's
+ * current version, a record is terminal at `PII_MAX_ATTEMPTS`, one attempted within the grace period is left alone, and the
+ * oldest attempt goes first. History at an earlier version never blocks. Safe to repeat: the job is idempotent per (item,
+ * version), obsolete or already-certified work is a no-op in the service, and the record's compare-and-set refuses a stale write.
  */
 @Injectable()
 export class PiiRecheckSweeperService implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -49,11 +51,11 @@ export class PiiRecheckSweeperService implements OnApplicationBootstrap, OnAppli
       );
       for (const row of stuck) {
         try {
-          await this.queue.enqueue(this.piiJob, {
+          const id = await this.queue.enqueue(this.piiJob, {
             intakeItemId: row.intakeItemId,
             recordVersion: row.version,
           });
-          queued += 1;
+          if (id !== null) queued += 1;
         } catch (error) {
           this.logger.error({
             message: 'could not queue a personal-data re-check',
