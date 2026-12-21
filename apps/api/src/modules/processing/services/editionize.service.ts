@@ -100,6 +100,16 @@ export class EditionizeService {
           recordId,
           edition: edition.slug,
         });
+        // An older draft may state facts the record no longer holds: clear it and say so.
+        if (existing) {
+          await this.copies.saveDraft(record.id, record.version, {
+            editionId: edition.id,
+            fits: false,
+            fitReason: 'CHECK (no usable model answer; write or re-run this copy)',
+            ...NO_COPY,
+            language: edition.defaultLanguage,
+          });
+        }
       }
     }
   }

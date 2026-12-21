@@ -4,7 +4,7 @@ import type { QueueService } from '../../../core/queue/queue.service';
 import type { EditionRepository } from '../../editions/repositories/edition.repository';
 import { AiCallService } from '../ai/ai-call.service';
 import { MockAiClient, type MockResponder } from '../ai/mock-ai-client';
-import { bannedWordsIn, isSupported, numbersIn } from '../editionize/copy-checks';
+import { bannedWordsIn, isSupported, figuresIn } from '../editionize/copy-checks';
 import { RecordScoredEvent } from '../events/processing-events';
 import { EditionizeJob } from '../jobs/editionize.job';
 import { RecordScoredListener } from '../listeners/record-scored.listener';
@@ -217,6 +217,19 @@ describe('EditionizeService', () => {
     expect(h.saved('ed-gsx')).toMatchObject({ fits: false });
   });
 
+  it('clears an older draft, flagged, when the new answer is unreadable', async () => {
+    const h = harness(
+      record({ editionCopies: [{ editionId: 'ed-jb', status: 'draft', updatedBy: null }] }),
+      () => 'not json',
+      [],
+    );
+    await h.service.run('rec-1');
+    expect(h.saved('ed-jb')).toMatchObject({
+      summary: null,
+      fitReason: 'CHECK (no usable model answer; write or re-run this copy)',
+    });
+  });
+
   it('lets a network error reach the queue', async () => {
     const h = harness(record(), () => {
       throw new Error('socket hang up');
@@ -256,10 +269,26 @@ describe('copy checks', () => {
   ]);
 
   it('reads Devanagari digits, separators and leading zeros', () => {
-    expect(numbersIn('₹१,२०० 05.01')).toEqual(['1200', '5', '1']);
+    expect(figuresIn('₹१,२०० 05.01.2027')).toEqual({ numbers: ['5', '2027', '1200'], months: [1] });
     expect(isSupported(line('Fee is ₹1,200 by 5 January 2027.', 'fee'), facts)).toBe(true);
     expect(isSupported(line('Fee is ₹1,500.', 'fee'), facts)).toBe(false);
     expect(isSupported(line('   ', 'fee'), facts)).toBe(false);
+  });
+
+  it.each([
+    ['7.05%', 'Rate is 7.5%.', false],
+    ['7.1%', 'Rate is 1.7%.', false],
+    ['7.10%', 'Rate is 7.1%.', true],
+    ['2027-01-12', 'Last date is 1 December.', false],
+    ['2027-01-12', 'Last date is 12 December 2027.', false],
+    ['2027-01-12', 'The fee is ₹1.', false],
+    ['2027-01-12', 'Last date is 12 Jan 2027.', true],
+    ['12 जनवरी 2027', 'Last date is 12/01/2027.', true],
+    ['12/01/2027', 'अंतिम तिथि 12 मार्च है।', false],
+    ['5 May 2027', 'You may apply by 5 May.', true],
+  ])('evidence %s and the sentence "%s"', (quote, sentence, supported) => {
+    const only = new Map([['f', { fieldName: 'f', value: null, quote }]]);
+    expect(isSupported(line(sentence, 'f'), only)).toBe(supported);
   });
 
   it('matches banned words as whole words in either script', () => {

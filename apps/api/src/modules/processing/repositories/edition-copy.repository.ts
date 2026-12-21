@@ -87,11 +87,12 @@ export class EditionCopyRepository {
         return true;
       }
       if (!isReplaceable(existing)) return false;
-      await tx.recordEditionCopy.update({
-        where,
+      // The guard is part of the write: an editor's save between the read and here wins.
+      const written = await tx.recordEditionCopy.updateMany({
+        where: { recordId, editionId: draft.editionId, status: 'draft', updatedBy: null },
         data: { ...draft, deletedAt: null, version: { increment: 1 } },
       });
-      return true;
+      return written.count === 1;
     });
   }
 }
