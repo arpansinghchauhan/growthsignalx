@@ -22,3 +22,4 @@ apps/api/src/core/database/generated/
 
 # created by a VS Code extension, never part of the project
 .github/modernize/
+EVAL_REPORT.md

@@ -8,6 +8,7 @@
     "test": "prisma generate && jest",
     "test:integration": "pnpm run build && jest -c jest.integration.config.js --runInBand",
     "reach": "pnpm run build && node dist/scripts/reach.js",
+    "eval": "pnpm run build && node dist/scripts/eval.js",
     "prisma:generate": "prisma generate",
     "prisma:format": "prisma format",
     "prisma:migrate:dev": "prisma migrate dev",

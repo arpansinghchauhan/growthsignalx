@@ -165,7 +165,7 @@ function intInRange(env: Env, name: string, fallback: number, min: number, max: 
   return value;
 }
 
-function loadProcessing(env: Env): ProcessingConfig {
+export function loadProcessing(env: Env): ProcessingConfig {
   return {
     renderDpi: intInRange(env, 'RENDER_DPI', 170, 150, 200),
     renderMaxPages: intInRange(env, 'RENDER_MAX_PAGES', 30, 1, 30),
