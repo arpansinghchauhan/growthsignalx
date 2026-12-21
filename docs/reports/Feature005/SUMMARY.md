@@ -5,7 +5,7 @@ Spec: [../../features/Feature005.md](../../features/Feature005.md). Slices: 2. G
 | Ticket | Title | PR | Status | Date |
 |---|---|---|---|---|
 | [GSX-29](GSX-29.md) | Intake routes and the editor's morning checklist | #43 | in-review | 2026-12-22 |
-| [GSX-30](GSX-30.md) | Review queue and two-pane review screen | #PRNUM | in-review | 2026-12-22 |
+| [GSX-30](GSX-30.md) | Review queue and two-pane review screen | #44 | in-review | 2026-12-22 |
 
 ## Follow-ups
 
