@@ -10,6 +10,8 @@ $line = "{0}`t{1}`t{2}" -f $n, ($args -join ' '), $stdin.Substring(0, [Math]::Mi
 Add-Content (Join-Path $dir 'calls.log') $line
 if ($env:GSX_MOCK_JIRA_SWAP -and $n -eq 1) { Copy-Item $env:GSX_MOCK_JIRA_AFTER_FIRST $env:GSX_JIRA_FIXTURE -Force }
 if ($env:GSX_MOCK_SLEEP) { Start-Sleep -Seconds ([int]$env:GSX_MOCK_SLEEP) }
+# Unexpected termination: end the runner process abruptly (no cleanup, no finally block), as a crash or kill would.
+if ($env:GSX_MOCK_KILL_RUNNER -and $n -eq 1) { $all = @(Get-CimInstance Win32_Process); $p = $PID; while ($p) { $x = $all | Where-Object { $_.ProcessId -eq $p } | Select-Object -First 1; if (-not $x) { break }; if ($x.CommandLine -match 'scripts.autopilot\.ps1') { Stop-Process -Id $x.ProcessId -Force; break }; $p = $x.ParentProcessId }; exit 1 }
 if ($env:GSX_MOCK_DELETE_BRANCH -and $n -eq 1) { git branch -D $env:GSX_MOCK_DELETE_BRANCH 2>&1 | Out-Null }
 if ($env:GSX_MOCK_LOSE_BRANCH -and $n -eq 1) { git branch -D $env:GSX_MOCK_LOSE_BRANCH 2>&1 | Out-Null; git reflog expire --expire=now --all 2>&1 | Out-Null; git gc --prune=now -q 2>&1 | Out-Null }
 if ($env:GSX_MOCK_DROP_STASH -and $n -eq 1) { git stash drop 2>&1 | Out-Null }

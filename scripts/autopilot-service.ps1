@@ -1,0 +1,182 @@
+<#
+  Runs Autopilot as a persistent Windows Scheduled Task and gives simple control commands.
+  Windows PowerShell 5.1. No extra infrastructure: one scheduled task, one log directory.
+
+    .\scripts\autopilot-service.ps1 install -StateDir <dir> [-JiraBaseUrl <gateway url>]   register the task (logon trigger)
+    .\scripts\autopilot-service.ps1 status  [-Detail]       task, runner, STOP, state, usage; -Detail adds sanitised task evidence
+    .\scripts\autopilot-service.ps1 start                   remove STOP (explicit owner action) and start the task
+    .\scripts\autopilot-service.ps1 stop    [-Now]          write STOP and wait for a safe stop; -Now also ends the task at once
+    .\scripts\autopilot-service.ps1 restart
+    .\scripts\autopilot-service.ps1 uninstall               remove the task (state directory and history are never touched)
+    .\scripts\autopilot-service.ps1 run                     what the task executes (not for interactive use)
+
+  Safety properties (docs/AUTOPILOT.md section 6):
+    - one instance: the task ignores a second start, and the runner's LOCK refuses a duplicate;
+    - the task retries ONLY a crash. STOP, revocation (not-authorized), a duplicate instance and every terminal stop that needs
+      the owner (unreconciled, recovery-restored, authority-lost, paid-api-configured ...) exit 0 and are never retried;
+    - a retried start still honours STOP, the live authorization check, memory backoff and interrupted-run recovery;
+    - the credential is read from a DPAPI-protected Export-Clixml file into this process's environment only, and any
+      occurrence of it is redacted from the log;
+    - the log is UTF-8, readable while the runner runs, and rotated by size; only log files are ever rotated or deleted.
+#>
+[CmdletBinding()]
+param(
+  [Parameter(Position = 0)][ValidateSet('install', 'uninstall', 'status', 'start', 'stop', 'restart', 'run')][string]$Command = 'status',
+  [string]$StateDir,
+  [string]$TaskName = 'GSX-Autopilot',
+  [string]$CredentialFile = (Join-Path $HOME '.gsx-autopilot\jira-service-account.xml'),
+  [string]$JiraBaseUrl,
+  [string]$ClaudeExe = (Join-Path $HOME '.gsx-autopilot\claude-no-owner-jira.ps1'),
+  [string]$LogDir = (Join-Path $HOME '.gsx-autopilot\logs'),
+  [int]$MaxLogMB = 5,
+  [int]$KeepLogs = 5,
+  [string]$RunnerScript,           # default: autopilot.ps1 next to this script
+  [string]$RunnerArgs = '',        # extra runner parameters, space separated (used by the fixture tests)
+  [switch]$Now,
+  [switch]$Detail,
+  [switch]$DotSource              # load the functions only (tests)
+)
+$ErrorActionPreference = 'Stop'
+if (-not $RunnerScript) { $RunnerScript = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'autopilot.ps1' }
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+
+# ---- exit code policy: the ONLY thing that makes the scheduler retry -------------------------------------------------
+# 0 normal terminals, 3 STOP, 4 duplicate instance, 5 not authorised -> exit 0 (no retry). Anything else is a crash -> 1 (retry).
+function Get-TaskExitCode([int]$RunnerExit) { if ($RunnerExit -in 0, 3, 4, 5) { 0 } else { 1 } }
+
+# ---- log: UTF-8, shared read, size rotation, redaction ----------------------------------------------------------------
+$script:logWriter = $null; $script:logPath = $null; $script:secrets = @()
+function Open-Log {
+  New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
+  $script:logPath = Join-Path $LogDir 'autopilot.log'
+  $fs = New-Object System.IO.FileStream($script:logPath, [IO.FileMode]::Append, [IO.FileAccess]::Write, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+  $script:logWriter = New-Object System.IO.StreamWriter($fs, $utf8)
+  $script:logWriter.AutoFlush = $true
+}
+function Rotate-Log {
+  # Only autopilot.log and its numbered copies are touched. State, accounting, recovery and run evidence live elsewhere.
+  if ($script:logWriter) { $script:logWriter.Dispose(); $script:logWriter = $null }
+  for ($i = $KeepLogs; $i -ge 1; $i--) {
+    $src = if ($i -eq 1) { $script:logPath } else { "$($script:logPath).$($i - 1)" }
+    $dst = "$($script:logPath).$i"
+    if (Test-Path $src) { if (Test-Path $dst) { Remove-Item $dst -Force }; Move-Item $src $dst -Force }
+  }
+  Open-Log
+}
+function Protect-Text([string]$t) { foreach ($s in $script:secrets) { if ($s -and $s.Length -ge 6) { $t = $t.Replace($s, '***') } }; return $t }
+function Write-Log([string]$m) {
+  if (-not $script:logWriter) { Open-Log }
+  if ($script:logWriter.BaseStream.Length -gt ($MaxLogMB * 1MB)) { Rotate-Log }
+  foreach ($line in ((Protect-Text $m) -split "`r?`n")) { if ($line.Trim()) { $script:logWriter.WriteLine(("{0:u} {1}" -f (Get-Date), $line)) } }
+}
+
+if ($DotSource) { return }
+
+# ---- helpers shared by the control commands --------------------------------------------------------------------------
+function Resolve-StateDir {
+  if ($StateDir) { return $StateDir }
+  $t = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+  if ($t) { $a = "$($t.Actions[0].Arguments)"; if ($a -match '-StateDir\s+"([^"]+)"') { return $Matches[1] } }
+  throw 'Pass -StateDir (or install the task first).'
+}
+function Get-Holder([string]$state) {
+  $lock = Join-Path $state 'LOCK'
+  if (-not (Test-Path $lock)) { return $null }
+  try { $h = Get-Content $lock -Raw | ConvertFrom-Json; if ($h.pid -and (Get-Process -Id $h.pid -ErrorAction SilentlyContinue)) { return $h } } catch {}
+  return $null
+}
+function Hide-Home([string]$s) { if ($null -eq $s) { return '' }; return $s.Replace($HOME, '%USERPROFILE%') }
+
+switch ($Command) {
+  'install' {
+    $state = Resolve-StateDir
+    if (-not (Test-Path (Join-Path $state 'AUTHORIZATION.json'))) { throw "No AUTHORIZATION.json in $state; refusing to install a runner without an authorization." }
+    $a = '-NoProfile -WindowStyle Hidden -File "{0}" run -StateDir "{1}" -CredentialFile "{2}" -ClaudeExe "{3}" -LogDir "{4}"' -f $MyInvocation.MyCommand.Path, $state, $CredentialFile, $ClaudeExe, $LogDir
+    if ($JiraBaseUrl) { $a += ' -JiraBaseUrl "{0}"' -f $JiraBaseUrl }
+    if ($RunnerArgs) { $a += ' -RunnerArgs " {0}"' -f $RunnerArgs }
+    $me = "$env:USERDOMAIN\$env:USERNAME"
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $a
+    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $me
+    $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 20 -RestartInterval (New-TimeSpan -Minutes 5)
+    $principal = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited
+    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Description 'GrowthSignalX Autopilot runner (standing authorization, subscription only).' -Force | Out-Null
+    Write-Host "Registered task $TaskName for $state. Start it with: autopilot-service.ps1 start"
+  }
+  'uninstall' {
+    Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
+    Write-Host "Removed task $TaskName. The state directory, accounting and history were not touched."
+  }
+  'status' {
+    $state = Resolve-StateDir
+    $t = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    if (-not $t) { Write-Host "Task $TaskName is not registered." } else {
+      $i = Get-ScheduledTaskInfo -TaskName $TaskName
+      Write-Host ("Task:    {0} (last result {1}, last run {2:u})" -f $t.State, $i.LastTaskResult, $i.LastRunTime)
+    }
+    $h = Get-Holder $state
+    Write-Host ("Runner:  {0}" -f $(if ($h) { "running, pid $($h.pid) since $($h.started)" } else { 'not running' }))
+    Write-Host ("STOP:    {0}" -f $(if (Test-Path (Join-Path $state 'STOP')) { 'present (the runner will not start)' } else { 'absent' }))
+    $sf = Join-Path $state 'state.json'
+    if (Test-Path $sf) { $s = Get-Content $sf -Raw | ConvertFrom-Json; Write-Host ("State:   {0}{1}; tickets done {2}; next check {3}" -f $s.status, $(if ($s.terminal) { " ($($s.terminal))" }), $s.ticketsDone, $s.nextCheck) }
+    $uf = Join-Path $state 'usage.json'
+    if (Test-Path $uf) { $u = Get-Content $uf -Raw | ConvertFrom-Json; Write-Host ('Usage:   {0:N0} min; estimated API-equivalent ${1:N2} (informational, never a limit); pending run: {2}' -f $u.minutes, $u.usd, $(if ($u.pendingRun) { $u.pendingRun } else { 'none' })) }
+    Write-Host ("Memory:  {0} MB free (the runner waits below its start threshold)" -f [int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024))
+    $lp = Join-Path $LogDir 'autopilot.log'
+    if (Test-Path $lp) {
+      Write-Host "Log:     $(Hide-Home $lp) (UTF-8); last lines:"
+      $fs = [IO.File]::Open($lp, 'Open', 'Read', 'ReadWrite,Delete'); $sr = New-Object IO.StreamReader($fs, $utf8); $all = $sr.ReadToEnd(); $sr.Dispose()
+      ($all -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 5) | ForEach-Object { "  $_" }
+    }
+    if ($Detail -and $t) {
+      $st = $t.Settings
+      Write-Host '--- sanitised scheduled-task evidence ---'
+      Write-Host ("TaskName={0} State={1} Principal={2} LogonType={3} RunLevel={4}" -f $t.TaskName, $t.State, '<current user>', $t.Principal.LogonType, $t.Principal.RunLevel)
+      Write-Host ("Triggers={0}" -f (($t.Triggers | ForEach-Object { $_.CimClass.CimClassName }) -join ','))
+      Write-Host ("Action={0} {1}" -f $t.Actions[0].Execute, (Hide-Home "$($t.Actions[0].Arguments)"))
+      Write-Host ("MultipleInstances={0} ExecutionTimeLimit={1} RestartCount={2} RestartInterval={3} StartWhenAvailable={4} DisallowStartIfOnBatteries={5} StopIfGoingOnBatteries={6}" -f $st.MultipleInstances, $st.ExecutionTimeLimit, $st.RestartCount, $st.RestartInterval, $st.StartWhenAvailable, $st.DisallowStartIfOnBatteries, $st.StopIfGoingOnBatteries)
+    }
+  }
+  'stop' {
+    $state = Resolve-StateDir
+    New-Item -ItemType File -Path (Join-Path $state 'STOP') -Force | Out-Null   # honoured at the runner's next safe point
+    Write-Host 'STOP written; the runner finishes its current step and exits.'
+    if ($Now) { Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue; Write-Host 'Task ended now; an interrupted run is settled automatically at the next start.' }
+    else { for ($n = 0; $n -lt 120 -and (Get-Holder $state); $n++) { Start-Sleep -Seconds 5 }; Write-Host $(if (Get-Holder $state) { 'Still finishing a run; use stop -Now to end it immediately.' } else { 'Runner has stopped.' }) }
+  }
+  'start' {
+    $state = Resolve-StateDir
+    if (Get-Holder $state) { Write-Host 'Already running; not starting a second instance.'; return }
+    $stopFile = Join-Path $state 'STOP'
+    if (Test-Path $stopFile) { Remove-Item $stopFile -Force; Write-Host 'Removed the STOP file (explicit start by the owner).' }
+    Start-ScheduledTask -TaskName $TaskName; Write-Host 'Task started.'
+  }
+  'restart' {
+    & $MyInvocation.MyCommand.Path stop -StateDir (Resolve-StateDir) -TaskName $TaskName -LogDir $LogDir
+    & $MyInvocation.MyCommand.Path start -StateDir (Resolve-StateDir) -TaskName $TaskName -LogDir $LogDir
+  }
+  'run' {
+    $state = Resolve-StateDir
+    Write-Log "service: starting (state $(Hide-Home $state))"
+    $code = 1
+    try {
+      if (Test-Path $CredentialFile) {
+        $c = Import-Clixml $CredentialFile
+        $env:JIRA_EMAIL = $c.UserName
+        $env:JIRA_API_TOKEN = $c.GetNetworkCredential().Password
+        $script:secrets = @($env:JIRA_API_TOKEN)
+      } else { Write-Log 'service: credential file not found; the runner will fail its live authorization check' }
+      if ($JiraBaseUrl) { $env:JIRA_BASE_URL = $JiraBaseUrl }
+      if (-not $env:GSX_OWNER_ACCOUNT_ID) { $env:GSX_OWNER_ACCOUNT_ID = [Environment]::GetEnvironmentVariable('GSX_OWNER_ACCOUNT_ID', 'User') }
+      Set-Location (Split-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) -Parent)
+      $ErrorActionPreference = 'Continue'
+      # A child process: its exit code is exact, and a crash of the runner can never take this launcher's log down with it.
+      $extra = @($RunnerArgs -split '\s+' | Where-Object { $_ })
+      & powershell.exe -NoProfile -File $RunnerScript -StateDir $state -ClaudeExe $ClaudeExe @extra 2>&1 | ForEach-Object { Write-Log "$_" }
+      $code = [int]$LASTEXITCODE
+      Write-Log "service: runner exited with code $code"
+    } catch { Write-Log "service: failed: $($_.Exception.Message)"; $code = 1 }
+    if ($script:logWriter) { $script:logWriter.Dispose() }
+    exit (Get-TaskExitCode $code)
+  }
+}
