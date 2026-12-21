@@ -18,7 +18,7 @@ Spec coverage: Feature004 §4 step 4 and the PII acceptance criterion (documents
 
 ## Verification and tests
 
-Unit tests (`pii/tests/personal-data.spec.ts`, `tests/pii.service.spec.ts`); full API unit suite (branch merged with `main` at fca8821) 69 suites, 1000 tests passing and 1 skipped; integration suite 9 suites, 19 tests passing (including pg-boss queue behaviour) on a disposable local PostgreSQL 18 cluster; typecheck, lint and prettier clean. Integration test `test/pii.int-spec.ts` covers persistence. All test data is synthetic.
+Unit tests (`pii/tests/personal-data.spec.ts`, `tests/pii.service.spec.ts`); full API unit suite (branch merged with `main` at fca8821) 70 suites, 1031 tests passing and 1 skipped; integration suite 9 suites, 19 tests passing (including pg-boss queue behaviour) on a disposable local PostgreSQL 18 cluster; typecheck, lint and prettier clean. Integration test `test/pii.int-spec.ts` covers persistence. All test data is synthetic.
 
 ## Independent review
 
