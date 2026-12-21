@@ -19,6 +19,7 @@ import {
   QueueQueryDto,
   ReviewDocumentDto,
   ReviewRecordDto,
+  VerifyFieldDto,
 } from '../dto/review.dto';
 import {
   REVIEWABLE,
@@ -99,7 +100,8 @@ export class ReviewService {
 
   async open(user: AuthUser, id: string): Promise<ReviewRecordDto> {
     await this.allowed(user, id);
-    if (!(await this.records.lock(this.lockRequest(user, id)))) await this.refuse(id);
+    const request = this.lockRequest(user, id);
+    if (!(await this.records.lock(request))) await this.refuse(request);
     this.audit.capture({ entityType: 'Record', entityId: id });
     return this.view(user, id);
   }
@@ -135,7 +137,9 @@ export class ReviewService {
       );
     }
     const before = valueOf(record, fieldName);
-    const result = await this.records.edit(this.lockRequest(user, id), {
+    const replaced = record.evidence.find((row) => row.fieldName === fieldName);
+    const request = this.lockRequest(user, id, dto.revision);
+    const result = await this.records.edit(request, {
       fieldName,
       value: value as Prisma.InputJsonValue,
       documentId: dto.documentId,
@@ -143,11 +147,21 @@ export class ReviewService {
       quote,
       column: isTextColumn(fieldName) ? fieldName : undefined,
     });
-    await this.check(id, result);
+    await this.check(request, result);
     this.audit.capture({
       entityType: 'Record',
       entityId: id,
-      before: { field: fieldName, value: forAudit(before) },
+      before: {
+        field: fieldName,
+        value: forAudit(before),
+        ...(replaced && {
+          documentId: replaced.documentId,
+          pageNumber: replaced.pageNumber,
+          quote: forAudit(replaced.quote),
+          extractedBy: replaced.extractedBy,
+          verified: replaced.verified,
+        }),
+      },
       after: {
         field: fieldName,
         value: forAudit(value),
@@ -162,13 +176,11 @@ export class ReviewService {
     user: AuthUser,
     id: string,
     fieldName: string,
-    verified: boolean,
+    { verified, revision }: VerifyFieldDto,
   ): Promise<ReviewRecordDto> {
     await this.allowed(user, id);
-    await this.check(
-      id,
-      await this.records.verify(this.lockRequest(user, id), fieldName, verified),
-    );
+    const request = this.lockRequest(user, id, revision);
+    await this.check(request, await this.records.verify(request, fieldName, verified));
     this.audit.capture({
       entityType: 'Record',
       entityId: id,
@@ -198,30 +210,35 @@ export class ReviewService {
     return record;
   }
 
-  private lockRequest(user: AuthUser, recordId: string): LockRequest {
+  private lockRequest(user: AuthUser, recordId: string, revision?: string): LockRequest {
     const now = new Date();
     return {
       recordId,
       userId: user.id,
       now,
       until: new Date(now.getTime() + LOCK_MINUTES * 60_000),
+      seen: revision ? new Date(revision) : undefined,
     };
   }
 
-  private async check(id: string, result: WriteResult): Promise<void> {
-    if (result === 'refused') await this.refuse(id);
+  private async check(request: LockRequest, result: WriteResult): Promise<void> {
+    if (result === 'refused') await this.refuse(request);
     if (result === 'no_evidence') {
       throw new AppException('EVIDENCE_REQUIRED', 'This field has no evidence to verify', 400);
     }
   }
 
   /** Says why the lock could not be taken. */
-  private async refuse(id: string): Promise<never> {
-    const record = await this.load(id);
+  private async refuse({ recordId, userId, now }: LockRequest): Promise<never> {
+    const record = await this.load(recordId);
     if (!(REVIEWABLE as readonly string[]).includes(record.lifecycle)) {
       throw new AppException('RECORD_INVALID_TRANSITION', 'This record is not in review', 409, {
         lifecycle: record.lifecycle,
       });
+    }
+    const held = record.lockedBy && record.lockedUntil && record.lockedUntil > now;
+    if (!held || record.lockedBy === userId) {
+      throw new AppException('RECORD_CHANGED', 'The record changed since it was loaded', 409);
     }
     const names = await this.records.userNames(record.lockedBy ? [record.lockedBy] : []);
     throw new AppException('RECORD_LOCKED', 'Another editor is working on this record', 409, {
@@ -252,6 +269,7 @@ export class ReviewService {
       scope: record.scope,
       lifecycle: record.lifecycle,
       version: record.version,
+      revision: record.updatedAt.toISOString(),
       hasPersonalDataRisk: record.hasPersonalDataRisk,
       piiChecked: record.piiCheckedAt !== null && record.piiCheckedVersion === record.version,
       lock: lockOf(record, names, user, new Date()),

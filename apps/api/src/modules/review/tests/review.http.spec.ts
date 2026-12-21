@@ -86,6 +86,8 @@ describe('review queue and screen endpoints (Feature005 §§5, 8)', () => {
     http().post(`${base}/${path}`).set('Authorization', tokens[who]);
   const patch = (path: string, who: Who = 'editor') =>
     http().patch(`${base}/${path}`).set('Authorization', tokens[who]);
+  /** The revision a freshly loaded screen holds. */
+  const now = (at = 0) => review.records[at]!.updatedAt.toISOString();
   const EDIT = { value: '2027-01-31', documentId: DOC_ID, pageNumber: 2, quote: 'अंतिम तिथि' };
 
   beforeEach(async () => {
@@ -119,9 +121,11 @@ describe('review queue and screen endpoints (Feature005 §§5, 8)', () => {
   it('refuses viewers and anonymous callers on every route', async () => {
     await get('queue', 'viewer').expect(403);
     await post(`records/${KANPUR}/open`, 'viewer').expect(403);
-    await patch(`records/${KANPUR}/fields/lastDate`, 'viewer').send(EDIT).expect(403);
+    await patch(`records/${KANPUR}/fields/lastDate`, 'viewer')
+      .send({ ...EDIT, revision: now() })
+      .expect(403);
     await post(`records/${KANPUR}/fields/lastDate/verify`, 'viewer')
-      .send({ verified: true })
+      .send({ verified: true, revision: now() })
       .expect(403);
     await http().get(`${base}/queue`).expect(401);
   });
@@ -150,8 +154,12 @@ describe('review queue and screen endpoints (Feature005 §§5, 8)', () => {
   it("keeps another city's record closed and national records open", async () => {
     const response = await post(`records/${LUCKNOW}/open`).expect(403);
     expect(response.body.error.code).toBe('CITY_FORBIDDEN');
-    await patch(`records/${LUCKNOW}/fields/lastDate`).send(EDIT).expect(403);
-    await post(`records/${LUCKNOW}/fields/lastDate/verify`).send({ verified: true }).expect(403);
+    await patch(`records/${LUCKNOW}/fields/lastDate`)
+      .send({ ...EDIT, revision: now() })
+      .expect(403);
+    await post(`records/${LUCKNOW}/fields/lastDate/verify`)
+      .send({ verified: true, revision: now() })
+      .expect(403);
     await post(`records/${NATIONAL}/open`).expect(200);
     await post(`records/${LUCKNOW}/open`, 'admin').expect(200);
   });
@@ -169,8 +177,11 @@ describe('review queue and screen endpoints (Feature005 §§5, 8)', () => {
     await post(`records/${KANPUR}/open`).expect(200);
     for (const attempt of [
       post(`records/${KANPUR}/open`, 'second'),
-      patch(`records/${KANPUR}/fields/lastDate`, 'second').send(EDIT),
-      post(`records/${KANPUR}/fields/lastDate/verify`, 'second').send({ verified: true }),
+      patch(`records/${KANPUR}/fields/lastDate`, 'second').send({ ...EDIT, revision: now() }),
+      post(`records/${KANPUR}/fields/lastDate/verify`, 'second').send({
+        verified: true,
+        revision: now(),
+      }),
     ]) {
       const response = await attempt.expect(409);
       expect(response.body.error).toMatchObject({
@@ -186,7 +197,7 @@ describe('review queue and screen endpoints (Feature005 §§5, 8)', () => {
     'refuses an edit without %s with EVIDENCE_REQUIRED',
     async (key) => {
       const response = await patch(`records/${KANPUR}/fields/lastDate`)
-        .send({ ...EDIT, [key]: undefined })
+        .send({ ...EDIT, revision: now(), [key]: undefined })
         .expect(400);
       expect(response.body.error.code).toBe('EVIDENCE_REQUIRED');
       expect(review.records[0]!.version).toBe(1);
@@ -198,26 +209,32 @@ describe('review queue and screen endpoints (Feature005 §§5, 8)', () => {
       { ...EDIT, pageNumber: 3 },
       { ...EDIT, documentId: '99999999-9999-4999-8999-999999999999' },
     ]) {
-      const response = await patch(`records/${KANPUR}/fields/lastDate`).send(body).expect(400);
+      const response = await patch(`records/${KANPUR}/fields/lastDate`)
+        .send({ ...body, revision: now() })
+        .expect(400);
       expect(response.body.error.code).toBe('EVIDENCE_REQUIRED');
     }
   });
 
   it('refuses a bad value, personal data and an unknown field', async () => {
     const bad = await patch(`records/${KANPUR}/fields/lastDate`)
-      .send({ ...EDIT, value: '31 January' })
+      .send({ ...EDIT, revision: now(), value: '31 January' })
       .expect(400);
     expect(bad.body.error.code).toBe('VALIDATION_FAILED');
     const personal = await patch(`records/${KANPUR}/fields/titleHi`)
-      .send({ ...EDIT, value: 'संपर्क 9876543210' })
+      .send({ ...EDIT, revision: now(), value: 'संपर्क 9876543210' })
       .expect(400);
     expect(personal.body.error.code).toBe('PERSONAL_DATA_NOT_ALLOWED');
-    await patch(`records/${KANPUR}/fields/newValue`).send(EDIT).expect(404);
+    await patch(`records/${KANPUR}/fields/newValue`)
+      .send({ ...EDIT, revision: now() })
+      .expect(404);
     expect(review.records[0]!.version).toBe(1);
   });
 
   it('saves an edit as editor evidence, moves the version and drops the certificate', async () => {
-    const response = await patch(`records/${KANPUR}/fields/lastDate`).send(EDIT).expect(200);
+    const response = await patch(`records/${KANPUR}/fields/lastDate`)
+      .send({ ...EDIT, revision: now() })
+      .expect(200);
     const data = response.body.data;
     expect(data).toMatchObject({ version: 2, piiChecked: false });
     const field = data.fields.find((f: { name: string }) => f.name === 'lastDate');
@@ -233,33 +250,51 @@ describe('review queue and screen endpoints (Feature005 §§5, 8)', () => {
 
   it('writes a title edit to the record as well', async () => {
     await patch(`records/${KANPUR}/fields/titleHi`)
-      .send({ ...EDIT, value: 'नया शीर्षक' })
+      .send({ ...EDIT, revision: now(), value: 'नया शीर्षक' })
       .expect(200);
     expect(review.records[0]!.titleHi).toBe('नया शीर्षक');
   });
 
   it('marks a field verified and unverified without moving the version', async () => {
     const on = await post(`records/${KANPUR}/fields/lastDate/verify`)
-      .send({ verified: true })
+      .send({ verified: true, revision: now() })
       .expect(200);
     const read = (body: { data: { fields: { name: string; evidence: unknown }[] } }) =>
       body.data.fields.find((f) => f.name === 'lastDate')!.evidence;
     expect(read(on.body)).toMatchObject({ verified: true });
     expect(on.body.data).toMatchObject({ version: 1, piiChecked: true });
     const off = await post(`records/${KANPUR}/fields/lastDate/verify`)
-      .send({ verified: false })
+      .send({ verified: false, revision: now() })
       .expect(200);
     expect(read(off.body)).toMatchObject({ verified: false });
     const none = await post(`records/${KANPUR}/fields/summaryHi/verify`)
-      .send({ verified: true })
+      .send({ verified: true, revision: now() })
       .expect(400);
     expect(none.body.error.code).toBe('EVIDENCE_REQUIRED');
+  });
+
+  it('refuses a change made on a screen the record has moved past', async () => {
+    const opened = await post(`records/${KANPUR}/open`).expect(200);
+    const revision = opened.body.data.revision as string;
+    // A merge or the personal-data check writes the record.
+    review.records[0]!.updatedAt = new Date(Date.parse(revision) + 1000);
+    for (const attempt of [
+      post(`records/${KANPUR}/fields/lastDate/verify`).send({ verified: true, revision }),
+      patch(`records/${KANPUR}/fields/lastDate`).send({ ...EDIT, revision }),
+    ]) {
+      const response = await attempt.expect(409);
+      expect(response.body.error.code).toBe('RECORD_CHANGED');
+    }
+    expect(review.records[0]!.evidence[0]).toMatchObject({ verified: false, value: '2027-01-15' });
+    await post(`records/${KANPUR}/fields/lastDate/verify`).send({ verified: true }).expect(400);
   });
 
   it('refuses a record that is past review', async () => {
     review.records[0]!.lifecycle = 'published';
     const response = await post(`records/${KANPUR}/open`).expect(409);
     expect(response.body.error.code).toBe('RECORD_INVALID_TRANSITION');
-    await patch(`records/${KANPUR}/fields/lastDate`).send(EDIT).expect(409);
+    await patch(`records/${KANPUR}/fields/lastDate`)
+      .send({ ...EDIT, revision: now() })
+      .expect(409);
   });
 });

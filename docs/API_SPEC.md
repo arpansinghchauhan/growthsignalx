@@ -36,6 +36,7 @@ Paginated lists: `data: { "items": [], "total": 0, "page": 1, "limit": 20 }`.
 | CHECKLIST_ITEM_NOT_FOUND | 404 | No live checklist line with that id |
 | RECORD_LOCKED | 409 | Another editor holds the 30 minute review lock; details `lockedBy` (name), `lockedUntil` (GSX-30) |
 | RECORD_INVALID_TRANSITION | 409 | The record is not in `draft` or `in_review` |
+| RECORD_CHANGED | 409 | The `revision` sent with an edit or verify is not the record's current one; reload |
 | EVIDENCE_REQUIRED | 400 | An edit without a document, page and quote of this record, or verifying a field that has no evidence |
 | PERSONAL_DATA_NOT_ALLOWED | 400 | A typed value or quote holds a phone or Aadhaar number or a private address |
 | EDITION_REQUIRED | 400 | A `/public/*` route without an `X-Edition` header naming a known edition |
@@ -117,7 +118,7 @@ All need the editor role. An editor acts only on their cities' records and on `u
 |---|---|---|---|
 | GET | `/admin/review/queue` | `draft`/`in_review` records by urgency lane, attention score, age; filters `cityId`, `contentType`, `sourceId`, `area`, `hasPersonalDataRisk`, `mine`; `page`, `limit` | `QueueQueryDto` → `QueuePageDto` |
 | POST | `/admin/review/records/:id/open` | Set `in_review`, take or refresh the lock, return the screen's data (fields, evidence, signed page images) | → `ReviewRecordDto` |
-| PATCH | `/admin/review/records/:id/fields/:field` | New value with its evidence; moves `version`, clears the personal-data certificate | `EditFieldDto` → `ReviewRecordDto` |
+| PATCH | `/admin/review/records/:id/fields/:field` | New value with its evidence and the screen's `revision`; moves `version`, clears the personal-data certificate | `EditFieldDto` → `ReviewRecordDto` |
 | POST | `/admin/review/records/:id/fields/:field/verify` | Mark the field's evidence verified or not | `VerifyFieldDto` → `ReviewRecordDto` |
 
 ## Planned endpoint groups

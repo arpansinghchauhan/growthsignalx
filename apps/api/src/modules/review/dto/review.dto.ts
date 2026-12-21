@@ -3,6 +3,7 @@ import { Transform, Type } from 'class-transformer';
 import {
   Allow,
   IsBoolean,
+  IsISO8601,
   IsIn,
   IsInt,
   IsOptional,
@@ -52,15 +53,20 @@ export class QueueQueryDto {
   limit?: number;
 }
 
+/** The `revision` of the screen the change was made on; a record that moved since is refused. */
+export class RevisionDto {
+  @ApiProperty() @IsISO8601() revision!: string;
+}
+
 /** The evidence fields are optional here so that a missing one answers `EVIDENCE_REQUIRED`. */
-export class EditFieldDto {
+export class EditFieldDto extends RevisionDto {
   @ApiProperty({ description: 'Shape depends on the field' }) @Allow() value?: unknown;
   @ApiPropertyOptional() @IsOptional() @IsUUID() documentId?: string;
   @ApiPropertyOptional() @IsOptional() @IsInt() @Min(1) pageNumber?: number;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(2000) quote?: string;
 }
 
-export class VerifyFieldDto {
+export class VerifyFieldDto extends RevisionDto {
   @ApiProperty() @IsBoolean() verified!: boolean;
 }
 
@@ -125,6 +131,7 @@ export class ReviewRecordDto {
   @ApiProperty() scope!: string;
   @ApiProperty() lifecycle!: string;
   @ApiProperty() version!: number;
+  @ApiProperty({ description: 'Send back with every change' }) revision!: string;
   @ApiProperty() hasPersonalDataRisk!: boolean;
   @ApiProperty({ description: 'A personal-data check is complete for this version' })
   piiChecked!: boolean;

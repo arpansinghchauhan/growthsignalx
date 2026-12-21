@@ -78,6 +78,6 @@ export class ReviewController {
     @Param('field') field: string,
     @Body() dto: VerifyFieldDto,
   ): Promise<ReviewRecordDto> {
-    return this.review.verifyField(user, id, field, dto.verified);
+    return this.review.verifyField(user, id, field, dto);
   }
 }

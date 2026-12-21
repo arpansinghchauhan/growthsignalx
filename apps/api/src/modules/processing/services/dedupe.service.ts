@@ -32,6 +32,18 @@ export function sameScope(a: PipelineRecord, b: PipelineRecord): boolean {
   return b.sources.some((row) => row.source.cityId && cities.has(row.source.cityId));
 }
 
+/**
+ * An editor is on the record (live lock) or has put work into it (Feature005 §5): neither merged
+ * away nor merged into. A record only looked at is free again when the lock lapses.
+ */
+function underReview(record: PipelineRecord, now: Date): boolean {
+  if (record.lifecycle !== 'in_review') return false;
+  return (
+    (record.lockedUntil !== null && record.lockedUntil > now) ||
+    record.evidence.some((row) => row.verified || row.extractedBy === 'editor')
+  );
+}
+
 export interface DedupeOutcome {
   /** The record the pipeline continues with. */
   recordId: string;
@@ -68,9 +80,7 @@ export class DedupeService {
       this.logger.warn({ message: 'dedupe skipped: personal-data check not complete', recordId });
       return null;
     }
-    // A record an editor has opened stays where it is (Feature005 §5): folding it away would lose
-    // the review in progress.
-    if (record.lifecycle !== 'draft') {
+    if (underReview(record, new Date())) {
       return { recordId: record.id, merged: false, version: record.version };
     }
     const facts = factsOf(record);
@@ -80,6 +90,8 @@ export class DedupeService {
       facts.officialLink,
     );
     for (const candidate of candidates) {
+      // A corrigendum for a record being reviewed stays its own draft, where the editor can see it.
+      if (underReview(candidate, new Date())) continue;
       const reason = matchReason(factsOf(candidate), facts);
       if (!reason) continue;
       // A shared body issues similar notices for several cities: only a link is city-proof.

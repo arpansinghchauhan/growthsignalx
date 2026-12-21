@@ -34,6 +34,7 @@ export function reviewRecord(options: {
     whatToDoHi: null,
     lockedBy: null,
     lockedUntil: null,
+    updatedAt: new Date('2026-12-22T00:00:00.000Z'),
     cities: options.cityId ? [{ cityId: options.cityId }] : [],
     sources: [{ document, source: { cityId: options.cityId ?? null } }],
     evidence: [
@@ -71,11 +72,18 @@ export class FakeReview {
     return new Map(ids.map((id) => [id, this.names.get(id) ?? '']));
   }
 
-  async lock({ recordId, userId, now, until }: LockRequest) {
+  async lock({ recordId, userId, now, until, seen }: LockRequest) {
     const record = await this.find(recordId);
     if (!record || !['draft', 'in_review'].includes(record.lifecycle)) return false;
     if (record.lockedBy && record.lockedBy !== userId && record.lockedUntil! > now) return false;
-    Object.assign(record, { lifecycle: 'in_review', lockedBy: userId, lockedUntil: until });
+    if (seen && seen.getTime() !== record.updatedAt.getTime()) return false;
+    const updatedAt = new Date(record.updatedAt.getTime() + 1);
+    Object.assign(record, {
+      lifecycle: 'in_review',
+      lockedBy: userId,
+      lockedUntil: until,
+      updatedAt,
+    });
     return true;
   }
 

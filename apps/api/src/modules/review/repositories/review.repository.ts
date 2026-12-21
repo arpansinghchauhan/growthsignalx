@@ -67,6 +67,8 @@ export interface LockRequest {
   userId: string;
   now: Date;
   until: Date;
+  /** When set, the claim only succeeds if the record has not been written since. */
+  seen?: Date;
 }
 
 export interface FieldEdit {
@@ -88,6 +90,7 @@ async function claim(tx: Prisma.TransactionClient, lock: LockRequest): Promise<b
       id: lock.recordId,
       deletedAt: null,
       lifecycle: { in: [...REVIEWABLE] },
+      ...(lock.seen ? { updatedAt: lock.seen } : {}),
       OR: [
         { lockedBy: null },
         { lockedBy: lock.userId },

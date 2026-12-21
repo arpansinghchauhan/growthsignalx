@@ -11,7 +11,9 @@
 - `modules/review`: `GET /admin/review/queue`, `POST /admin/review/records/:id/open`, `PATCH …/fields/:field`, `POST …/fields/:field/verify`.
 - 30 minute soft lock on `Record.lockedBy`/`lockedUntil` (schema from PR #41; no migration here).
 - Admin pages `/admin/queue` and `/admin/review/:id`: page images on the left; values, evidence, Verify, Edit and a plain preview on the right.
-- Dedupe no longer folds away a record that left `draft`, and a merge keeps editor-typed evidence.
+- An edit or verify on a screen the record has moved past is refused (`RECORD_CHANGED`).
+- Dedupe neither folds away nor merges into a record with a live lock or editor work; a corrigendum for it stays its own draft.
+- A never-published `in_review` record still gets its readable slug from the personal-data check.
 
 Spec coverage: Feature005 §5 queue, opening and two-pane screen. Met: `EVIDENCE_REQUIRED`, `RECORD_LOCKED`, editors limited to their cities plus state and national records. Not built: edition copies tab and publish gate (GSX-31), actions of §7.
 

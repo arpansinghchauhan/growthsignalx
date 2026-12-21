@@ -66,19 +66,26 @@ export function ReviewScreen({ id }: { id: string }) {
     };
   }, [authedCall, id]);
 
-  async function send(path: string, method: string, body: unknown): Promise<boolean> {
+  async function send(path: string, method: string, body: object): Promise<boolean> {
     setBusy(true);
     setError(null);
     try {
       setRecord(
         await authedCall<ReviewRecord>(`/admin/review/records/${id}/fields/${path}`, {
           method,
-          body: JSON.stringify(body),
+          body: JSON.stringify({ ...body, revision: record?.revision }),
         }),
       );
       return true;
     } catch (cause) {
       setError(messageFor(cause));
+      // Show what is there now before the editor decides again.
+      if (cause instanceof ApiError && cause.code === 'RECORD_CHANGED') {
+        setEditing(null);
+        await authedCall<ReviewRecord>(`/admin/review/records/${id}/open`, { method: 'POST' })
+          .then(setRecord)
+          .catch((reload: unknown) => setError(messageFor(reload)));
+      }
       return false;
     } finally {
       setBusy(false);
@@ -295,7 +302,7 @@ function EditForm({
   documents: ReviewRecord['documents'];
   shown: { documentId: string; page: number };
   busy: boolean;
-  onSave: (body: unknown) => Promise<void>;
+  onSave: (body: object) => Promise<void>;
   onCancel: () => void;
   onBadValue: () => void;
 }) {

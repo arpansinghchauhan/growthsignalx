@@ -48,6 +48,8 @@ const { RecordPipelineRepository } = require('./dist/modules/processing/reposito
   const none = await repo.verify(request(holder), 'lastDate', true);
   const verified = await repo.verify(request(holder), 'titleHi', true);
   const after = await repo.find(byRow);
+  const stale = await repo.verify({ ...request(holder), seen: new Date(0) }, 'titleHi', false);
+  const current = await repo.verify({ ...request(holder), seen: (await repo.find(byRow)).updatedAt }, 'titleHi', true);
   const later = await repo.lock(request(loser, new Date(Date.now() + 3600000)));
 
   // An opened record is never folded into another one; a model value never replaces an editor's.
@@ -58,17 +60,16 @@ const { RecordPipelineRepository } = require('./dist/modules/processing/reposito
   let absorbed = true;
   try { await pipeline.mergeDuplicate(await snap(national), { id: byRow, version: opened.version }, false); }
   catch (e) { absorbed = false; }
-  await prisma.recordFieldEvidence.create({ data: { recordId: bySource, fieldName: 'titleHi', value: 'model title',
-    documentId: doc.id, pageNumber: 1, quote: 'm', extractedBy: 'model' } });
-  await pipeline.mergeDuplicate(await snap(byRow), { id: bySource, version: 1 }, true);
-  const kept = await prisma.recordFieldEvidence.findFirst({ where: { recordId: byRow, fieldName: 'titleHi' } });
+  // Nor is it merged into.
+  let mergedInto = true;
+  try { await pipeline.mergeDuplicate(await snap(byRow), { id: bySource, version: 1 }, true); }
+  catch (e) { mergedInto = false; }
 
   console.log(JSON.stringify({
     queue: queue.items.map((r) => r.titleHi), total: queue.total, raceWins: race.filter(Boolean).length,
-    refused, saved, none, verified, later, absorbed,
+    refused, saved, none, verified, stale, current, later, absorbed, mergedInto,
     after: { version: after.version, certificate: after.piiCheckedAt, title: after.titleHi, lifecycle: after.lifecycle,
       evidence: after.evidence.map((e) => [e.extractedBy, e.verified]) },
-    kept: [kept.value, kept.extractedBy, kept.verified],
   }));
   await prisma.$disconnect();
 })().catch((error) => { console.error(String(error.stack ?? error)); process.exit(1); });
@@ -98,6 +99,8 @@ describe('review queue, lock and edit on a real database (Feature005 §5)', () =
       saved: 'ok',
       none: 'no_evidence',
       verified: 'ok',
+      stale: 'refused',
+      current: 'ok',
       after: {
         version: 2,
         certificate: null,
@@ -109,6 +112,6 @@ describe('review queue, lock and edit on a real database (Feature005 §5)', () =
   });
 
   it('protects a review from the duplicate step', () => {
-    expect(out).toMatchObject({ absorbed: false, kept: ['new title', 'editor', false] });
+    expect(out).toMatchObject({ absorbed: false, mergedInto: false });
   });
 });

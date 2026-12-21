@@ -25,7 +25,13 @@ export interface PipelineRecord {
   piiCheckedAt: Date | null;
   piiCheckedVersion: number | null;
   hasPersonalDataRisk: boolean;
-  evidence: { fieldName: string; value: Prisma.JsonValue }[];
+  lockedUntil: Date | null;
+  evidence: {
+    fieldName: string;
+    value: Prisma.JsonValue;
+    verified?: boolean;
+    extractedBy?: string;
+  }[];
   sources: { source: { cityId: string | null } }[];
 }
 
@@ -44,7 +50,8 @@ const PIPELINE_SELECT = {
   piiCheckedAt: true,
   piiCheckedVersion: true,
   hasPersonalDataRisk: true,
-  evidence: { select: { fieldName: true, value: true } },
+  lockedUntil: true,
+  evidence: { select: { fieldName: true, value: true, verified: true, extractedBy: true } },
   sources: { select: { source: { select: { cityId: true } } } },
 } satisfies Prisma.RecordSelect;
 
@@ -94,6 +101,17 @@ export interface Score {
 }
 
 /** Reads and writes the dedupe, score and availability steps need (Feature004 §4 steps 5–7). */
+/** Feature005 §5: not a record with a live review lock or with work an editor has put into it. */
+const notUnderReview = (now: Date): Prisma.RecordWhereInput => ({
+  NOT: {
+    lifecycle: 'in_review',
+    OR: [
+      { lockedUntil: { gt: now } },
+      { evidence: { some: { OR: [{ verified: true }, { extractedBy: 'editor' }] } } },
+    ],
+  },
+});
+
 @Injectable()
 export class RecordPipelineRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -160,8 +178,7 @@ export class RecordPipelineRepository {
           id: duplicate.id,
           deletedAt: null,
           version: duplicate.version,
-          // Not while an editor has it open: that moves it out of draft.
-          lifecycle: 'draft',
+          ...notUnderReview(new Date()),
           piiCheckedVersion: duplicate.version,
           piiCheckedAt: { not: null },
         },
@@ -177,6 +194,7 @@ export class RecordPipelineRepository {
           version: target.version,
           lifecycle: target.lifecycle as never,
           publishedAt: target.publishedAt,
+          ...notUnderReview(new Date()),
         },
         data: {
           version: { increment: 1 },
@@ -205,18 +223,7 @@ export class RecordPipelineRepository {
         const incoming = await tx.recordFieldEvidence.findMany({
           where: { recordId: duplicate.id },
         });
-        // A value an editor typed is never overwritten; it loses its verified mark so it is looked at again.
-        const edited = await tx.recordFieldEvidence.findMany({
-          where: { recordId: target.id, extractedBy: 'editor' },
-          select: { fieldName: true },
-        });
-        const kept = new Set(edited.map((row) => row.fieldName));
-        await tx.recordFieldEvidence.updateMany({
-          where: { recordId: target.id, fieldName: { in: incoming.map((row) => row.fieldName) } },
-          data: { verified: false, verifiedBy: null, verifiedAt: null },
-        });
         for (const row of incoming) {
-          if (kept.has(row.fieldName)) continue;
           const fields = {
             value: row.value as Prisma.InputJsonValue,
             documentId: row.documentId,

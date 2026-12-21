@@ -260,7 +260,9 @@ export class PiiService {
     // A draft never published gets its readable slug only after a complete check, from the
     // stripped title; when the title held personal data, or the check is incomplete, the slug is
     // opaque. A published URL is never rewritten.
-    const rewritable = record.publishedAt === null && record.lifecycle === 'draft';
+    const rewritable =
+      record.publishedAt === null &&
+      (record.lifecycle === 'draft' || record.lifecycle === 'in_review');
     if (rewritable) {
       const base = incomplete !== null || titleHi !== record.titleHi ? '' : slugify(titleHi, 70);
       update.slug = `${base || 'record'}-${record.id.slice(0, 8)}`;

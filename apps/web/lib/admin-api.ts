@@ -137,6 +137,8 @@ export interface ReviewField {
 export interface ReviewRecord {
   id: string;
   contentType: string;
+  /** Sent back with every change, so a stale screen cannot write. */
+  revision: string;
   piiChecked: boolean;
   lock: ReviewLock | null;
   fields: ReviewField[];

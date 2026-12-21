@@ -23,6 +23,7 @@ function record(overrides: Partial<PipelineRecord> = {}): PipelineRecord {
     summaryHi: null,
     visualPotential: false,
     lifecycle: 'draft',
+    lockedUntil: null,
     publishedAt: null,
     availability: 'unknown',
     version: 3,
@@ -51,11 +52,22 @@ function dedupeHarness(current: PipelineRecord | null, candidates: PipelineRecor
 }
 
 describe('DedupeService', () => {
-  it('never folds away a record an editor has opened (GSX-30)', async () => {
-    const current = record({ lifecycle: 'in_review' });
-    const h = dedupeHarness(current, [record({ id: 'rec-old' })]);
-    expect(await h.service.run('rec-new')).toMatchObject({ merged: false });
-    expect(h.repo.mergeDuplicate).not.toHaveBeenCalled();
+  it('leaves a record under review alone on either side of a merge (GSX-30)', async () => {
+    const locked = { lifecycle: 'in_review' as const, lockedUntil: new Date(Date.now() + 60_000) };
+    for (const [current, candidate] of [
+      [record(locked), record({ id: 'rec-old' })],
+      [record(), record({ id: 'rec-old', ...locked })],
+    ]) {
+      const h = dedupeHarness(current!, [candidate!]);
+      expect(await h.service.run('rec-new')).toMatchObject({ merged: false });
+      expect(h.repo.mergeDuplicate).not.toHaveBeenCalled();
+    }
+  });
+
+  it('merges a record that was only looked at, once the lock has lapsed', async () => {
+    const lapsed = { lifecycle: 'in_review' as const, lockedUntil: new Date(Date.now() - 1000) };
+    const h = dedupeHarness(record(lapsed), [record({ id: 'rec-old' })]);
+    expect(await h.service.run('rec-new')).toMatchObject({ merged: true });
   });
 
   it('folds the same scheme from a second source into the first record', async () => {
