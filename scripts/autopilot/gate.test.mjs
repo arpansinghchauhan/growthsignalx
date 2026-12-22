@@ -749,3 +749,50 @@ test('subscription mode: dollar limits are optional and never required', () => {
   });
   assert.equal(validateAuthorization(withUsd, NOW).ok, true);
 });
+
+// ---- independent external review outranks the procedural record (GSX-88) ---------------------------------------------
+test('merge gate: an unresolved independent BLOCK or an unexamined head is never merged', () => {
+  assert.equal(evaluateMerge(ctx()).ok, true, 'baseline: no external review, unchanged behaviour');
+  for (const state of ['none', 'clear'])
+    assert.equal(evaluateMerge(ctx({ external: { state } })).ok, true, state);
+  for (const state of [
+    'correction-needed',
+    'awaiting-review',
+    'correction-exhausted',
+    'unparseable',
+    'unverified',
+    'unreadable',
+  ]) {
+    const r = evaluateMerge(ctx({ external: { state, reason: 'why', url: 'https://x.test/r' } }));
+    assert.equal(r.ok, false, state);
+    assert.match(r.reasons.join(' | '), new RegExp(`independent external review is ${state}`));
+  }
+});
+
+test('normaliseIssue keeps the URLs of links and smart cards (owner attestations quote review URLs)', () => {
+  const body = {
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        content: [
+          {
+            type: 'text',
+            text: 'Exact-head independent review',
+            marks: [
+              { type: 'link', attrs: { href: 'https://x.test/pull/42#pullrequestreview-77' } },
+            ],
+          },
+          { type: 'inlineCard', attrs: { url: 'https://x.test/pull/42#pullrequestreview-88' } },
+        ],
+      },
+      { type: 'paragraph', content: [{ type: 'text', text: 'second line' }] },
+    ],
+  };
+  const n = normaliseIssue({
+    key: 'GSX-27',
+    fields: { comment: { comments: [{ id: 1, author: { accountId: 'a' }, created: 't', body }] } },
+  });
+  assert.match(n.comments[0].body, /pullrequestreview-77/);
+  assert.match(n.comments[0].body, /pullrequestreview-88/);
+});

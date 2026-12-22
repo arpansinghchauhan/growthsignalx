@@ -146,9 +146,20 @@ function Wait-Interruptible([double]$Seconds) {
 if (Test-Path $stopFile) {
   if ($ClearStop) { Remove-Item $stopFile } else { Write-Host "STOP file exists ($stopFile). Not starting. Remove it or pass -ClearStop."; exit 3 }
 }
+# A live runner keeps its LOCK open for as long as it lives and the OS releases the handle when it dies, so "can the file be
+# opened exclusively" says whether a runner is alive. A PID check cannot: after a reboot or a crash another process may have
+# reused the PID, and the next start would then see a "running" runner that does not exist and exit 4 (never retried).
+function Test-LockHeld([string]$path) {
+  for ($i = 0; $i -lt 3; $i++) {
+    try { $probe = [IO.File]::Open($path, 'Open', 'ReadWrite', 'None'); $probe.Dispose(); return $false }
+    catch [System.IO.FileNotFoundException] { return $false }
+    catch { Start-Sleep -Milliseconds 300 }   # held, or a scanner has it for a moment: look again before believing it
+  }
+  return $true
+}
 if (Test-Path $lockFile) {
   $holder = $null; try { $holder = Get-Content $lockFile -Raw | ConvertFrom-Json } catch {}
-  if ($holder -and (Get-Process -Id $holder.pid -ErrorAction SilentlyContinue)) { Write-Host "Another autopilot is running (pid $($holder.pid), since $($holder.started)). Exiting."; exit 4 }
+  if (Test-LockHeld $lockFile) { Write-Host "Another autopilot is running (pid $($holder.pid), since $($holder.started)). Exiting."; exit 4 }
   Write-Host 'Removing a stale LOCK from a run that did not exit cleanly.'
   Remove-Item $lockFile -Force
 }
@@ -360,7 +371,7 @@ try {
         # A completion claim counts only after Jira and GitHub agree and the gate ledger accepts it.
         $g = $null
         $completionGrant = Test-Grant
-        if ($rec.ok -and $completionGrant.ok -and $completionGrant.grantDigest -eq $auth.grantDigest) { $g = (& node $gate $(if ($r.claim -eq 'merged') { 'complete' } else { 'needs-owner' }) $r.ticket --state-dir $StateDir) | ConvertFrom-Json }
+        if ($rec.ok -and $completionGrant.ok -and $completionGrant.grantDigest -eq $auth.grantDigest) { $g = (& node $gate $(switch ($r.claim) { 'merged' { 'complete' } 'awaiting-review' { 'awaiting-review' } default { 'needs-owner' } }) $r.ticket --state-dir $StateDir) | ConvertFrom-Json }
         if ($rec.ok -and $g -and $g.ok) { $done++; $waits = 0; $retries = 0; $crashes = 0; $resumes = 0; Write-State @{ authId = $authId; status = 'idle'; lastRun = $runId; lastOutcome = 'CONTINUE'; ticketsDone = $done } }
         else { $terminal = 'unreconciled'; Write-Host ("Claim '{0} {1}' does not match reality: {2}. Stopping; see {3}" -f $r.ticket, $r.claim, ($(if (-not $rec.ok) { $rec.reasons } elseif ($g) { $g.reason } else { 'authority lost before completion' }) -join '; '), $log) }
       }

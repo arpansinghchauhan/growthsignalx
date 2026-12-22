@@ -3,12 +3,21 @@
 
 import { createHash } from 'node:crypto';
 
+// Link targets are part of the evidence: the owner's attestation of an independent review quotes its URL, which Jira stores
+// as a link mark or a smart card, not as text.
+const hrefOf = (n) =>
+  [
+    ...(n.marks ?? []).filter((m) => m.type === 'link').map((m) => m.attrs?.href),
+    ...(/card$/i.test(n.type ?? '') ? [n.attrs?.url] : []),
+  ].filter((h) => typeof h === 'string');
 const flatten = (n) =>
   typeof n === 'string'
     ? n
     : !n
       ? ''
-      : [n.text ?? '', ...(n.content ?? []).map(flatten)].join(n.type === 'paragraph' ? '\n' : ' ');
+      : [[n.text ?? '', ...hrefOf(n)].join(' '), ...(n.content ?? []).map(flatten)]
+          .filter(Boolean)
+          .join(n.type === 'paragraph' ? '\n' : ' ');
 
 /** Jira REST issue -> { key, status, labels, comments[], blockedBy[] }. */
 export function normaliseIssue(j) {

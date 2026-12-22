@@ -236,6 +236,7 @@ export function evaluateMerge({
   threads,
   now = new Date(),
   identity,
+  external,
 }) {
   const reasons = [];
   const v = authorityNow(auth, ws, now, identity);
@@ -294,6 +295,12 @@ export function evaluateMerge({
       reason: `${ticket} needs a review record from an account other than the PR author`,
     };
   }
+  // The independent reviewer outranks the procedural record: an unresolved BLOCK, or a head the reviewer has not
+  // examined, is never merged. Only gate.mjs's live read sets `external`; fixtures leave it out.
+  if (external && !['none', 'clear'].includes(external.state))
+    reasons.push(
+      `independent external review is ${external.state}${external.reason ? ` (${external.reason})` : ''}${external.url ? `: ${external.url}` : ''}`,
+    );
   if (!review.approved)
     reasons.push(
       `no approving review record for head ${pr.headRefOid.slice(0, 7)}: ${review.reason}`,

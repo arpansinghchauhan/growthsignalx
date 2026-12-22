@@ -8,7 +8,7 @@ const LIMIT_RE =
 // Precedence when one output carries conflicting result lines: the safest outcome wins.
 const SAFETY_ORDER = ['STOP', 'RETRY', 'IDLE', 'CONTINUE'];
 
-const CLAIM_RE = /^(GSX-\d+)\s+(merged|needs-owner)\s*$/;
+const CLAIM_RE = /^(GSX-\d+)\s+(merged|needs-owner|awaiting-review)\s*$/;
 const MONTHS = {
   jan: 0,
   feb: 1,
@@ -140,7 +140,8 @@ export function classifyRun({
         return {
           ...base,
           outcome: 'UNVERIFIED',
-          detail: 'CONTINUE needs "GSX-<n> merged" or "GSX-<n> needs-owner"',
+          detail:
+            'CONTINUE needs "GSX-<n> merged", "GSX-<n> needs-owner" or "GSX-<n> awaiting-review"',
           conflict,
         };
       if (claims.length > 1)
