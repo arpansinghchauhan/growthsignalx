@@ -6,6 +6,22 @@ export function normaliseHost(host: string): string {
   return host.trim().toLowerCase().replace(/:\d*$/, '').replace(/\.$/, '');
 }
 
+const DNS_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/**
+ * Whether a normalised host is a valid DNS name (or an IPv4 address): 1 to 63 characters of
+ * letters, digits and hyphens per label, no leading or trailing hyphen, 253 characters in all.
+ * The Host header is client-controlled, so anything else is refused before the API is asked.
+ */
+export function isValidHostname(host: string): boolean {
+  return host.length > 0 && host.length <= 253 && host.split('.').every((l) => DNS_LABEL.test(l));
+}
+
+/** Whether the request's Host is the admin host (same rule as `classifyRequest`). */
+export function isAdminHost(host: string, adminHost: string): boolean {
+  return normaliseHost(host) === normaliseHost(adminHost);
+}
+
 export type HostKind = 'admin' | 'public' | 'refused';
 
 /**
@@ -45,7 +61,7 @@ const isApiPath = (path: string) => path === '/api' || path.startsWith('/api/');
  */
 export function classifyRequest(host: string, rawPathname: string, adminHost: string): HostKind {
   const pathname = canonicalPath(rawPathname);
-  if (normaliseHost(host) === normaliseHost(adminHost)) {
+  if (isAdminHost(host, adminHost)) {
     return isAdminPath(pathname) || isApiPath(pathname) ? 'admin' : 'refused';
   }
   return isAdminPath(pathname) ? 'refused' : 'public';

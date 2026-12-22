@@ -1,7 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { readWebConfig } from './lib/config';
 import { EditionResolver } from './lib/edition-resolver';
-import { EDITION_HEADER, allowedByLock, classifyRequest } from './lib/edition-routing';
+import {
+  EDITION_HEADER,
+  allowedByLock,
+  classifyRequest,
+  isValidHostname,
+  normaliseHost,
+} from './lib/edition-routing';
 
 const webConfig = readWebConfig();
 const resolver = new EditionResolver(webConfig.apiBaseUrl);
@@ -20,8 +26,10 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   const headers = new Headers(request.headers);
   headers.delete(EDITION_HEADER); // never trust a browser-supplied edition
   if (kind === 'admin') return NextResponse.next({ request: { headers } });
+  const override = webConfig.editionOverride;
+  // The Host header is client-controlled: a name that cannot be a domain never reaches the API.
+  if (!override && !isValidHostname(normaliseHost(host))) return notFound();
   try {
-    const override = webConfig.editionOverride;
     const edition = override ? { slug: override, domains: [] } : await resolver.resolve(host);
     if (!allowedByLock(webConfig.editionLock, edition, host, Boolean(override))) return notFound();
     headers.set(EDITION_HEADER, edition.slug);
