@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// reconcile.mjs --ticket GSX-n --claim merged|needs-owner [--state-dir d] [--append --out-dir d]
+// reconcile.mjs --ticket GSX-n --claim merged|needs-owner|awaiting-review [--state-dir d] [--append --out-dir d]
 // Deterministic and read-only: Jira REST (jira.mjs), the gate ledger, and `gh pr view` for the approved PR.
 // If any source is unavailable the claim stays unverified (exit 1). Tests: GSX_JIRA_FIXTURE (+ GSX_ALLOW_FIXTURES=1),
 // GSX_RECONCILE_GITHUB_FIXTURE (a JSON array of PR objects).
@@ -17,7 +17,9 @@ const opt = (n) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
 const ticket = opt('--ticket');
 const claim = opt('--claim');
 if (!ticket || !claim) {
-  console.error('usage: reconcile.mjs --ticket GSX-n --claim merged|needs-owner [--state-dir d]');
+  console.error(
+    'usage: reconcile.mjs --ticket GSX-n --claim merged|needs-owner|awaiting-review [--state-dir d]',
+  );
   process.exit(2);
 }
 const dir =

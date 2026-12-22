@@ -80,6 +80,8 @@ export async function applyActions(key, acts) {
       });
     else if (a.type === 'label')
       await call('PUT', `/rest/api/3/issue/${key}`, { update: { labels: [{ add: a.label }] } });
+    else if (a.type === 'unlabel')
+      await call('PUT', `/rest/api/3/issue/${key}`, { update: { labels: [{ remove: a.label }] } });
     else if (a.type === 'transition') {
       const t = (await call('GET', `/rest/api/3/issue/${key}/transitions`)).transitions.find(
         (x) => x.to?.name?.toLowerCase() === a.to.toLowerCase(),

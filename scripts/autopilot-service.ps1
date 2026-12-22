@@ -7,6 +7,9 @@
     .\scripts\autopilot-service.ps1 start                   remove STOP (explicit owner action) and start the task
     .\scripts\autopilot-service.ps1 stop    [-Now]          write STOP and wait for a safe stop; -Now also ends the task at once
     .\scripts\autopilot-service.ps1 restart
+    .\scripts\autopilot-service.ps1 ensure                recover from an UNCLEAN death only (what the watchdog task runs every 5 minutes)
+    .\scripts\autopilot-service.ps1 install-watchdog      register / remove only the watchdog task (the runner task is not touched)
+    .\scripts\autopilot-service.ps1 uninstall-watchdog
     .\scripts\autopilot-service.ps1 uninstall               remove the task (state directory and history are never touched)
     .\scripts\autopilot-service.ps1 run                     what the task executes (not for interactive use)
 
@@ -14,6 +17,8 @@
     - one instance: the task ignores a second start, and the runner's LOCK refuses a duplicate;
     - the task retries ONLY a crash. STOP, revocation (not-authorized), a duplicate instance and every terminal stop that needs
       the owner (unreconciled, recovery-restored, authority-lost, paid-api-configured ...) exit 0 and are never retried;
+    - the watchdog (GSX-88) starts the task ONLY when the runner died without a clean finish: never over STOP, never after a
+      clean terminal (those need the owner), never while a LOCK is held or the task is running, at most N restarts an hour;
     - a retried start still honours STOP, the live authorization check, memory backoff and interrupted-run recovery;
     - the credential is read from a DPAPI-protected Export-Clixml file into this process's environment only, and any
       occurrence of it is redacted from the log;
@@ -21,7 +26,7 @@
 #>
 [CmdletBinding()]
 param(
-  [Parameter(Position = 0)][ValidateSet('install', 'uninstall', 'status', 'start', 'stop', 'restart', 'run')][string]$Command = 'status',
+  [Parameter(Position = 0)][ValidateSet('install', 'uninstall', 'status', 'start', 'stop', 'restart', 'run', 'ensure', 'install-watchdog', 'uninstall-watchdog')][string]$Command = 'status',
   [string]$StateDir,
   [string]$TaskName = 'GSX-Autopilot',
   [string]$CredentialFile = (Join-Path $HOME '.gsx-autopilot\jira-service-account.xml'),
@@ -31,6 +36,7 @@ param(
   [string]$LegacyLog = (Join-Path $HOME '.gsx-autopilot\launcher.log'),   # written by the earlier launcher (UTF-16 or mixed)
   [double]$RestartMinutes = 5,     # wait before relaunching a crashed runner
   [int]$MaxCrashRetries = 20,      # consecutive crashes before the launcher gives up (the scheduler then retries as a backstop)
+  [int]$WatchdogMaxRestartsPerHour = 4,   # the watchdog gives up for the hour after this many restarts and asks for the owner
   [int]$MaxLogMB = 5,
   [int]$KeepLogs = 5,
   [string]$RunnerScript,           # default: autopilot.ps1 next to this script
@@ -100,6 +106,30 @@ function Protect-LegacyLogs {
   }
 }
 
+# ---- liveness and the watchdog decision (pure, tested) -----------------------------------------------------------------
+# A live runner keeps its LOCK open for as long as it lives; the OS releases the handle when it dies. "Can the file be opened
+# exclusively" therefore says whether a runner is alive, and unlike a PID check it cannot be fooled by a PID that another
+# program reused after a reboot or a crash.
+function Test-LockHeld([string]$path) {
+  if (-not (Test-Path $path)) { return $false }
+  for ($i = 0; $i -lt 3; $i++) {
+    try { $probe = [IO.File]::Open($path, 'Open', 'ReadWrite', 'None'); $probe.Dispose(); return $false }
+    catch [System.IO.FileNotFoundException] { return $false }
+    catch { Start-Sleep -Milliseconds 300 }
+  }
+  return $true
+}
+# Restart only an unclean death. $f: stopExists, lockHeld, taskState, status (state.json), terminal, recentRestarts, maxRestarts.
+function Get-WatchdogDecision($f) {
+  if ($f.stopExists) { return @{ action = 'none'; reason = 'STOP is present' } }
+  if ($f.lockHeld) { return @{ action = 'none'; reason = 'a runner holds the LOCK' } }
+  if ("$($f.taskState)" -eq 'Running') { return @{ action = 'none'; reason = 'the task is running (launcher alive or starting)' } }
+  if (-not $f.status) { return @{ action = 'none'; reason = 'no runner state yet: the first start is an owner action' } }
+  if ("$($f.status)" -eq 'finished') { return @{ action = 'none'; reason = "the runner finished cleanly ($($f.terminal)); that needs the owner and is never restarted automatically" } }
+  if ([int]$f.recentRestarts -ge [int]$f.maxRestarts) { return @{ action = 'hold'; reason = "$($f.recentRestarts) automatic restarts in the last hour did not keep it alive; the owner must look" } }
+  return @{ action = 'start'; reason = "the runner died without a clean finish (last status '$($f.status)')" }
+}
+
 if ($DotSource) { return }
 
 # ---- helpers shared by the control commands --------------------------------------------------------------------------
@@ -111,9 +141,19 @@ function Resolve-StateDir {
 }
 function Get-Holder([string]$state) {
   $lock = Join-Path $state 'LOCK'
-  if (-not (Test-Path $lock)) { return $null }
-  try { $h = Get-Content $lock -Raw | ConvertFrom-Json; if ($h.pid -and (Get-Process -Id $h.pid -ErrorAction SilentlyContinue)) { return $h } } catch {}
-  return $null
+  if (-not (Test-LockHeld $lock)) { return $null }
+  try { return (Get-Content $lock -Raw | ConvertFrom-Json) } catch { return [pscustomobject]@{ pid = 0; started = 'unknown' } }
+}
+function Register-WatchdogTask([string]$state) {
+  $a = '-NoProfile -WindowStyle Hidden -File "{0}" ensure -StateDir "{1}" -TaskName "{2}" -LogDir "{3}"' -f $PSCommandPath, $state, $TaskName, $LogDir
+  if ($WatchdogMaxRestartsPerHour -ne 4) { $a += ' -WatchdogMaxRestartsPerHour {0}' -f $WatchdogMaxRestartsPerHour }
+  $me = "$env:USERDOMAIN\$env:USERNAME"
+  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $a
+  $logon = New-ScheduledTaskTrigger -AtLogOn -User $me
+  $every5 = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration (New-TimeSpan -Days 3650)
+  $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 3)
+  $principal = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited
+  Register-ScheduledTask -TaskName "$TaskName-Watchdog" -Action $action -Trigger @($logon, $every5) -Settings $settings -Principal $principal -Description 'Restarts the GrowthSignalX Autopilot task only after an unclean runner death (never over STOP or a clean finish).' -Force | Out-Null
 }
 function Hide-Home([string]$s) { if ($null -eq $s) { return '' }; return $s.Replace($HOME, '%USERPROFILE%') }
 
@@ -133,11 +173,49 @@ switch ($Command) {
     $principal = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited
     Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Description 'GrowthSignalX Autopilot runner (standing authorization, subscription only).' -Force | Out-Null
     Write-Host "Registered task $TaskName for $state. Start it with: autopilot-service.ps1 start"
+    Register-WatchdogTask $state
+    Write-Host "Registered task $TaskName-Watchdog (at logon and every 5 minutes): it restarts the runner only after an unclean death."
+  }
+  'install-watchdog' {
+    $state = Resolve-StateDir
+    if (-not (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)) { throw "Task $TaskName is not registered; install it first." }
+    Register-WatchdogTask $state
+    Write-Host "Registered task $TaskName-Watchdog. The runner task was not touched."
+  }
+  'uninstall-watchdog' {
+    Unregister-ScheduledTask -TaskName "$TaskName-Watchdog" -Confirm:$false -ErrorAction SilentlyContinue
+    Write-Host "Removed task $TaskName-Watchdog. The runner task, state directory and history were not touched."
+  }
+  'ensure' {
+    $state = Resolve-StateDir
+    $wf = Join-Path $state 'watchdog.json'
+    $stamp = Get-Date
+    $w = $null; if (Test-Path $wf) { try { $w = Get-Content $wf -Raw | ConvertFrom-Json } catch {} }
+    $recent = @(); if ($w -and $w.restarts) { $recent = @($w.restarts | ForEach-Object { [datetime]$_ } | Where-Object { $_ -gt $stamp.AddHours(-1) }) }
+    $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    if (-not $task) { return }
+    $status = $null; $terminal = $null
+    $sf = Join-Path $state 'state.json'
+    if (Test-Path $sf) { try { $s0 = Get-Content $sf -Raw | ConvertFrom-Json; $status = $s0.status; $terminal = $s0.terminal } catch { $status = 'unreadable' } }
+    $d = Get-WatchdogDecision @{ stopExists = (Test-Path (Join-Path $state 'STOP')); lockHeld = (Test-LockHeld (Join-Path $state 'LOCK')); taskState = $task.State; status = $status; terminal = $terminal; recentRestarts = $recent.Count; maxRestarts = $WatchdogMaxRestartsPerHour }
+    $last = if ($w) { "$($w.lastAction)" } else { '' }
+    $new = [ordered]@{ restarts = @($recent | ForEach-Object { $_.ToString('s') }); lastAction = $d.action; at = $stamp.ToString('s') }
+    if ($d.action -eq 'start') {
+      $i = Get-ScheduledTaskInfo -TaskName $TaskName
+      Write-Log ("watchdog: {0}; task result 0x{1:X8}, last run {2:s}. Restarting the task: the runner removes the stale LOCK and settles the interrupted run itself (restart {3} of {4} this hour)." -f $d.reason, [uint32]$i.LastTaskResult, $i.LastRunTime, ($recent.Count + 1), $WatchdogMaxRestartsPerHour)
+      $new.restarts = @($new.restarts) + @($stamp.ToString('s'))
+      Start-ScheduledTask -TaskName $TaskName
+    } elseif ($d.action -eq 'hold' -and $last -ne 'hold') {
+      Write-Log "watchdog: $($d.reason). Not restarting again this hour."
+    }
+    ($new | ConvertTo-Json) | Set-Content -Path $wf -Encoding UTF8
+    if ($script:logWriter) { $script:logWriter.Dispose() }
   }
   'uninstall' {
+    Unregister-ScheduledTask -TaskName "$TaskName-Watchdog" -Confirm:$false -ErrorAction SilentlyContinue
     Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
-    Write-Host "Removed task $TaskName. The state directory, accounting and history were not touched."
+    Write-Host "Removed task $TaskName and its watchdog. The state directory, accounting and history were not touched."
   }
   'status' {
     $state = Resolve-StateDir
@@ -146,6 +224,8 @@ switch ($Command) {
       $i = Get-ScheduledTaskInfo -TaskName $TaskName
       Write-Host ("Task:    {0} (last result {1}, last run {2:u})" -f $t.State, $i.LastTaskResult, $i.LastRunTime)
     }
+    $wd = Get-ScheduledTask -TaskName "$TaskName-Watchdog" -ErrorAction SilentlyContinue
+    Write-Host ("Watchdog: {0}" -f $(if ($wd) { "registered ($($wd.State))" } else { 'not registered (install-watchdog): an unclean runner death is not recovered automatically' }))
     $h = Get-Holder $state
     Write-Host ("Runner:  {0}" -f $(if ($h) { "running, pid $($h.pid) since $($h.started)" } else { 'not running' }))
     Write-Host ("STOP:    {0}" -f $(if (Test-Path (Join-Path $state 'STOP')) { 'present (the runner will not start)' } else { 'absent' }))

@@ -42,6 +42,17 @@ export const prComments = (slug, pr) =>
       '.[] | {body,user:{login:.user.login},html_url,created_at} | tojson',
     ]),
   );
+/** Submitted GitHub reviews (independent reviewers post their verdict here). */
+export const prReviews = (slug, pr) =>
+  lines(
+    run('gh', [
+      'api',
+      '--paginate',
+      `repos/${slug}/pulls/${pr}/reviews`,
+      '--jq',
+      '.[] | {id,body,html_url,submitted_at,commit_id,state} | tojson',
+    ]),
+  );
 export const prFiles = (slug, pr) =>
   lines(
     run('gh', [

@@ -408,11 +408,18 @@ test('existing STOP file blocks start and is not deleted; -ClearStop overrides',
   );
 });
 
+// A live runner keeps its LOCK open; model that by holding the file open in this process while the script runs.
+const heldLocks = [];
+const holdLock = (st) => {
+  const fd = fs.openSync(path.join(st, 'LOCK'), 'w');
+  fs.writeSync(fd, JSON.stringify({ pid: process.pid, started: 'now' }));
+  heldLocks.push(fd);
+};
+const releaseLocks = () => heldLocks.splice(0).forEach((fd) => fs.closeSync(fd));
+
 test('a live LOCK prevents a second instance; a stale one is replaced', opts, () => {
-  const live = scenario([result('AUTOPILOT: IDLE x')], {
-    prepare: (st) =>
-      fs.writeFileSync(path.join(st, 'LOCK'), JSON.stringify({ pid: process.pid, started: 'now' })),
-  });
+  const live = scenario([result('AUTOPILOT: IDLE x')], { prepare: holdLock });
+  releaseLocks();
   assert.equal(live.r.status, 4);
   assert.equal(live.calls.length, 0);
   assert.equal(
@@ -423,6 +430,24 @@ test('a live LOCK prevents a second instance; a stale one is replaced', opts, ()
     'idle',
   );
 });
+
+test(
+  'a LOCK naming a live but unrelated PID that nobody holds is stale (PID reuse after a reboot)',
+  opts,
+  () => {
+    // process.pid is alive, exactly like a PID reused by another program after a reboot, but it does not hold the LOCK.
+    const s = scenario([result('AUTOPILOT: IDLE x')], {
+      prepare: (st) =>
+        fs.writeFileSync(
+          path.join(st, 'LOCK'),
+          JSON.stringify({ pid: process.pid, started: 'old' }),
+        ),
+    });
+    assert.equal(s.r.status, 0);
+    assert.equal(s.final.terminal, 'idle');
+    assert.match(s.r.stdout, /Removing a stale LOCK/);
+  },
+);
 
 test('STOP from the autopilot itself ends the batch', opts, () => {
   assert.equal(
@@ -1058,9 +1083,9 @@ test('service: a STOP file or a live duplicate means no run and no retry', opts,
   const dup = scenario([result('AUTOPILOT: IDLE x')], {
     auth: STANDING,
     viaService: true,
-    prepare: (st) =>
-      fs.writeFileSync(path.join(st, 'LOCK'), JSON.stringify({ pid: process.pid, started: 'now' })),
+    prepare: holdLock,
   });
+  releaseLocks();
   assert.equal(dup.r.status, 0);
   assert.equal(dup.calls.length, 0);
   assert.match(

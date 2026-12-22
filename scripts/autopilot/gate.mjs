@@ -10,10 +10,21 @@
 //   gate.mjs check-merge <pr>       EVALUATES the merge conditions (does not merge); prints the sha to pin the merge to
 //   gate.mjs confirm-merge <pr>     after `gh pr merge`: verify merged PR/head/merge commit and post-merge CI, then record it
 //   gate.mjs jira-sync <GSX-n>      idempotent Jira comment + auto-merged label + In Review (never Done)
+//   gate.mjs external-review <pr>   state of the PR against its independent review (exit 0 none/clear, 10 correction-needed,
+//                                   11 awaiting-review, 12 owner attention); read-only
+//   gate.mjs begin-correction <pr>  correction mode: release the ticket from needs-owner/In Review, claim it, print the findings
+//   gate.mjs correction-ready <pr>  after pushing real corrections: verify, hand the head back to the independent reviewer
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as gh from '../review/gh.mjs';
+import { summariseChecks } from '../review/lib.mjs';
+import {
+  classifyAuthoredChanges,
+  exitCodeFor,
+  externalReviewState,
+  MAX_CORRECTION_ATTEMPTS,
+} from './external-review.lib.mjs';
 import {
   authorityNow,
   authorizationSummary,
@@ -132,9 +143,103 @@ const openPrList = () =>
       '--state',
       'open',
       '--json',
-      'number,headRefName,title,baseRefName',
+      'number,headRefName,headRefOid,title,baseRefName',
     ]),
   );
+
+// ---- independent (external) review routing -------------------------------------------------------------------------
+ledger.corrections ??= [];
+const git = (...a) => gh.run('git', a).trim();
+const blobOf = (rev, file) => {
+  try {
+    return git('rev-parse', `${rev}:${file}`);
+  } catch {
+    return null;
+  }
+};
+
+/** What the PR author changed since the blocked head, leaving out content that merely arrived from the base branch. */
+function correctionEvidence(prNumber, blocked, head) {
+  try {
+    git('fetch', '--quiet', 'origin', auth.baseBranch);
+    git('fetch', '--quiet', 'origin', `refs/pull/${prNumber}/head`);
+    git('cat-file', '-e', `${blocked}^{commit}`);
+    git('cat-file', '-e', `${head}^{commit}`);
+    // Compare with the base-branch commit already merged into the head, not today's tip: main moves on, and a clean
+    // sync of main must keep looking like a sync.
+    const base = git('merge-base', `origin/${auth.baseBranch}`, head);
+    const files = gh
+      .run('git', ['diff', '--name-only', '-z', blocked, head])
+      .split('\0')
+      .filter(Boolean);
+    return classifyAuthoredChanges(
+      files.map((f) => ({
+        path: f,
+        blocked: blobOf(blocked, f),
+        head: blobOf(head, f),
+        base: blobOf(base, f),
+      })),
+    );
+  } catch {
+    return null; // unverifiable: the state machine treats it as "not a correction"
+  }
+}
+
+const attemptsFor = (pr) => (key) =>
+  ledger.corrections.find((c) => c.pr === pr && c.review === key)?.attempts ?? 0;
+
+/** The PR against its independent review. Anything unreadable is `unreadable`, which no gate treats as clear. */
+async function externalState(prNumber, headSha) {
+  try {
+    const slug = gh.repoSlug();
+    const items = [
+      ...gh.prReviews(slug, prNumber).map((r) => ({
+        id: `review-${r.id}`,
+        at: r.submitted_at,
+        body: r.body,
+        url: r.html_url,
+      })),
+      ...gh.prComments(slug, prNumber).map((c) => ({
+        id: c.html_url,
+        at: c.created_at,
+        body: c.body,
+        url: c.html_url,
+      })),
+    ];
+    return externalReviewState({
+      items,
+      head: headSha,
+      correctionFor: (blocked, head) => correctionEvidence(prNumber, blocked, head),
+      attemptsFor: attemptsFor(prNumber),
+    });
+  } catch (e) {
+    return {
+      state: 'unreadable',
+      reason: `GitHub could not be read: ${String(e.message).slice(0, 120)}`,
+    };
+  }
+}
+const brief = ({ state, url, reviewHead, at, attempts }) => ({
+  state,
+  url,
+  reviewHead,
+  at,
+  attempts,
+});
+
+/** Jira view of a ticket whose PR an independent BLOCK has returned to development. Done stays Done. */
+const releasedForCorrection = (issue) => ({
+  ...issue,
+  status: /^done$/i.test(issue.status) ? issue.status : 'In Progress',
+  labels: issue.labels.filter((l) => l !== 'needs-owner'),
+});
+
+// After correction-ready the ticket sits In Review awaiting the reviewer. Once the reviewer passes the exact head, that
+// status must not stop the standing merge path for a PR the runner itself took through correction. Only the status is
+// relaxed: needs-owner still wins, so a protected-file refusal can never loop.
+const viaCorrection = (pr) => ledger.corrections.some((c) => c.pr === pr);
+const reviewedInReview = (issue) =>
+  /^in review$/i.test(issue.status) ? { ...issue, status: 'In Progress' } : issue;
 
 async function eligiblePrs() {
   if (fixturesAllowed) throw new Error('live PR reads disabled in fixture mode');
@@ -149,13 +254,29 @@ async function eligiblePrs() {
     )
       continue;
     const j = await jiraFor(p.ticket);
+    const inGrant =
+      isStanding(auth) ||
+      ledger.started.includes(p.ticket) ||
+      ledger.started.length < auth.maxTickets;
+    const ext = await externalState(p.number, p.headRefOid);
+    if (ext.state === 'correction-needed') {
+      // The independent BLOCK returns the PR to development whatever Jira shows (In Review, needs-owner), without an
+      // owner prompt. Dependencies, scope and the ledger are still checked exactly as for any other ticket.
+      if (
+        inGrant &&
+        ticketEligible(auth, ledger, p.ticket, releasedForCorrection(j.issue), j.deps).ok
+      )
+        mine.push({ ...p, mode: 'correction', external: brief(ext) });
+      continue;
+    }
+    // Waiting for the reviewer, exhausted, unreadable: nothing the runner may usefully do; never spin on it.
     if (
-      ticketEligible(auth, ledger, p.ticket, j.issue, j.deps).ok &&
-      (isStanding(auth) ||
-        ledger.started.includes(p.ticket) ||
-        ledger.started.length < auth.maxTickets)
+      ['awaiting-review', 'correction-exhausted', 'unparseable', 'unreadable'].includes(ext.state)
     )
-      mine.push(p);
+      continue;
+    const issue =
+      ext.state === 'clear' && viaCorrection(p.number) ? reviewedInReview(j.issue) : j.issue;
+    if (ticketEligible(auth, ledger, p.ticket, issue, j.deps).ok && inGrant) mine.push(p);
   }
   return mine;
 }
@@ -221,6 +342,140 @@ try {
       out(await eligiblePrs());
       break;
     }
+    case 'awaiting-review': {
+      // Ledger-neutral: the ticket is neither finished nor an owner problem. Only a ticket that went through
+      // correction mode may claim it (the reconciler also checks Jira).
+      if (!ticketInScope(auth, arg) || !ledger.corrections.some((c) => c.ticket === arg))
+        out({ ok: false, reason: `${arg} has no correction attempt` }, 1);
+      out({ ok: true });
+      break;
+    }
+    case 'external-review': {
+      const pr = gh.prView(arg, 'number,headRefOid');
+      const ext = await externalState(pr.number, pr.headRefOid);
+      // The review text is only printed by begin-correction, where the runner needs it.
+      out({ pr: pr.number, head: pr.headRefOid, ...ext, body: undefined }, exitCodeFor(ext.state));
+      break;
+    }
+    case 'begin-correction': {
+      const pr = gh.prView(arg, 'number,headRefName,headRefOid,baseRefName,state');
+      const t = ticketOfBranch(pr.headRefName);
+      if (
+        pr.state !== 'OPEN' ||
+        pr.baseRefName !== auth.baseBranch ||
+        !t ||
+        !ticketInScope(auth, t)
+      )
+        out({ ok: false, reason: 'PR is not an open, authorized PR on the granted base' }, 1);
+      const ext = await externalState(pr.number, pr.headRefOid);
+      if (ext.state !== 'correction-needed')
+        out(
+          {
+            ok: false,
+            state: ext.state,
+            reason: `independent review is ${ext.state}: nothing to correct`,
+          },
+          1,
+        );
+      let j = await jiraFor(t);
+      const e = ticketEligible(auth, ledger, t, releasedForCorrection(j.issue), j.deps);
+      if (!e.ok) out({ ok: false, reason: e.reason }, 1);
+      // Count the attempt first: a run that dies half way still counts, so the loop is bounded.
+      const entry = ledger.corrections.find(
+        (c) => c.pr === pr.number && c.review === ext.reviewKey,
+      ) ?? {
+        pr: pr.number,
+        ticket: t,
+        review: ext.reviewKey,
+        attempts: 0,
+      };
+      entry.attempts += 1;
+      ledger.corrections = [...ledger.corrections.filter((c) => c !== entry), entry];
+      save();
+      const acts = [];
+      if (j.issue.labels.includes('needs-owner'))
+        acts.push({ type: 'unlabel', label: 'needs-owner' });
+      if (!/^in progress$/i.test(j.issue.status))
+        acts.push({ type: 'transition', to: 'In Progress' });
+      acts.push({
+        type: 'comment',
+        body: `AUTOPILOT CORRECTION MODE (attempt ${entry.attempts} of ${MAX_CORRECTION_ATTEMPTS}) | PR #${pr.number} | branch ${pr.headRefName} | independent review ${ext.url} | blocked head ${ext.reviewHead.slice(0, 7)}. The independent BLOCK returned this ticket to development; the runner is the single writer on the existing branch and PR (no new PR). Unchanged: independent re-review of the corrected exact head, gate.mjs check-merge, owner-gated protected files. No migration, deployment, real-model call or spend.`,
+      });
+      await applyActions(t, acts);
+      j = await jiraFor(t);
+      const r = startTicket(auth, ledger, t, j);
+      if (!r.ok) out({ ok: false, reason: r.reason }, 1);
+      ledger = r.ledger;
+      save();
+      out({
+        ok: true,
+        pr: pr.number,
+        ticket: t,
+        branch: pr.headRefName,
+        head: pr.headRefOid,
+        attempt: entry.attempts,
+        maxAttempts: MAX_CORRECTION_ATTEMPTS,
+        review: { url: ext.url, head: ext.reviewHead, at: ext.at, verdict: ext.verdict },
+        why: ext.reason,
+        findings: ext.body.slice(0, 12000),
+      });
+      break;
+    }
+    case 'correction-ready': {
+      const slug = gh.repoSlug();
+      const pr = gh.prView(arg, 'number,headRefName,headRefOid,baseRefName,state');
+      const t = ticketOfBranch(pr.headRefName);
+      if (
+        pr.state !== 'OPEN' ||
+        pr.baseRefName !== auth.baseBranch ||
+        !t ||
+        !ticketInScope(auth, t)
+      )
+        out({ ok: false, reason: 'PR is not an open, authorized PR on the granted base' }, 1);
+      const ext = await externalState(pr.number, pr.headRefOid);
+      if (!(ext.state === 'awaiting-review' && ext.verdict === 'BLOCK'))
+        out(
+          {
+            ok: false,
+            state: ext.state,
+            reason:
+              ext.state === 'correction-needed'
+                ? `not a correction (${ext.reason}). Change the code and tests the review names, push, then run this again.`
+                : `independent review is ${ext.state}`,
+          },
+          1,
+        );
+      const required = [
+        ...new Set([
+          ...(auth.requiredChecks ?? ['build']),
+          ...(gh.requiredContexts(slug, auth.baseBranch) ?? []),
+        ]),
+      ];
+      const checks = summariseChecks(gh.checkRuns(slug, pr.headRefOid), {
+        required,
+        head: pr.headRefOid,
+      });
+      if (checks.verdict !== 'green')
+        out(
+          { ok: false, reason: `checks for the corrected head are ${checks.verdict}` },
+          checks.verdict === 'pending' ? 3 : 1,
+        );
+      const files = (ext.authored ?? []).slice(0, 30).join(', ');
+      gh.run(
+        'gh',
+        ['pr', 'comment', String(pr.number), '--body-file', '-'],
+        `CORRECTION-READY v1 pr=${pr.number} blocked=${ext.reviewHead} head=${pr.headRefOid}\n\nCorrections for the independent review ${ext.url} are pushed to this PR; CI is green for this exact head. Authored changes since the blocked head (${(ext.authored ?? []).length} source files): ${files}.\n\nWaiting for the independent reviewer to examine this exact head. No owner action and no merge is requested until it passes.`,
+      );
+      await applyActions(t, [
+        {
+          type: 'comment',
+          body: `AUTOPILOT CORRECTION READY | PR #${pr.number} | head ${pr.headRefOid.slice(0, 7)} | CI green | corrections for ${ext.url}. Waiting for the independent re-review of this exact head. No owner action requested and nothing merged. A further independent BLOCK returns this ticket to development automatically.`,
+        },
+        { type: 'transition', to: 'In Review' },
+      ]);
+      out({ ok: true, pr: pr.number, head: pr.headRefOid, awaiting: 'independent re-review' });
+      break;
+    }
     case 'action': {
       const prs = (await eligiblePrs()).filter((p) => ledger.started.includes(p.ticket));
       const r = evaluateAction(auth, String(arg), { openPrs: prs, pr: arg2 });
@@ -256,8 +511,11 @@ try {
         };
       }
       const t = ticketOfBranch(ctx.pr.headRefName);
-      const jira = t && ticketInScope(auth, t) ? await jiraFor(t).catch(() => null) : null;
-      const r = evaluateMerge({ ...ctx, auth, ledger, ws, jira, identity });
+      let jira = t && ticketInScope(auth, t) ? await jiraFor(t).catch(() => null) : null;
+      const external = fx ? undefined : await externalState(ctx.pr.number, ctx.pr.headRefOid);
+      if (jira && external?.state === 'clear' && viaCorrection(ctx.pr.number))
+        jira = { ...jira, issue: reviewedInReview(jira.issue) };
+      const r = evaluateMerge({ ...ctx, auth, ledger, ws, jira, identity, external });
       if (r.ok) {
         ledger.approvedMerges = ledger.approvedMerges.filter((a) => a.pr !== ctx.pr.number);
         ledger.approvedMerges.push({
