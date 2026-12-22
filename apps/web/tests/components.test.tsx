@@ -73,6 +73,7 @@ describe('badges and chips', () => {
   it.each([
     [6, ui.deadline.left.replace('{n}', '6')],
     [3, ui.deadline.left.replace('{n}', '3')],
+    [1, ui.deadline.leftOne],
     [0, ui.deadline.today],
     [-1, ui.deadline.closed],
   ])('DeadlineChip %i days', (days, text) => {

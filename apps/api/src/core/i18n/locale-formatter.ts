@@ -30,6 +30,7 @@ export class LocaleFormatter {
     const days = daysBetween(istDate(now), this.calendarDate(deadline));
     if (days < 0) return null;
     if (days === 0) return hi.countdown.lastDay;
+    if (days === 1) return hi.countdown.oneDayLeft;
     return hi.countdown.daysLeft.replace('{days}', String(days));
   }
 

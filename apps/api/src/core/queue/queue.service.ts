@@ -6,6 +6,7 @@ export interface QueueRetryOptions {
   retryLimit: number;
   retryDelay: number;
   retryBackoff: boolean;
+  expireInSeconds?: number;
 }
 
 /** A job as pg-boss hands it to a worker. */
@@ -37,8 +38,12 @@ function retryOptions(retry: RetryPolicy): QueueRetryOptions {
     retryLimit: retry.retryLimit,
     retryDelay: retry.retryDelaySeconds,
     retryBackoff: retry.retryBackoff,
+    ...(retry.expireInSeconds !== undefined && { expireInSeconds: retry.expireInSeconds }),
   };
 }
+
+/** pg-boss's own limit for one attempt when a job does not set one. */
+export const DEFAULT_EXPIRE_SECONDS = 900;
 
 export interface QueueOptions {
   /** Connect on first use, so that a queue failure does not stop the process from booting. */
@@ -123,8 +128,15 @@ export class QueueService implements OnModuleInit, OnApplicationShutdown {
     return this.context.run({ jobName: job.name, requestId: jobId }, async () => {
       const started = Date.now();
       this.logger.log({ message: 'job started', ...details });
+      // The signal fires when pg-boss gives up on this attempt, so a retry cannot overlap it.
+      const limit = job.retry.expireInSeconds ?? DEFAULT_EXPIRE_SECONDS;
+      const controller = new AbortController();
+      const timer = setTimeout(
+        () => controller.abort(new Error(`job attempt exceeded ${limit} seconds`)),
+        limit * 1000,
+      );
       try {
-        await job.handle(received.data as T);
+        await job.handle(received.data as T, controller.signal);
       } catch (error) {
         const { message, stack } = error instanceof Error ? error : new Error(String(error));
         this.logger.error(
@@ -138,6 +150,8 @@ export class QueueService implements OnModuleInit, OnApplicationShutdown {
           stack,
         );
         throw error;
+      } finally {
+        clearTimeout(timer);
       }
       this.logger.log({ message: 'job completed', ...details, durationMs: Date.now() - started });
     });

@@ -1,6 +1,7 @@
 {
   "countdown": {
     "daysLeft": "{days} days left",
+    "oneDayLeft": "1 day left",
     "lastDay": "Last day today"
   }
 }

@@ -61,5 +61,7 @@ describe('TranslationService', () => {
     expect(shipped.t('countdown.daysLeft', { lang: 'en', params: { days: 6 } })).toBe(
       '6 days left',
     );
+    expect(shipped.t('countdown.oneDayLeft', { lang: 'en' })).toBe('1 day left');
+    expect(shipped.t('countdown.oneDayLeft')).toBe('1 दिन बाकी');
   });
 });

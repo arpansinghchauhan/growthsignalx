@@ -31,6 +31,7 @@ export function statusForDays(daysLeft: number): RecordStatus {
 export function deadlineLabel(daysLeft: number): string {
   if (daysLeft < 0) return ui.deadline.closed;
   if (daysLeft === 0) return ui.deadline.today;
+  if (daysLeft === 1) return ui.deadline.leftOne;
   return fill(ui.deadline.left, { n: daysLeft });
 }
 
