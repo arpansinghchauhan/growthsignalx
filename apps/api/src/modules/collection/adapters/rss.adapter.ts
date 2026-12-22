@@ -11,7 +11,8 @@ export interface RssOptions {
 /**
  * A source published as one or more RSS/Atom feeds: the source `url` and every `extraUrls` entry.
  * The item is the page the entry links to. One feed that fails does not hide the others, but when
- * every feed fails the first error is raised so the run is recorded as failed.
+ * every feed fails (or an index page names no feed at all) the first error is raised so the run is
+ * recorded as failed.
  */
 export class RssAdapter implements Adapter {
   constructor(
@@ -29,7 +30,12 @@ export class RssAdapter implements Adapter {
       try {
         const body = (await context.http.get(address)).body.toString('utf-8');
         if (this.options.discoverFeeds && !/<(rss|feed)[\s>]/i.test(body)) {
-          feeds.push(...this.options.discoverFeeds(body, address));
+          const found = this.options.discoverFeeds(body, address);
+          // An index page with no feed link is a changed page, not an empty source: say so.
+          if (found.length === 0) {
+            firstError ??= new FetchError('parse', `no feed links found on ${address}`);
+          }
+          feeds.push(...found);
         } else {
           feeds.push(address);
         }

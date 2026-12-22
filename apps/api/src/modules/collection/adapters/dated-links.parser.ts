@@ -17,7 +17,11 @@ export interface DatedLinkOptions {
  * to the previous link (its title and date) and the link text. Text after the last link belongs to no link.
  * A container with a single link gives all its text.
  */
-function contextOf($: cheerio.CheerioAPI, container: Selection, anchorIndex: number): string {
+export function contextOf(
+  $: cheerio.CheerioAPI,
+  container: Selection,
+  anchorIndex: number,
+): string {
   if (container.find('a[href]').length <= 1 || anchorIndex < 0) return cleanText(container.text());
   const index = anchorIndex;
   const copy = container.clone();
