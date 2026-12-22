@@ -11,7 +11,7 @@ Spec: [../../features/Feature004.md](../../features/Feature004.md). Slices: 8. G
 | [GSX-28](GSX-28.md) | Extraction eval harness | #27 | in-review | 2026-12-17 |
 | [GSX-85](GSX-85.md) | Render step hardening (review follow-ups from GSX-23) | #38 | in-review | 2026-12-17 |
 | [GSX-87](GSX-87.md) | Independent render-to-triage integration verification | #51 | in-review | 2026-12-22 |
-| [GSX-89](GSX-89.md) | Renderer: block link rel=prefetch request | pending | in-review | 2026-12-22 |
+| [GSX-89](GSX-89.md) | Renderer: block link rel=prefetch request | #52 | in-review | 2026-12-22 |
 
 ## Follow-ups
 
