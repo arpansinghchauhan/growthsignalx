@@ -50,11 +50,14 @@ export function extractMainText(html: string): string {
 const VIEWPORT = { width: 1280, height: 1600 };
 
 /**
- * Archived HTML with `<base href>` as the first child of `<head>`. A prefix before the doctype
+ * Archived HTML without `<link>` elements and with `<base href>` as the first child of `<head>`. A prefix before the doctype
  * would throw the page into quirks mode, so the page is parsed and the base inserted properly.
  */
 export function withBase(html: string, originUrl: string): string {
   const $ = cheerio.load(html);
+  // Every <link> (stylesheets, icons, preload, prefetch, preconnect) is dropped: all requests are
+  // refused anyway, and Chromium's prefetch gets past `context.route`, so only removal is safe.
+  $('link').remove();
   $('head').prepend(`<base href="${originUrl.replace(/"/g, '&quot;')}">`);
   return $.html();
 }

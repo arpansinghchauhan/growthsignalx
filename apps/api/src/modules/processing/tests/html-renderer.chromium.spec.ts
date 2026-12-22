@@ -63,20 +63,14 @@ run('PlaywrightHtmlRenderer (Chromium)', () => {
     expect(connections - connectionsBefore).toBe(0);
   }, 60_000);
 
-  // GSX-87 finding: Chromium's prefetch bypasses `context.route`, so this request reaches the origin
-  // although the render must never fetch (ADR-0004). `it.failing` passes while it is broken and
-  // fails once the renderer is fixed: then change it to `it`.
-  it.failing(
-    'makes no request for <link rel="prefetch"> (known defect, GSX-87)',
-    async () => {
-      const before = requested.length;
-      const html = Buffer.from(
-        `<!DOCTYPE html><html><head><link rel="prefetch" href="/prefetch.html"></head>` +
-          `<body><p>सूचना</p></body></html>`,
-      );
-      await new PlaywrightHtmlRenderer().render(html, `${origin}/page3`);
-      expect(requested.slice(before)).toEqual([]);
-    },
-    60_000,
-  );
+  // GSX-87 found that Chromium's prefetch bypasses `context.route`; GSX-89 drops every <link> first.
+  it('makes no request for <link rel="prefetch"> (GSX-89)', async () => {
+    const before = requested.length;
+    const html = Buffer.from(
+      `<!DOCTYPE html><html><head><link rel="prefetch" href="/prefetch.html"></head>` +
+        `<body><p>सूचना</p></body></html>`,
+    );
+    await new PlaywrightHtmlRenderer().render(html, `${origin}/page3`);
+    expect(requested.slice(before)).toEqual([]);
+  }, 60_000);
 });
