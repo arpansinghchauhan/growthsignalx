@@ -1,0 +1,22 @@
+# Health checks and alerts (Feature007). Times are IST.
+sourceFailures: 3
+# Sources whose notices expire: they must have succeeded today by expiringDeadlineHourIst.
+expiringSources:
+  - upsssc_notices
+  - uppsc_notices
+expiringDeadlineHourIst: 10
+checklistDeadlineHourIst: 11
+summaryHourIst: 8
+queueBacklog:
+  maxPending: 50
+  minutes: 30
+aiFailures:
+  maxRatio: 0.2
+  windowHours: 6
+  # Fewer AI-processed items than this in the window say nothing about a rate.
+  minSamples: 5
+reviewBacklog:
+  fastHours: 2
+  anyDays: 3
+deadlineWithinDays: 3
+notifyMinIntervalHours: 6

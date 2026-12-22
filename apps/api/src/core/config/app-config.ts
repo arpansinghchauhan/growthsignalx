@@ -50,6 +50,16 @@ export interface ProcessingConfig {
   modelExtract: string;
 }
 
+/** Where health alerts go (Feature007 §5). A channel with a missing value is off. */
+export interface AlertsConfig {
+  /** `SMTP_URL`: `smtp://` or `smtps://` with the credentials in it. */
+  smtpUrl: string | undefined;
+  /** `ALERT_EMAIL_TO`: one address, or several separated by commas. */
+  emailTo: string[];
+  telegramToken: string | undefined;
+  telegramChatId: string | undefined;
+}
+
 const NODE_ENVS = ['development', 'test', 'production'] as const;
 export type NodeEnv = (typeof NODE_ENVS)[number];
 
@@ -65,6 +75,7 @@ export interface AppConfig {
   auth: AuthConfig;
   collection: CollectionConfig;
   processing: ProcessingConfig;
+  alerts: AlertsConfig;
 }
 
 type Env = Record<string, string | undefined>;
@@ -175,6 +186,26 @@ export function loadProcessing(env: Env): ProcessingConfig {
   };
 }
 
+export function loadAlerts(env: Env): AlertsConfig {
+  const smtpUrl = env.SMTP_URL?.trim() || undefined;
+  // Never repeats the value: it holds the SMTP password.
+  if (smtpUrl && (!/^smtps?:\/\//.test(smtpUrl) || !URL.canParse(smtpUrl))) {
+    throw new Error('SMTP_URL must be an smtp:// or smtps:// URL');
+  }
+  if (smtpUrl && /rejectUnauthorized|ignoreTLS/i.test(smtpUrl)) {
+    throw new Error('SMTP_URL must not weaken TLS verification');
+  }
+  return {
+    smtpUrl,
+    emailTo: (env.ALERT_EMAIL_TO ?? '')
+      .split(',')
+      .map((address) => address.trim())
+      .filter(Boolean),
+    telegramToken: env.ALERT_TELEGRAM_TOKEN?.trim() || undefined,
+    telegramChatId: env.ALERT_TELEGRAM_CHAT_ID?.trim() || undefined,
+  };
+}
+
 export function loadConfig(env: Env, rootDir: string): AppConfig {
   const port = Number(env.PORT || 3001);
   if (!Number.isInteger(port) || port <= 0) throw new Error('PORT must be a positive integer');
@@ -189,6 +220,7 @@ export function loadConfig(env: Env, rootDir: string): AppConfig {
     auth: loadAuth(env, nodeEnv),
     collection: loadCollection(env, nodeEnv),
     processing: loadProcessing(env),
+    alerts: loadAlerts(env),
   };
 }
 

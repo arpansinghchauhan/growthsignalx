@@ -7,7 +7,7 @@
 - [ ] Feature004 — Document processing and AI extraction
 - [ ] Feature005 — Intake, review and corrections
 - [ ] Feature006 — Public website (Jaankar Bano edition, with edition resolution built in)
-- [ ] Feature007 — Health monitoring and alerts
+- [x] Feature007 — Health monitoring and alerts
 - [ ] Feature009 — Deployment and operations (production on the India server, backups, uptime, analytics)
 
 Order: 001 → 002 → 003 → 004 → 005 → 006 → 007. Feature006 may start after 004 using seeded records.

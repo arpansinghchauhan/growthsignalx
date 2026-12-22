@@ -18,5 +18,23 @@
   "countdown": {
     "daysLeft": "{days} दिन बाकी",
     "lastDay": "आज आखिरी दिन"
+  },
+  "alerts": {
+    "source_failing": "स्रोत {name} ({key}) लगातार {failures} बार विफल हुआ।",
+    "source_tls": "स्रोत {name} ({key}) का TLS प्रमाणपत्र जाँच में विफल है।",
+    "source_blocked": "स्रोत {name} ({key}) पर कैप्चा या लॉगिन दिख रहा है।",
+    "source_stale": "स्रोत {name} ({key}) से {hours} घंटे से अधिक समय से कुछ नया नहीं मिला।",
+    "expiring_source_missed": "{date} को {name} ({key}) की दैनिक जाँच समय पर सफल नहीं हुई। इसकी सूचनाएँ हट जाती हैं।",
+    "queue_backlog": "{count} कार्य {minutes} मिनट से अधिक समय से कतार में हैं।",
+    "ai_failures": "पिछले {hours} घंटों में {total} में से {failed} AI निष्कर्षण विफल हुए।",
+    "review_backlog": "समीक्षा बाकी: तेज़ लेन के {fast} और पुराने {old} रिकॉर्ड।",
+    "checklist_missed": "आज की सुबह की चेकलिस्ट पूरी नहीं हुई: {cities}।",
+    "deadline_soon_unpublished": "{count} अप्रकाशित रिकॉर्ड की अंतिम तारीख {days} दिन के भीतर है।",
+    "summary": "{count} अलर्ट अब भी खुले हैं:",
+    "test": "यह परीक्षण संदेश है। अलर्ट चैनल काम कर रहा है।",
+    "subjectWarning": "चेतावनी",
+    "subjectCritical": "गंभीर अलर्ट",
+    "subjectSummary": "खुले अलर्ट का दैनिक सार",
+    "subjectTest": "परीक्षण संदेश"
   }
 }

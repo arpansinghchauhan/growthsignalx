@@ -34,6 +34,10 @@ Paginated lists: `data: { "items": [], "total": 0, "page": 1, "limit": 20 }`.
 | AI_OUTPUT_INVALID | 502 | The model answer failed schema validation after the first try and 2 retries; the intake item becomes `failed` (never reaches a client: stored in `IntakeItem.error`) |
 | SCREENSHOT_REQUIRED | 422 | A link from an `official_social` source without a screenshot (GSX-29) |
 | CHECKLIST_ITEM_NOT_FOUND | 404 | No live checklist line with that id |
+| ALERT_NOT_FOUND | 404 | No health alert with that id |
+| ALERT_RESOLVED | 409 | The alert is already resolved and cannot be acknowledged |
+| ALERT_CHANGED | 409 | The alert changed while it was being acknowledged; try again |
+| NOTIFICATIONS_NOT_CONFIGURED | 409 | Neither email nor Telegram is configured |
 | RECORD_LOCKED | 409 | Another editor holds the 30 minute review lock; details `lockedBy` (name), `lockedUntil` (GSX-30) |
 | RECORD_INVALID_TRANSITION | 409 | The record is not in `draft` or `in_review` |
 | RECORD_CHANGED | 409 | The `revision` sent with an edit or verify is not the record's current one; reload |
@@ -120,6 +124,14 @@ All need the editor role. An editor acts only on their cities' records and on `u
 | POST | `/admin/review/records/:id/open` | Set `in_review`, take or refresh the lock, return the screen's data (fields, evidence, signed page images) | → `ReviewRecordDto` |
 | PATCH | `/admin/review/records/:id/fields/:field` | New value with its evidence and the screen's `revision`; moves `version`, clears the personal-data certificate | `EditFieldDto` → `ReviewRecordDto` |
 | POST | `/admin/review/records/:id/fields/:field/verify` | Mark the field's evidence verified or not | `VerifyFieldDto` → `ReviewRecordDto` |
+
+## Health monitoring (Feature007 §6, GSX-39)
+| Method | Path | Auth | Min role | Description | DTOs |
+|---|---|---|---|---|---|
+| GET | `/admin/health/summary` | Required | viewer | Alert counts, source health, queue depth, review backlog, the user's cities; `city` filter | `HealthSummaryQueryDto` → `HealthSummaryDto` |
+| GET | `/admin/health/alerts` | Required | viewer | Alerts filtered by `status`, `kind`, `source`, `city` | `ListAlertsQueryDto` → `HealthAlertPageDto` |
+| POST | `/admin/health/alerts/:id/ack` | Required | editor | Acknowledge; a repeat changes nothing | → `HealthAlertDto` |
+| POST | `/admin/health/test-notification` | Required | admin | Send a test message to the configured channels | → `TestNotificationDto` |
 
 ## Planned endpoint groups
 | Group | Feature | Prefix |
