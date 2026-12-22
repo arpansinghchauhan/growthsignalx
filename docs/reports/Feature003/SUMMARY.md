@@ -13,7 +13,7 @@ Spec: [../../features/Feature003.md](../../features/Feature003.md). Slices: 10. 
 | [GSX-81](GSX-81.md) | Collection wiring: scheduler enqueues fetch jobs, admin sources endpoints and page, Playwright helper | pending | in-review | 2026-12-17 |
 | [GSX-82](GSX-82.md) | Collector hardening: SSRF guard, streamed size cap, atomic run recording, robots refusal per item | pending | in-review | 2026-12-17 |
 | [GSX-83](GSX-83.md) | Harden Kanpur HTML parsers and link handling (review follow-ups from GSX-20) | pending | in-review | 2026-12-17 |
-| [GSX-84](GSX-84.md) | Harden the GSX-21 parsers (review follow-ups) | pending | in-review | 2026-12-22 |
+| [GSX-84](GSX-84.md) | Harden the GSX-21 parsers (review follow-ups) | #50 | in-review | 2026-12-22 |
 
 ## Follow-ups
 

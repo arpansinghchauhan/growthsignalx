@@ -2,7 +2,7 @@
 
 - Feature: Feature003
 - Jira: GSX-84
-- PR: pending
+- PR: #50
 - Status: in-review
 - Date: 2026-12-22
 
