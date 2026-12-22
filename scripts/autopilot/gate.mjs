@@ -21,6 +21,7 @@ import * as gh from '../review/gh.mjs';
 import { summariseChecks } from '../review/lib.mjs';
 import {
   classifyAuthoredChanges,
+  correctionRelease,
   exitCodeFor,
   externalReviewState,
   MAX_CORRECTION_ATTEMPTS,
@@ -45,6 +46,7 @@ import {
   fixturesEnabled,
   getActorAccountId,
   getIssue,
+  getLabelEvents,
   searchIssues,
 } from './jira.mjs';
 
@@ -189,26 +191,36 @@ const attemptsFor = (pr) => (key) =>
   ledger.corrections.find((c) => c.pr === pr && c.review === key)?.attempts ?? 0;
 
 /** The PR against its independent review. Anything unreadable is `unreadable`, which no gate treats as clear. */
-async function externalState(prNumber, headSha) {
+// Verdicts count only with provenance (external-review.lib trustedItem): the GitHub review id, commit and header agree on the
+// full SHA and the owner attested the review on the ticket. Both come from here, never from the comment text alone.
+async function externalState(prNumber, headSha, ticket, issue) {
   try {
     const slug = gh.repoSlug();
     const items = [
       ...gh.prReviews(slug, prNumber).map((r) => ({
         id: `review-${r.id}`,
+        kind: 'review',
+        reviewId: r.id,
+        commitId: r.commit_id,
+        state: r.state,
         at: r.submitted_at,
         body: r.body,
         url: r.html_url,
       })),
       ...gh.prComments(slug, prNumber).map((c) => ({
         id: c.html_url,
+        kind: 'comment',
         at: c.created_at,
         body: c.body,
         url: c.html_url,
       })),
     ];
+    const jiraIssue = issue ?? (ticket ? await getIssue(ticket) : null);
     return externalReviewState({
       items,
       head: headSha,
+      jiraComments: jiraIssue?.comments ?? [],
+      ownerAccountId: identity.ownerAccountId,
       correctionFor: (blocked, head) => correctionEvidence(prNumber, blocked, head),
       attemptsFor: attemptsFor(prNumber),
     });
@@ -227,12 +239,29 @@ const brief = ({ state, url, reviewHead, at, attempts }) => ({
   attempts,
 });
 
-/** Jira view of a ticket whose PR an independent BLOCK has returned to development. Done stays Done. */
-const releasedForCorrection = (issue) => ({
-  ...issue,
-  status: /^done$/i.test(issue.status) ? issue.status : 'In Progress',
-  labels: issue.labels.filter((l) => l !== 'needs-owner'),
-});
+/**
+ * May an independent BLOCK return this ticket to development? Only from To Do / In Progress / In Review, and a needs-owner
+ * label is cleared only when the runner itself set it as this PR's handoff (correctionRelease). Never throws: unreadable
+ * evidence keeps the ticket where it is.
+ */
+async function releaseFor(pr, j) {
+  try {
+    const labelEvents = j.issue.labels.includes('needs-owner')
+      ? await getLabelEvents(j.issue.key)
+      : null;
+    return correctionRelease({
+      issue: j.issue,
+      labelEvents,
+      comments: j.issue.comments,
+      actorAccountId: identity.actorAccountId,
+      ownerAccountId: identity.ownerAccountId,
+      pr: pr.number,
+      branch: pr.headRefName,
+    });
+  } catch (e) {
+    return { ok: false, reason: `ticket evidence unreadable: ${String(e.message).slice(0, 100)}` };
+  }
+}
 
 // After correction-ready the ticket sits In Review awaiting the reviewer. Once the reviewer passes the exact head, that
 // status must not stop the standing merge path for a PR the runner itself took through correction. Only the status is
@@ -258,20 +287,25 @@ async function eligiblePrs() {
       isStanding(auth) ||
       ledger.started.includes(p.ticket) ||
       ledger.started.length < auth.maxTickets;
-    const ext = await externalState(p.number, p.headRefOid);
+    const ext = await externalState(p.number, p.headRefOid, p.ticket, j.issue);
     if (ext.state === 'correction-needed') {
-      // The independent BLOCK returns the PR to development whatever Jira shows (In Review, needs-owner), without an
-      // owner prompt. Dependencies, scope and the ledger are still checked exactly as for any other ticket.
-      if (
-        inGrant &&
-        ticketEligible(auth, ledger, p.ticket, releasedForCorrection(j.issue), j.deps).ok
-      )
+      // A verified independent BLOCK returns the PR to development from In Review (and from a needs-owner hold the runner
+      // itself set for this PR) without an owner prompt. Owner holds, terminal statuses and open WRITER claims stay put.
+      // Dependencies, scope and the ledger are still checked exactly as for any other ticket.
+      const rel = await releaseFor(p, j);
+      if (inGrant && rel.ok && ticketEligible(auth, ledger, p.ticket, rel.issue, j.deps).ok)
         mine.push({ ...p, mode: 'correction', external: brief(ext) });
       continue;
     }
-    // Waiting for the reviewer, exhausted, unreadable: nothing the runner may usefully do; never spin on it.
+    // Waiting for the reviewer, exhausted, unverified, unreadable: nothing the runner may usefully do; never spin on it.
     if (
-      ['awaiting-review', 'correction-exhausted', 'unparseable', 'unreadable'].includes(ext.state)
+      [
+        'awaiting-review',
+        'correction-exhausted',
+        'unparseable',
+        'unverified',
+        'unreadable',
+      ].includes(ext.state)
     )
       continue;
     const issue =
@@ -351,8 +385,8 @@ try {
       break;
     }
     case 'external-review': {
-      const pr = gh.prView(arg, 'number,headRefOid');
-      const ext = await externalState(pr.number, pr.headRefOid);
+      const pr = gh.prView(arg, 'number,headRefName,headRefOid');
+      const ext = await externalState(pr.number, pr.headRefOid, ticketOfBranch(pr.headRefName));
       // The review text is only printed by begin-correction, where the runner needs it.
       out({ pr: pr.number, head: pr.headRefOid, ...ext, body: undefined }, exitCodeFor(ext.state));
       break;
@@ -367,7 +401,8 @@ try {
         !ticketInScope(auth, t)
       )
         out({ ok: false, reason: 'PR is not an open, authorized PR on the granted base' }, 1);
-      const ext = await externalState(pr.number, pr.headRefOid);
+      let j = await jiraFor(t);
+      const ext = await externalState(pr.number, pr.headRefOid, t, j.issue);
       if (ext.state !== 'correction-needed')
         out(
           {
@@ -377,8 +412,9 @@ try {
           },
           1,
         );
-      let j = await jiraFor(t);
-      const e = ticketEligible(auth, ledger, t, releasedForCorrection(j.issue), j.deps);
+      const rel = await releaseFor(pr, j);
+      if (!rel.ok) out({ ok: false, reason: `not released for correction: ${rel.reason}` }, 1);
+      const e = ticketEligible(auth, ledger, t, rel.issue, j.deps);
       if (!e.ok) out({ ok: false, reason: e.reason }, 1);
       // Count the attempt first: a run that dies half way still counts, so the loop is bounded.
       const entry = ledger.corrections.find(
@@ -393,8 +429,7 @@ try {
       ledger.corrections = [...ledger.corrections.filter((c) => c !== entry), entry];
       save();
       const acts = [];
-      if (j.issue.labels.includes('needs-owner'))
-        acts.push({ type: 'unlabel', label: 'needs-owner' });
+      if (rel.clearsHold) acts.push({ type: 'unlabel', label: 'needs-owner' });
       if (!/^in progress$/i.test(j.issue.status))
         acts.push({ type: 'transition', to: 'In Progress' });
       acts.push({
@@ -432,7 +467,7 @@ try {
         !ticketInScope(auth, t)
       )
         out({ ok: false, reason: 'PR is not an open, authorized PR on the granted base' }, 1);
-      const ext = await externalState(pr.number, pr.headRefOid);
+      const ext = await externalState(pr.number, pr.headRefOid, t);
       if (!(ext.state === 'awaiting-review' && ext.verdict === 'BLOCK'))
         out(
           {
@@ -512,7 +547,9 @@ try {
       }
       const t = ticketOfBranch(ctx.pr.headRefName);
       let jira = t && ticketInScope(auth, t) ? await jiraFor(t).catch(() => null) : null;
-      const external = fx ? undefined : await externalState(ctx.pr.number, ctx.pr.headRefOid);
+      const external = fx
+        ? undefined
+        : await externalState(ctx.pr.number, ctx.pr.headRefOid, t, jira?.issue);
       if (jira && external?.state === 'clear' && viaCorrection(ctx.pr.number))
         jira = { ...jira, issue: reviewedInReview(jira.issue) };
       const r = evaluateMerge({ ...ctx, auth, ledger, ws, jira, identity, external });

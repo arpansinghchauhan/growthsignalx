@@ -60,6 +60,49 @@ export async function getIssue(key) {
   return { ...result, commentsComplete: true };
 }
 
+/**
+ * Who added or removed which labels, oldest first: [{at, accountId, added[], removed[]}]. Throws when the history cannot
+ * be read completely, which callers treat as "origin unknown" (the hold stays).
+ */
+export async function getLabelEvents(key) {
+  const fx = fixture();
+  if (fx) {
+    if (!fx[key]) throw new Error(`fixture has no ${key}`);
+    return fx[key].labelEvents ?? null;
+  }
+  const id = encodeURIComponent(key);
+  const events = [];
+  let startAt = 0;
+  for (;;) {
+    const page = await call(
+      'GET',
+      `/rest/api/3/issue/${id}/changelog?startAt=${startAt}&maxResults=100`,
+    );
+    if (!Array.isArray(page?.values) || typeof page.total !== 'number')
+      throw new Error('Jira changelog page is malformed');
+    for (const h of page.values) {
+      const items = (h.items ?? []).filter((i) => i.field === 'labels');
+      if (!items.length) continue;
+      const split = (s) =>
+        String(s ?? '')
+          .split(/\s+/)
+          .filter(Boolean);
+      const before = new Set(items.flatMap((i) => split(i.fromString)));
+      const after = new Set(items.flatMap((i) => split(i.toString)));
+      events.push({
+        at: h.created,
+        accountId: h.author?.accountId ?? null,
+        added: [...after].filter((l) => !before.has(l)),
+        removed: [...before].filter((l) => !after.has(l)),
+      });
+    }
+    startAt += page.values.length;
+    if (startAt >= page.total) break;
+    if (!page.values.length) throw new Error('Jira changelog is incomplete');
+  }
+  return events;
+}
+
 export async function getActorAccountId() {
   if (fixturesEnabled()) return 'fixture-executor';
   const actor = await call('GET', '/rest/api/3/myself');

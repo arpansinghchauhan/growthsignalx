@@ -119,15 +119,115 @@ function Test-LockHeld([string]$path) {
   }
   return $true
 }
-# Restart only an unclean death. $f: stopExists, lockHeld, taskState, status (state.json), terminal, recentRestarts, maxRestarts.
+# Restart only an unclean death, and only on evidence that is readable and unambiguous. $f: stopExists, lockHeld, taskState,
+# status (state.json), terminal, recentRestarts, maxRestarts, plus the fail-closed problems found while gathering the facts:
+# stateProblem (state.json present but unreadable or of an unknown shape), historyProblem (watchdog.json present but corrupt),
+# orphanProblem (a process that may still be the dead runner's writer). Any problem holds: no restart, nothing overwritten.
 function Get-WatchdogDecision($f) {
   if ($f.stopExists) { return @{ action = 'none'; reason = 'STOP is present' } }
   if ($f.lockHeld) { return @{ action = 'none'; reason = 'a runner holds the LOCK' } }
   if ("$($f.taskState)" -eq 'Running') { return @{ action = 'none'; reason = 'the task is running (launcher alive or starting)' } }
+  if ($f.stateProblem) { return @{ action = 'hold'; reason = "runner state is ambiguous ($($f.stateProblem)); not restarting on a guess, the owner must look" } }
   if (-not $f.status) { return @{ action = 'none'; reason = 'no runner state yet: the first start is an owner action' } }
   if ("$($f.status)" -eq 'finished') { return @{ action = 'none'; reason = "the runner finished cleanly ($($f.terminal)); that needs the owner and is never restarted automatically" } }
+  if ($f.historyProblem) { return @{ action = 'hold'; reason = "restart history is unreliable ($($f.historyProblem)); not restarting without knowing how often it already restarted. The file was left as it is" } }
   if ([int]$f.recentRestarts -ge [int]$f.maxRestarts) { return @{ action = 'hold'; reason = "$($f.recentRestarts) automatic restarts in the last hour did not keep it alive; the owner must look" } }
+  if ($f.orphanProblem) { return @{ action = 'hold'; reason = "$($f.orphanProblem); not starting a second writer" } }
   return @{ action = 'start'; reason = "the runner died without a clean finish (last status '$($f.status)')" }
+}
+
+$script:KnownStatuses = 'running', 'idle', 'idle-waiting', 'waiting-retry', 'waiting-memory', 'waiting-limit', 'waiting-crash', 'finished'
+# A JSON object file that may be absent but must not be damaged. A read that races the writer is tried twice.
+function Read-JsonStrict([string]$path) {
+  if (-not (Test-Path $path)) { return @{ ok = $true; missing = $true; value = $null } }
+  for ($i = 0; $i -lt 2; $i++) {
+    try {
+      $raw = [IO.File]::ReadAllText($path)
+      if (-not $raw.Trim()) { throw 'empty file' }
+      if (-not $raw.TrimStart().StartsWith('{')) { throw 'not a JSON object' }   # Windows PowerShell wraps a JSON array in an object, so look at the text
+      $v = $raw | ConvertFrom-Json
+      if ($null -eq $v -or $v -isnot [pscustomobject]) { throw 'not a JSON object' }
+      return @{ ok = $true; missing = $false; value = $v }
+    } catch { $why = "$($_.Exception.Message)"; if ($i -eq 0) { Start-Sleep -Milliseconds 500 } }
+  }
+  return @{ ok = $false; missing = $false; value = $null; reason = $why }
+}
+# Restart times inside the last hour; every entry must parse and none may lie in the future (a clock that went backwards
+# would hide earlier restarts). Anything else makes the history unreliable.
+function Get-RestartHistory($w, [datetime]$asOf) {
+  $times = @()
+  if ($null -ne $w -and $null -ne $w.restarts) {
+    foreach ($e in @($w.restarts)) {
+      $t = [datetime]::MinValue
+      if (-not [datetime]::TryParseExact("$e", 's', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$t)) { return @{ ok = $false; reason = "entry '$e' is not a timestamp" } }
+      if ($t -gt $asOf.AddMinutes(5)) { return @{ ok = $false; reason = "entry '$e' is in the future" } }
+      $times += $t
+    }
+  }
+  return @{ ok = $true; all = @($times | Where-Object { $_ -gt $asOf.AddHours(-24) }); recent = @($times | Where-Object { $_ -gt $asOf.AddHours(-1) }) }
+}
+# Children of a dead runner. The runner starts `claude -p "Follow the autopilot instructions ..." --session-id|--resume <id>`
+# and records that id in state.json, so a live process whose command line carries that id and that prompt is positively the
+# abandoned child; closing the console or killing the launcher does not always take it down. Returns the pids that may be
+# closed (positively verified) or a problem (anything that mentions the session but cannot be verified: it is left alone).
+function Get-OrphanVerdict($state, $procs, [int]$self, [datetime]$asOf) {
+  $sid = "$($state.sessionId)"
+  if (-not $sid) {
+    if ("$($state.status)" -eq 'running') { return @{ kill = @(); problem = 'state says a run was in progress but records no session, so its child cannot be identified' } }
+    return @{ kill = @(); problem = $null }
+  }
+  $started = [datetime]::MinValue
+  $haveStart = [datetime]::TryParseExact("$($state.startedAt)", 's', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$started)
+  $kill = @(); $problem = $null
+  foreach ($p in @($procs)) {
+    if ([int]$p.ProcessId -eq $self) { continue }
+    $cl = "$($p.CommandLine)"
+    if ($cl.IndexOf($sid, [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+    $name = "$($p.Name)".ToLower()
+    $created = $null; try { $created = [datetime]$p.CreationDate } catch {}
+    $isClaude = ($name -in 'claude.exe', 'node.exe', 'claude') -and ($cl -match 'Follow the autopilot instructions provided on stdin')
+    $afterStart = $haveStart -and $created -and ($created -ge $started.AddMinutes(-2))
+    if ($isClaude -and $afterStart) { $kill += [int]$p.ProcessId }
+    else { $problem = "process $($p.ProcessId) ($name) mentions the abandoned run's session but is not positively the runner's claude child"; break }
+  }
+  if ($problem) { $kill = @() }
+  return @{ kill = $kill; problem = $problem }
+}
+function Write-FileAtomic([string]$path, [string]$text) {
+  $tmp = "$path.tmp"
+  [IO.File]::WriteAllText($tmp, $text, (New-Object Text.UTF8Encoding($false)))
+  if (Test-Path $path) { [IO.File]::Replace($tmp, $path, [NullString]::Value) } else { [IO.File]::Move($tmp, $path) }
+}
+# Everything `ensure` decides, without side effects: reads the state directory, asks `$getProcs` for processes only when a
+# restart is otherwise due. Returns decision, the history to persist (null = leave the file untouched), pids to close.
+function Get-EnsurePlan([string]$state, [string]$taskState, [datetime]$asOf, [int]$max, [scriptblock]$getProcs, [int]$self = $PID) {
+  $facts = @{ stopExists = (Test-Path (Join-Path $state 'STOP')); lockHeld = (Test-LockHeld (Join-Path $state 'LOCK')); taskState = $taskState; status = $null; terminal = $null; recentRestarts = 0; maxRestarts = $max }
+  $s = Read-JsonStrict (Join-Path $state 'state.json')
+  $sv = $null
+  if (-not $s.ok) { $facts.stateProblem = "state.json is unreadable: $($s.reason)" }
+  elseif (-not $s.missing) {
+    $sv = $s.value
+    if (-not $sv.status -or $script:KnownStatuses -notcontains "$($sv.status)") { $facts.stateProblem = "state.json has an unknown status '$($sv.status)'" }
+    else { $facts.status = "$($sv.status)"; $facts.terminal = "$($sv.terminal)" }
+  }
+  $wf = Join-Path $state 'watchdog.json'
+  $w = Read-JsonStrict $wf
+  $hist = $null
+  if (-not $w.ok) { $facts.historyProblem = "watchdog.json is unreadable: $($w.reason)" }
+  else {
+    $hist = Get-RestartHistory $w.value $asOf
+    if (-not $hist.ok) { $facts.historyProblem = "watchdog.json: $($hist.reason)"; $hist = $null } else { $facts.recentRestarts = $hist.recent.Count }
+  }
+  $kill = @()
+  $d = Get-WatchdogDecision $facts
+  if (-not $facts.stateProblem -and -not $facts.historyProblem -and $facts.status -and $facts.status -ne 'finished' -and -not $facts.stopExists -and -not $facts.lockHeld -and "$taskState" -ne 'Running' -and [int]$facts.recentRestarts -lt $max) {
+    $ov = Get-OrphanVerdict $sv $(if ($getProcs) { & $getProcs } else { @() }) $self $asOf
+    if ($ov.problem) { $facts.orphanProblem = $ov.problem } else { $kill = @($ov.kill) }
+    $d = Get-WatchdogDecision $facts
+  }
+  $persist = $null
+  if ($hist) { $persist = [ordered]@{ restarts = @($hist.all | ForEach-Object { $_.ToString('s') }); lastAction = $d.action; at = $asOf.ToString('s') } }
+  return @{ decision = $d; persist = $persist; kill = $(if ($d.action -eq 'start') { $kill } else { @() }); recent = $facts.recentRestarts }
 }
 
 if ($DotSource) { return }
@@ -189,26 +289,44 @@ switch ($Command) {
   'ensure' {
     $state = Resolve-StateDir
     $wf = Join-Path $state 'watchdog.json'
+    $alertFile = Join-Path $state 'watchdog.alert'
     $stamp = Get-Date
-    $w = $null; if (Test-Path $wf) { try { $w = Get-Content $wf -Raw | ConvertFrom-Json } catch {} }
-    $recent = @(); if ($w -and $w.restarts) { $recent = @($w.restarts | ForEach-Object { [datetime]$_ } | Where-Object { $_ -gt $stamp.AddHours(-1) }) }
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
     if (-not $task) { return }
-    $status = $null; $terminal = $null
-    $sf = Join-Path $state 'state.json'
-    if (Test-Path $sf) { try { $s0 = Get-Content $sf -Raw | ConvertFrom-Json; $status = $s0.status; $terminal = $s0.terminal } catch { $status = 'unreadable' } }
-    $d = Get-WatchdogDecision @{ stopExists = (Test-Path (Join-Path $state 'STOP')); lockHeld = (Test-LockHeld (Join-Path $state 'LOCK')); taskState = $task.State; status = $status; terminal = $terminal; recentRestarts = $recent.Count; maxRestarts = $WatchdogMaxRestartsPerHour }
-    $last = if ($w) { "$($w.lastAction)" } else { '' }
-    $new = [ordered]@{ restarts = @($recent | ForEach-Object { $_.ToString('s') }); lastAction = $d.action; at = $stamp.ToString('s') }
-    if ($d.action -eq 'start') {
-      $i = Get-ScheduledTaskInfo -TaskName $TaskName
-      Write-Log ("watchdog: {0}; task result 0x{1:X8}, last run {2:s}. Restarting the task: the runner removes the stale LOCK and settles the interrupted run itself (restart {3} of {4} this hour)." -f $d.reason, [uint32]$i.LastTaskResult, $i.LastRunTime, ($recent.Count + 1), $WatchdogMaxRestartsPerHour)
-      $new.restarts = @($new.restarts) + @($stamp.ToString('s'))
-      Start-ScheduledTask -TaskName $TaskName
-    } elseif ($d.action -eq 'hold' -and $last -ne 'hold') {
-      Write-Log "watchdog: $($d.reason). Not restarting again this hour."
+    $plan = Get-EnsurePlan $state "$($task.State)" $stamp $WatchdogMaxRestartsPerHour { @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Select-Object ProcessId, ParentProcessId, Name, CommandLine, CreationDate) }
+    $d = $plan.decision
+    # An owner-attention condition is logged once per distinct reason, not every five minutes.
+    $prevAlert = ''; if (Test-Path $alertFile) { try { $prevAlert = [IO.File]::ReadAllText($alertFile).Trim() } catch {} }
+    if ($d.action -eq 'hold') {
+      if ($prevAlert -ne $d.reason) { Write-Log "watchdog: $($d.reason)."; try { [IO.File]::WriteAllText($alertFile, $d.reason) } catch {} }
+    } elseif ($prevAlert) { Remove-Item $alertFile -Force -ErrorAction SilentlyContinue }
+    $go = ($d.action -eq 'start')
+    if ($go -and $plan.kill.Count) {
+      # Abandoned child of the dead runner: positively identified by its recorded session and prompt, closed by pid, and the
+      # restart waits until it is gone. A process that stays alive means a second writer would run, so nothing is started.
+      foreach ($id in $plan.kill) {
+        # Look again immediately before closing: the pid must still be that very claude run, not a process that reused it.
+        $now1 = Get-CimInstance Win32_Process -Filter "ProcessId=$id" -ErrorAction SilentlyContinue
+        if (-not $now1) { continue }
+        if ("$($now1.CommandLine)" -notmatch 'Follow the autopilot instructions provided on stdin') { Write-Log "watchdog: pid $id is no longer the runner's claude child; left alone and not restarting."; $go = $false; break }
+        Write-Log "watchdog: closing abandoned runner child pid $id (session recorded in state.json) before restarting."
+        Stop-Process -Id $id -Force -ErrorAction SilentlyContinue
+      }
+      $deadline = (Get-Date).AddSeconds(15)
+      while ((Get-Date) -lt $deadline -and @($plan.kill | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }).Count) { Start-Sleep -Milliseconds 500 }
+      $left = @($plan.kill | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
+      if ($go -and $left.Count) { Write-Log "watchdog: abandoned runner child pid $($left -join ',') is still alive; not starting a second writer."; $go = $false }
     }
-    ($new | ConvertTo-Json) | Set-Content -Path $wf -Encoding UTF8
+    # The history is rewritten atomically, and only when it was readable: a damaged file is never replaced with an empty one.
+    if ($plan.persist) {
+      if ($go) { $plan.persist.restarts = @($plan.persist.restarts) + @($stamp.ToString('s')) }
+      Write-FileAtomic $wf (($plan.persist | ConvertTo-Json))
+    }
+    if ($go) {
+      $i = Get-ScheduledTaskInfo -TaskName $TaskName
+      Write-Log ("watchdog: {0}; task result 0x{1:X8}, last run {2:s}. Restarting the task: the runner removes the stale LOCK and settles the interrupted run itself (restart {3} of {4} this hour)." -f $d.reason, [uint32]$i.LastTaskResult, $i.LastRunTime, ($plan.recent + 1), $WatchdogMaxRestartsPerHour)
+      Start-ScheduledTask -TaskName $TaskName
+    }
     if ($script:logWriter) { $script:logWriter.Dispose() }
   }
   'uninstall' {
