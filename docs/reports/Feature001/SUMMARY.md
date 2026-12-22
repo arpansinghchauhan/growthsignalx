@@ -15,7 +15,7 @@ Spec: [../../features/Feature001.md](../../features/Feature001.md). Slices: 12. 
 | [GSX-59](GSX-59.md) | Foundation hardening | #8 | merged | 2026-12-15 |
 | [GSX-73](GSX-73.md) | Slug spellings: more loanwords and Kanpur localities | #29 | in-review | 2026-12-17 |
 | [GSX-75](GSX-75.md) | Cities and editions: non-blocking findings from the review of PR #7 | #30 | in-review | 2026-12-17 |
-| [GSX-76](GSX-76.md) | Web shell follow-ups from the GSX-14 review | pending | in-review | 2026-12-22 |
+| [GSX-76](GSX-76.md) | Web shell follow-ups from the GSX-14 review | #49 | in-review | 2026-12-22 |
 
 ## Follow-ups
 
