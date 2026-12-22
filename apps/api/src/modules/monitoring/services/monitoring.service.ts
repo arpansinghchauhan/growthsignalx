@@ -57,6 +57,8 @@ export class MonitoringService {
     const holding = new Set(findings.map((f) => keyOf(f.kind, f.sourceId)));
     for (const alert of await this.alerts.findUnresolved()) {
       if (holding.has(keyOf(alert.kind, alert.sourceId)) || held.includes(alert.kind)) continue;
+      // Seen after this pass read the system (a fetch failed meanwhile): the next pass judges it.
+      if (alert.lastSeenAt > now) continue;
       if (await this.resolve(alert.id, now)) result.resolved++;
     }
     result.notified = await this.notifications.dispatch(now);

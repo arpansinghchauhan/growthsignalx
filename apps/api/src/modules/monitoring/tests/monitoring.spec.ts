@@ -130,6 +130,17 @@ describe('alerts and notifications (Feature007 §§3-5, 9)', () => {
     expect(channel.sent).toHaveLength(1);
   });
 
+  it('does not resolve an alert raised after the check read the system', async () => {
+    const { monitoring, alerts, snapshots } = harness();
+    snapshots.sourceRows = [sourceState({ lastErrorKind: 'tls' })];
+    await monitoring.checkSource('s1', later(0.1));
+
+    snapshots.sourceRows = [sourceState()];
+    expect((await monitoring.runChecks(NOON)).resolved).toBe(0);
+    expect((await monitoring.runChecks(later(1))).resolved).toBe(1);
+    expect(alerts.rows).toHaveLength(1);
+  });
+
   it('never lets a failing check break the fetch run that emitted the event', async () => {
     const { monitoring, snapshots } = harness();
     snapshots.sources = () => Promise.reject(new Error('database down'));

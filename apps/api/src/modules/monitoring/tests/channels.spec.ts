@@ -1,5 +1,5 @@
 import { loadAlerts } from '../../../core/config/app-config';
-import { buildChannels, emailChannel, telegramChannel } from '../services/channels';
+import { buildChannels, emailChannel, needsStartTls, telegramChannel } from '../services/channels';
 import {
   CHECK_INTERVAL_MS,
   MonitoringSchedulerService,
@@ -24,6 +24,12 @@ describe('notification channels (Feature007 §5)', () => {
     expect(() => loadAlerts({ SMTP_URL: 'http://u:secret@x' })).toThrow(/smtp/);
     expect(() => loadAlerts({ SMTP_URL: `${SMTP}?tls.rejectUnauthorized=false` })).toThrow(/TLS/);
     expect(() => loadAlerts({ SMTP_URL: 'http://u:secret@x' })).not.toThrow(/secret/);
+  });
+
+  it('requires TLS from a remote smtp server', () => {
+    expect(needsStartTls(SMTP)).toBe(true);
+    expect(needsStartTls('smtps://u:p@mail.example.org:465')).toBe(false);
+    expect(needsStartTls('smtp://localhost:1025')).toBe(false);
   });
 
   it('sends mail from the SMTP account and hides what the server said on failure', async () => {

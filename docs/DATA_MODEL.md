@@ -260,7 +260,7 @@ An editor's tick of one line for one day. **Append-only**, enforced by triggers:
 | createdAt | timestamptz | |
 
 ### HealthAlert (Feature007 §3, GSX-39)
-An alert for a source or the system. Mutable, audit fields, soft delete. `resolved` means the condition cleared and the row stays as history; `deletedAt` hides a row from the lists. **Table only.**
+An alert for a source or the system. Mutable, audit fields, soft delete. `resolved` means the condition cleared and the row stays as history; `deletedAt` hides a row from the lists.
 
 | Field | Type | Notes |
 |---|---|---|

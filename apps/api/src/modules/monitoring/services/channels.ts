@@ -22,9 +22,16 @@ export interface MailSender {
   }): Promise<unknown>;
 }
 
+/** A plain `smtp://` server must upgrade to TLS before the password is sent; only this machine may not. */
+export function needsStartTls(url: string): boolean {
+  const { protocol, hostname } = new URL(url);
+  return protocol === 'smtp:' && !['localhost', '127.0.0.1', '[::1]'].includes(hostname);
+}
+
 function smtpSender(url: string): MailSender {
   return createTransport({
     url,
+    requireTLS: needsStartTls(url),
     connectionTimeout: TIMEOUT_MS,
     greetingTimeout: TIMEOUT_MS,
     socketTimeout: TIMEOUT_MS,
