@@ -65,6 +65,8 @@ export interface AppConfig {
   auth: AuthConfig;
   collection: CollectionConfig;
   processing: ProcessingConfig;
+  /** `ELECTION_SILENCE=true` blocks publishing records tagged `election` (Feature005 §6 rule 4). */
+  electionSilence: boolean;
 }
 
 type Env = Record<string, string | undefined>;
@@ -189,6 +191,7 @@ export function loadConfig(env: Env, rootDir: string): AppConfig {
     auth: loadAuth(env, nodeEnv),
     collection: loadCollection(env, nodeEnv),
     processing: loadProcessing(env),
+    electionSilence: env.ELECTION_SILENCE?.trim().toLowerCase() === 'true',
   };
 }
 

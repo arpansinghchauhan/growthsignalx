@@ -56,6 +56,10 @@ beforeEach(() => {
         const user = { id: 'u1', name: 'Name', role: 'editor', mustChangePassword: false };
         return Promise.resolve(ok({ accessToken: 't', expiresIn: 900, user }));
       }
+      // The edition copies tab has its own tests (admin-edition-copies.test.tsx).
+      if (path.endsWith('/edition-copies')) {
+        return Promise.resolve(ok({ recordId: 'r1', version: 1, revision: 'x', editions: [] }));
+      }
       calls.push({ path, method, body: init.body as string | undefined });
       return Promise.resolve(respond(path, method));
     }),

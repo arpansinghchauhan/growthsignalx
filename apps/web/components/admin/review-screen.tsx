@@ -1,11 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import hi from '../../i18n/hi.json';
 import { ApiError, type ReviewField, type ReviewRecord } from '../../lib/admin-api';
 import { fill } from '../../lib/ui-text';
 import { useAuth } from './auth-provider';
+import { EditionCopiesTab } from './edition-copies';
 
 const t = hi.admin.review;
 const errors: Record<string, string> = hi.admin.errors;
@@ -66,6 +67,13 @@ export function ReviewScreen({ id }: { id: string }) {
     };
   }, [authedCall, id]);
 
+  /** Opens the record again: the lock is refreshed and the screen shows what is saved now. */
+  const reopen = useCallback(async () => {
+    await authedCall<ReviewRecord>(`/admin/review/records/${id}/open`, { method: 'POST' })
+      .then(setRecord)
+      .catch((reload: unknown) => setError(messageFor(reload)));
+  }, [authedCall, id]);
+
   async function send(path: string, method: string, body: object): Promise<boolean> {
     setBusy(true);
     setError(null);
@@ -82,9 +90,7 @@ export function ReviewScreen({ id }: { id: string }) {
       // Show what is there now before the editor decides again.
       if (cause instanceof ApiError && cause.code === 'RECORD_CHANGED') {
         setEditing(null);
-        await authedCall<ReviewRecord>(`/admin/review/records/${id}/open`, { method: 'POST' })
-          .then(setRecord)
-          .catch((reload: unknown) => setError(messageFor(reload)));
+        await reopen();
       }
       return false;
     } finally {
@@ -282,6 +288,12 @@ export function ReviewScreen({ id }: { id: string }) {
               {valueOf('whatToDoHi')}
             </p>
           </section>
+          <EditionCopiesTab
+            recordId={id}
+            revision={record.revision}
+            onRevision={(revision) => setRecord((now) => (now ? { ...now, revision } : now))}
+            onStale={reopen}
+          />
         </section>
       </div>
     </section>

@@ -121,6 +121,21 @@ All need the editor role. An editor acts only on their cities' records and on `u
 | PATCH | `/admin/review/records/:id/fields/:field` | New value with its evidence and the screen's `revision`; moves `version`, clears the personal-data certificate | `EditFieldDto` → `ReviewRecordDto` |
 | POST | `/admin/review/records/:id/fields/:field/verify` | Mark the field's evidence verified or not | `VerifyFieldDto` → `ReviewRecordDto` |
 
+## Publish gate, edition copies and personal-data clearing (Feature005 §§5–6, GSX-31)
+
+Editor role, same city rule as above. Every write carries the screen's `revision` and takes or refreshes the 30 minute lock; a record that is not `draft`/`in_review` answers `RECORD_INVALID_TRANSITION`.
+
+| Method | Path | Description | Request → Response |
+|---|---|---|---|
+| GET | `/admin/review/records/:id/gate` | The eight gate rules for each edition (`?editionId=` for one), each with `passed` and reason codes: field names and counts only, never a value | `GateQueryDto` → `RecordGateDto` |
+| GET | `/admin/review/records/:id/edition-copies` | One column per edition: the copy (or none) and that edition's gate | → `EditionCopiesDto` |
+| PATCH | `/admin/review/records/:id/edition-copies/:editionId` | Change the fit toggle or the text; the copy goes back to `draft` and its `version` moves. A figure the record's evidence does not state is `EVIDENCE_REQUIRED`; a phone or Aadhaar pattern is `PERSONAL_DATA_NOT_ALLOWED`; a published copy is `RECORD_INVALID_TRANSITION` | `EditCopyDto` → `EditionCopiesDto` |
+| POST | `/admin/review/records/:id/edition-copies/:editionId/approve` | Approve one copy. Runs the gate (rule 6 asks only that the copy is a fitting draft with supported figures; rule 8 is not asked, so a planned edition can be approved ahead of launch); failing rules answer `RECORD_PUBLISH_GATE_FAILED` (422) with `details.failing` | `RevisionDto` → `EditionCopiesDto` |
+| POST | `/admin/review/records/:id/edition-copies/:editionId/unapprove` | Approved → draft | `RevisionDto` → `EditionCopiesDto` |
+| POST | `/admin/review/records/:id/clear-pii` | An editor's note that a finished check found nothing private. Only a completed check at the current version with a finding can be cleared (`RECORD_INVALID_TRANSITION` otherwise); `REASON_REQUIRED` without a note; audited | `ClearPiiDto` → `ReviewRecordDto` |
+
+`PublishGateService.assert(recordId, editionId)` is the one gate. Approve and publish of a record (GSX-32) call it too and answer the same `RECORD_PUBLISH_GATE_FAILED`.
+
 ## Planned endpoint groups
 | Group | Feature | Prefix |
 |---|---|---|

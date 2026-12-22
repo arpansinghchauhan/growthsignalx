@@ -1,3 +1,4 @@
+import type { CopyPatch, CopyWrite } from '../repositories/edition-review.repository';
 import type {
   FieldEdit,
   LockRequest,
@@ -25,6 +26,7 @@ export function reviewRecord(options: {
     contentType: 'benefit',
     scope: options.scope ?? 'city',
     lifecycle: 'draft',
+    tags: [] as string[],
     version: 1,
     piiCheckedAt: new Date(),
     piiCheckedVersion: 1,
@@ -36,7 +38,7 @@ export function reviewRecord(options: {
     lockedUntil: null,
     updatedAt: new Date('2026-12-22T00:00:00.000Z'),
     cities: options.cityId ? [{ cityId: options.cityId }] : [],
-    sources: [{ document, source: { cityId: options.cityId ?? null } }],
+    sources: [{ document, tier: 'A', source: { cityId: options.cityId ?? null } }],
     evidence: [
       {
         fieldName: 'lastDate',
@@ -110,6 +112,133 @@ export class FakeReview {
     const row = record.evidence.find((entry) => entry.fieldName === fieldName);
     if (!row) return 'no_evidence';
     row.verified = verified;
+    return 'ok';
+  }
+}
+
+export const EDITION_JB = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+export const EDITION_GSX = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+export interface FakeCopy {
+  recordId: string;
+  editionId: string;
+  fits: boolean;
+  fitReason: string | null;
+  title: string | null;
+  summary: string | null;
+  whyItMatters: string | null;
+  whatToDo: string | null;
+  language: string;
+  status: string;
+  version: number;
+}
+
+/** The edition repository in memory, on the same records and the same lock rule as `FakeReview`. */
+export class FakeEditionReview {
+  editionRows = [
+    {
+      id: EDITION_JB,
+      slug: 'jaankar-bano',
+      name: 'जानकार बनो',
+      status: 'live',
+      defaultLanguage: 'hi',
+      bannedWords: [] as string[],
+    },
+    {
+      id: EDITION_GSX,
+      slug: 'growthsignalx',
+      name: 'GrowthSignal X',
+      status: 'planned',
+      defaultLanguage: 'en',
+      bannedWords: ['guaranteed', 'मुनाफा'],
+    },
+  ];
+  rows: FakeCopy[] = [];
+
+  constructor(private readonly review: FakeReview) {}
+
+  async gateRecord(id: string) {
+    const record = await this.review.find(id);
+    return record
+      ? {
+          ...record,
+          sources: record.sources.map((row) => ({ tier: (row as { tier: string }).tier })),
+        }
+      : null;
+  }
+
+  async listEditions() {
+    return this.editionRows;
+  }
+
+  async copies(recordId: string) {
+    return this.rows.filter((row) => row.recordId === recordId);
+  }
+
+  async saveCopy(
+    request: LockRequest,
+    editionId: string,
+    language: string,
+    patch: CopyPatch,
+  ): Promise<CopyWrite> {
+    if (!(await this.review.lock(request))) return 'refused';
+    const found = this.rows.find(
+      (row) => row.recordId === request.recordId && row.editionId === editionId,
+    );
+    if (found?.status === 'published') return 'published';
+    const set = Object.fromEntries(
+      Object.entries(patch).filter(([, value]) => value !== undefined),
+    );
+    if (found) Object.assign(found, set, { status: 'draft', version: found.version + 1 });
+    else {
+      this.rows.push({
+        recordId: request.recordId,
+        editionId,
+        fits: true,
+        fitReason: null,
+        title: null,
+        summary: null,
+        whyItMatters: null,
+        whatToDo: null,
+        language,
+        status: 'draft',
+        version: 1,
+        ...set,
+      });
+    }
+    return 'ok';
+  }
+
+  async setCopyStatus(
+    request: LockRequest,
+    editionId: string,
+    seen: { recordVersion: number; copyVersion: number },
+    from: string,
+    to: string,
+  ): Promise<CopyWrite> {
+    if (!(await this.review.lock(request))) return 'refused';
+    const record = await this.review.find(request.recordId);
+    const copy = this.rows.find(
+      (row) => row.recordId === request.recordId && row.editionId === editionId,
+    );
+    if (record?.version !== seen.recordVersion) return 'stale';
+    if (!copy || copy.status !== from || copy.version !== seen.copyVersion) return 'stale';
+    copy.status = to;
+    return 'ok';
+  }
+
+  async clearPersonalDataRisk(request: LockRequest, version: number): Promise<CopyWrite> {
+    if (!(await this.review.lock(request))) return 'refused';
+    const record = (await this.review.find(request.recordId))!;
+    if (
+      record.version !== version ||
+      record.piiCheckedVersion !== version ||
+      !record.piiCheckedAt ||
+      !record.hasPersonalDataRisk
+    ) {
+      return 'stale';
+    }
+    record.hasPersonalDataRisk = false;
     return 'ok';
   }
 }

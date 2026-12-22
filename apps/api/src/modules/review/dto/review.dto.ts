@@ -139,3 +139,82 @@ export class ReviewRecordDto {
   @ApiProperty({ type: [ReviewFieldDto] }) fields!: ReviewFieldDto[];
   @ApiProperty({ type: [ReviewDocumentDto] }) documents!: ReviewDocumentDto[];
 }
+
+export class GateRuleDto {
+  @ApiProperty({ description: 'The rule number in Feature005 §6 (1 to 8)' }) rule!: number;
+  @ApiProperty() key!: string;
+  @ApiProperty() passed!: boolean;
+  @ApiProperty({ description: 'Field names, counts and reason codes: never a value' })
+  details!: Record<string, unknown>;
+}
+
+export class GateResultDto {
+  @ApiProperty() passed!: boolean;
+  @ApiProperty({ type: [GateRuleDto] }) rules!: GateRuleDto[];
+}
+
+export class EditionGateDto extends GateResultDto {
+  @ApiProperty() editionId!: string;
+  @ApiProperty() editionSlug!: string;
+}
+
+export class GateQueryDto {
+  @ApiPropertyOptional({ description: 'One edition; every edition when omitted' })
+  @IsOptional()
+  @IsUUID()
+  editionId?: string;
+}
+
+export class RecordGateDto {
+  @ApiProperty() recordId!: string;
+  @ApiProperty() version!: number;
+  @ApiProperty({ type: [EditionGateDto] }) editions!: EditionGateDto[];
+}
+
+export class EditionCopyDto {
+  @ApiProperty() fits!: boolean;
+  @ApiProperty({ nullable: true }) fitReason!: string | null;
+  @ApiProperty({ nullable: true }) title!: string | null;
+  @ApiProperty({ nullable: true }) summary!: string | null;
+  @ApiProperty({ nullable: true }) whyItMatters!: string | null;
+  @ApiProperty({ nullable: true }) whatToDo!: string | null;
+  @ApiProperty() language!: string;
+  @ApiProperty({ enum: ['draft', 'approved', 'published', 'withdrawn'] }) status!: string;
+  @ApiProperty() version!: number;
+}
+
+export class EditionColumnDto {
+  @ApiProperty() editionId!: string;
+  @ApiProperty() slug!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({ enum: ['live', 'planned'] }) editionStatus!: string;
+  @ApiProperty({ description: "The edition's default language, used for a new copy" })
+  language!: string;
+  @ApiProperty({ type: [String] }) bannedWords!: string[];
+  @ApiProperty({ type: EditionCopyDto, nullable: true }) copy!: EditionCopyDto | null;
+  @ApiProperty({ type: GateResultDto }) gate!: GateResultDto;
+}
+
+export class EditionCopiesDto {
+  @ApiProperty() recordId!: string;
+  @ApiProperty() version!: number;
+  @ApiProperty({ description: 'Send back with the next change; a record that moved is refused' })
+  revision!: string;
+  @ApiProperty({ type: [EditionColumnDto] }) editions!: EditionColumnDto[];
+}
+
+export class EditCopyDto extends RevisionDto {
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() fits?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) fitReason?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(300) title?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(1500) summary?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(1500) whyItMatters?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(1500) whatToDo?: string;
+}
+
+export class ClearPiiDto extends RevisionDto {
+  @ApiProperty({ description: 'Why the finding is not personal data; audited' })
+  @IsString()
+  @MaxLength(1000)
+  note!: string;
+}
