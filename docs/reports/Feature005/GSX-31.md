@@ -2,7 +2,7 @@
 
 - Feature: Feature005
 - Jira: GSX-31
-- PR: pending (filled in after the push)
+- PR: #47
 - Status: in-review
 - Date: 2026-12-22
 
