@@ -58,6 +58,17 @@ describe('withBase', () => {
     expect(out).toMatch(/<head><base href="https:\/\/a\.gov\.in\/p\?q=&quot;1&quot;"><title>/);
   });
 
+  it('drops every <link>, so a resource hint can never start a request (GSX-89)', () => {
+    const out = withBase(
+      '<html><head><link rel="prefetch" href="/a"><link rel="stylesheet" href="/s.css">' +
+        '<link rel="preconnect" href="https://x.gov.in"><title>t</title></head><body>x</body></html>',
+      'https://a.gov.in/',
+    );
+    expect(out).not.toMatch(/<link/i);
+    expect(out).toContain('<title>t</title>');
+    expect(out).toContain('<body>x</body>');
+  });
+
   it('creates a head when the page has none', () => {
     expect(withBase('<p>x</p>', 'https://a.gov.in/')).toMatch(
       /<head><base href="https:\/\/a\.gov\.in\/"><\/head>/,
