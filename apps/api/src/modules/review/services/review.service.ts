@@ -13,23 +13,22 @@ import {
 import { validValue } from '../../processing/ai/schemas';
 import { hasPersonalData, jsonHasPersonalData } from '../../processing/pii/personal-data';
 import {
+  ClearPiiDto,
   EditFieldDto,
+  GateQueryDto,
   LockDto,
   QueuePageDto,
   QueueQueryDto,
+  RecordGateDto,
   ReviewDocumentDto,
   ReviewRecordDto,
   VerifyFieldDto,
 } from '../dto/review.dto';
-import {
-  REVIEWABLE,
-  ReviewRepository,
-  type LockRequest,
-  type ReviewRecord,
-  type WriteResult,
-} from '../repositories/review.repository';
+import { EditionReviewRepository } from '../repositories/edition-review.repository';
+import { ReviewRepository, type ReviewRecord } from '../repositories/review.repository';
+import { PublishGateService } from './publish-gate.service';
+import { RecordAccess } from './record-access';
 
-export const LOCK_MINUTES = 30;
 const PAGE_URL_SECONDS = 30 * 60;
 const TEXT_COLUMNS = ['titleHi', 'summaryHi', 'whatToDoHi'] as const;
 type TextColumn = (typeof TEXT_COLUMNS)[number];
@@ -56,6 +55,9 @@ export class ReviewService {
     private readonly records: ReviewRepository,
     private readonly storage: StorageService,
     private readonly audit: AuditService,
+    private readonly access: RecordAccess,
+    private readonly gates: PublishGateService,
+    private readonly editions: EditionReviewRepository,
     @Inject(CITY_ACCESS) private readonly cities: CityAccess,
   ) {}
 
@@ -99,9 +101,9 @@ export class ReviewService {
   }
 
   async open(user: AuthUser, id: string): Promise<ReviewRecordDto> {
-    await this.allowed(user, id);
-    const request = this.lockRequest(user, id);
-    if (!(await this.records.lock(request))) await this.refuse(request);
+    await this.access.allowed(user, id);
+    const request = this.access.lockRequest(user, id);
+    if (!(await this.records.lock(request))) await this.access.refuse(request);
     this.audit.capture({ entityType: 'Record', entityId: id });
     return this.view(user, id);
   }
@@ -112,7 +114,7 @@ export class ReviewService {
     fieldName: string,
     dto: EditFieldDto,
   ): Promise<ReviewRecordDto> {
-    const record = await this.allowed(user, id);
+    const record = await this.access.allowed(user, id);
     const field = reviewFields(record.contentType).find((entry) => entry.name === fieldName);
     if (!field) throw new AppException('NOT_FOUND', 'Field not found', 404, { field: fieldName });
     const quote = dto.quote?.trim();
@@ -138,7 +140,7 @@ export class ReviewService {
     }
     const before = valueOf(record, fieldName);
     const replaced = record.evidence.find((row) => row.fieldName === fieldName);
-    const request = this.lockRequest(user, id, dto.revision);
+    const request = this.access.lockRequest(user, id, dto.revision);
     const result = await this.records.edit(request, {
       fieldName,
       value: value as Prisma.InputJsonValue,
@@ -147,7 +149,7 @@ export class ReviewService {
       quote,
       column: isTextColumn(fieldName) ? fieldName : undefined,
     });
-    await this.check(request, result);
+    await this.access.check(request, result);
     this.audit.capture({
       entityType: 'Record',
       entityId: id,
@@ -178,9 +180,9 @@ export class ReviewService {
     fieldName: string,
     { verified, revision }: VerifyFieldDto,
   ): Promise<ReviewRecordDto> {
-    await this.allowed(user, id);
-    const request = this.lockRequest(user, id, revision);
-    await this.check(request, await this.records.verify(request, fieldName, verified));
+    await this.access.allowed(user, id);
+    const request = this.access.lockRequest(user, id, revision);
+    await this.access.check(request, await this.records.verify(request, fieldName, verified));
     this.audit.capture({
       entityType: 'Record',
       entityId: id,
@@ -189,66 +191,71 @@ export class ReviewService {
     return this.view(user, id);
   }
 
-  /** Loads the record and applies the city rule (state and national records are open to all). */
-  private async allowed(user: AuthUser, id: string): Promise<ReviewRecord> {
-    const record = await this.load(id);
-    if (record.scope === 'up_state' || record.scope === 'national') return record;
-    const visible = await this.cities.visibleCityIds(user);
-    if (visible === null) return record;
-    const own = record.cities.length
-      ? record.cities.map((row) => row.cityId)
-      : record.sources.flatMap((row) => (row.source.cityId ? [row.source.cityId] : []));
-    if (!own.some((cityId) => visible.includes(cityId))) {
-      throw new AppException('CITY_FORBIDDEN', 'This record belongs to another city', 403);
+  /** The gate for one edition or all of them: the screen shows it and can override none of it. */
+  async gate(user: AuthUser, id: string, { editionId }: GateQueryDto): Promise<RecordGateDto> {
+    const record = await this.access.allowed(user, id);
+    const all = await this.gates.checkAll(id);
+    const rows = editionId ? all.filter((row) => row.editionId === editionId) : all;
+    if (editionId && rows.length === 0) {
+      throw new AppException('NOT_FOUND', 'Edition not found', 404, { editionId });
     }
-    return record;
-  }
-
-  private async load(id: string): Promise<ReviewRecord> {
-    const record = await this.records.find(id);
-    if (!record) throw new AppException('NOT_FOUND', 'Record not found', 404, { id });
-    return record;
-  }
-
-  private lockRequest(user: AuthUser, recordId: string, revision?: string): LockRequest {
-    const now = new Date();
     return {
-      recordId,
-      userId: user.id,
-      now,
-      until: new Date(now.getTime() + LOCK_MINUTES * 60_000),
-      seen: revision ? new Date(revision) : undefined,
+      recordId: id,
+      version: record.version,
+      editions: rows.map((row) => ({
+        editionId: row.editionId,
+        editionSlug: row.slug,
+        ...row.result,
+      })),
     };
   }
 
-  private async check(request: LockRequest, result: WriteResult): Promise<void> {
-    if (result === 'refused') await this.refuse(request);
-    if (result === 'no_evidence') {
-      throw new AppException('EVIDENCE_REQUIRED', 'This field has no evidence to verify', 400);
+  /**
+   * An editor's decision that a finished personal-data check found nothing private (Feature005 §6
+   * rule 3). A check that is pending, failed or stale can never be cleared this way.
+   */
+  async clearPii(user: AuthUser, id: string, dto: ClearPiiDto): Promise<ReviewRecordDto> {
+    const record = await this.access.allowed(user, id);
+    const note = dto.note?.trim();
+    if (!note) throw new AppException('REASON_REQUIRED', 'Write a note for the audit log', 400);
+    const certified = record.piiCheckedAt !== null && record.piiCheckedVersion === record.version;
+    if (!certified) {
+      throw new AppException(
+        'RECORD_INVALID_TRANSITION',
+        'The personal-data check has not finished',
+        409,
+        {
+          reason: 'pii_check_not_completed',
+        },
+      );
     }
-  }
-
-  /** Says why the lock could not be taken. */
-  private async refuse({ recordId, userId, now }: LockRequest): Promise<never> {
-    const record = await this.load(recordId);
-    if (!(REVIEWABLE as readonly string[]).includes(record.lifecycle)) {
-      throw new AppException('RECORD_INVALID_TRANSITION', 'This record is not in review', 409, {
-        lifecycle: record.lifecycle,
-      });
+    if (!record.hasPersonalDataRisk) {
+      throw new AppException(
+        'RECORD_INVALID_TRANSITION',
+        'Nothing was flagged on this record',
+        409,
+        {
+          reason: 'no_personal_data_flagged',
+        },
+      );
     }
-    const held = record.lockedBy && record.lockedUntil && record.lockedUntil > now;
-    if (!held || record.lockedBy === userId) {
+    const request = this.access.lockRequest(user, id, dto.revision);
+    const result = await this.editions.clearPersonalDataRisk(request, record.version);
+    if (result === 'refused') await this.access.refuse(request);
+    if (result !== 'ok') {
       throw new AppException('RECORD_CHANGED', 'The record changed since it was loaded', 409);
     }
-    const names = await this.records.userNames(record.lockedBy ? [record.lockedBy] : []);
-    throw new AppException('RECORD_LOCKED', 'Another editor is working on this record', 409, {
-      lockedBy: record.lockedBy ? (names.get(record.lockedBy) ?? null) : null,
-      lockedUntil: record.lockedUntil?.toISOString() ?? null,
+    this.audit.capture({
+      entityType: 'Record',
+      entityId: id,
+      before: { hasPersonalDataRisk: true },
+      after: { hasPersonalDataRisk: false, note: forAudit(note) },
     });
+    return this.view(user, id);
   }
 
   private async view(user: AuthUser, id: string): Promise<ReviewRecordDto> {
-    const record = await this.load(id);
+    const record = await this.access.load(id);
     const names = await this.records.userNames(record.lockedBy ? [record.lockedBy] : []);
     const documents: ReviewDocumentDto[] = await Promise.all(
       [...documentsOf(record).values()].map(async (document) => ({

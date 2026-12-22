@@ -1,6 +1,6 @@
 # Feature005 — Intake, Review and Corrections
 
-- **Status:** In progress (§§3–4 intake and checklist: GSX-29; §5 queue and review screen: GSX-30)
+- **Status:** In progress (§§3–4 intake and checklist: GSX-29; §5 queue and review screen: GSX-30; §5 edition copies tab and §6 publish gate: GSX-31)
 - **Last Updated:** 2026-12-22
 - **Depends on:** Feature001–004
 

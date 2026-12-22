@@ -46,7 +46,9 @@
       "RECORD_INVALID_TRANSITION": "यह रिकॉर्ड अब समीक्षा में नहीं है।",
       "PERSONAL_DATA_NOT_ALLOWED": "फ़ोन, आधार या निजी पता सहेजा नहीं जा सकता।",
       "NOT_FOUND": "नहीं मिला।",
-      "RECORD_CHANGED": "रिकॉर्ड इस बीच बदल गया है। नया रूप देखकर फिर करें।"
+      "RECORD_CHANGED": "रिकॉर्ड इस बीच बदल गया है। नया रूप देखकर फिर करें।",
+      "RECORD_PUBLISH_GATE_FAILED": "प्रकाशन की जाँच पास नहीं हुई; नीचे बाकी जाँचें देखें।",
+      "REASON_REQUIRED": "कारण लिखना ज़रूरी है।"
     },
     "shell": {
       "nav": "मुख्य मेनू",
@@ -189,6 +191,47 @@
         "effectiveDate": "लागू होने की तिथि",
         "timeWindow": "समय",
         "areas": "क्षेत्र"
+      },
+      "copies": {
+        "heading": "संस्करण प्रतियाँ (Edition copies)",
+        "loadFailed": "संस्करण प्रतियाँ लोड नहीं हो सकीं।",
+        "fits": "इस संस्करण में जाएगा (Goes to this edition)",
+        "fitReason": "कारण",
+        "live": "लाइव",
+        "planned": "आने वाला",
+        "titleField": "शीर्षक (Title)",
+        "summary": "सार (Summary)",
+        "whyItMatters": "आपके लिए क्यों ज़रूरी (Why it matters)",
+        "whatToDo": "क्या करें (What to do)",
+        "noCopy": "अभी कोई प्रति नहीं है।",
+        "status": {
+          "draft": "मसौदा",
+          "approved": "स्वीकृत",
+          "published": "प्रकाशित",
+          "withdrawn": "वापस"
+        },
+        "save": "प्रति सहेजें (Save copy)",
+        "approve": "प्रति स्वीकृत करें (Approve copy)",
+        "unapprove": "मसौदे पर वापस (Back to draft)",
+        "unsaved": "सहेजे बिना बदलाव हैं।",
+        "preview": "पूर्वावलोकन",
+        "gate": "प्रकाशन की जाँच (Publish gate)",
+        "gatePassed": "सभी जाँचें पास हैं।",
+        "gateFailing": "ये जाँचें बाकी हैं:",
+        "missing": "साक्ष्य बाकी: {fields}",
+        "unsupported": "ये संख्याएँ साक्ष्य में नहीं हैं: {figures}",
+        "words": "वर्जित शब्द: {words}",
+        "badFigure": "प्रति में ऐसी संख्या है जो साक्ष्य में नहीं है।",
+        "rules": {
+          "required_evidence": "हर ज़रूरी फ़ील्ड का सत्यापित साक्ष्य",
+          "source_tier": "कम से कम एक A या B स्रोत",
+          "pii_check": "निजी डेटा की जाँच पूरी और साफ़",
+          "election_silence": "चुनाव मौन अवधि",
+          "no_personal_data": "सार्वजनिक पाठ में फ़ोन या आधार नहीं",
+          "copy_approved": "प्रति स्वीकृत और तथ्य साक्ष्य में",
+          "banned_words": "संस्करण के वर्जित शब्द नहीं",
+          "edition_live": "संस्करण लाइव है"
+        }
       }
     }
   },

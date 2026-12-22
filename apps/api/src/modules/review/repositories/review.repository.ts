@@ -84,7 +84,7 @@ export interface FieldEdit {
 export type WriteResult = 'ok' | 'refused' | 'no_evidence';
 
 /** Takes or refreshes the soft lock. One conditional UPDATE, so two editors cannot both win. */
-async function claim(tx: Prisma.TransactionClient, lock: LockRequest): Promise<boolean> {
+export async function claim(tx: Prisma.TransactionClient, lock: LockRequest): Promise<boolean> {
   const { count } = await tx.record.updateMany({
     where: {
       id: lock.recordId,

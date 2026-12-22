@@ -139,6 +139,7 @@ export interface ReviewRecord {
   contentType: string;
   /** Sent back with every change, so a stale screen cannot write. */
   revision: string;
+  version: number;
   piiChecked: boolean;
   lock: ReviewLock | null;
   fields: ReviewField[];
@@ -148,4 +149,41 @@ export interface ReviewRecord {
     sourceName: string;
     pages: { pageNumber: number; url: string }[];
   }[];
+}
+
+export interface GateRule {
+  rule: number;
+  key: string;
+  passed: boolean;
+  details: Record<string, unknown>;
+}
+
+export interface EditionCopy {
+  fits: boolean;
+  fitReason: string | null;
+  title: string | null;
+  summary: string | null;
+  whyItMatters: string | null;
+  whatToDo: string | null;
+  language: string;
+  status: 'draft' | 'approved' | 'published' | 'withdrawn';
+  version: number;
+}
+
+export interface EditionColumn {
+  editionId: string;
+  slug: string;
+  name: string;
+  editionStatus: 'live' | 'planned';
+  language: string;
+  bannedWords: string[];
+  copy: EditionCopy | null;
+  gate: { passed: boolean; rules: GateRule[] };
+}
+
+export interface EditionCopies {
+  recordId: string;
+  version: number;
+  revision: string;
+  editions: EditionColumn[];
 }
