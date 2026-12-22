@@ -29,6 +29,7 @@ Last updated: 2026-12-15
 | 2026-12-17 | Feature004 (GSX-26) | Dedupe (same link, or same body + title ≥0.6 + overlapping dates → supporting source, corrigendum updates evidence), attention score, urgency lane and availability from `config/shared/scoring.yaml`, record scope from the source's city; `processing.dedupe`, `processing.score`, `records.availability` jobs | Shipped (no RecordCity migration, no nightly trigger) |
 | Feature005 §§3–4: intake routes and morning checklist (GSX-29) | 2026-12-22 | In review |  |
 | Feature005 §5: review queue and two-pane review screen (GSX-30) | 2026-12-22 | In review |  |
+| 2026-12-22 | Feature001 (GSX-74) | GSX-56 review follow-ups: per-job attempt limit with an `AbortSignal` for `handle`, "1 day left" strings (NODE_ENV default handed to GSX-64) | In review |
 
 ## Quality
 | Check | Status |
@@ -36,7 +37,7 @@ Last updated: 2026-12-15
 | Lint | passing |
 | Typecheck | passing |
 | Format | passing |
-| Unit tests | api 1071, web 114 (unit tests block non-local network connections) |
+| Unit tests | api 1090, web 122 (unit tests block non-local network connections) |
 | Integration tests | 56 |
 | E2E tests | 1 (web; not in CI) |
 | CI | passing (GitHub Actions) |

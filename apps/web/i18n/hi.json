@@ -215,6 +215,7 @@
     "deadline": {
       "today": "आज आखिरी दिन",
       "left": "{n} दिन बाकी",
+      "leftOne": "1 दिन बाकी",
       "closed": "बंद"
     },
     "card": {

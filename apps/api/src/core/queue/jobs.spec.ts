@@ -9,7 +9,10 @@ interface Data {
 
 class ProbeJob extends BaseJob<Data> {
   readonly name = 'probe.fetch';
-  readonly retry: RetryPolicy = { retryLimit: 3, retryDelaySeconds: 30, retryBackoff: true };
+  retry: RetryPolicy = { retryLimit: 3, retryDelaySeconds: 30, retryBackoff: true };
+  readonly signals: AbortSignal[] = [];
+  /** A handler that waits for its signal, as a long job must. */
+  hold = false;
   readonly handled: { data: Data; context?: RequestContext }[] = [];
   failure: Error | undefined;
 
@@ -17,8 +20,14 @@ class ProbeJob extends BaseJob<Data> {
     return data.sourceKey;
   }
 
-  async handle(data: Data): Promise<void> {
+  async handle(data: Data, signal: AbortSignal): Promise<void> {
     this.handled.push({ data, context: new RequestContextService().get() });
+    this.signals.push(signal);
+    if (this.hold) {
+      await new Promise((_resolve, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason)),
+      );
+    }
     if (this.failure) throw this.failure;
   }
 }
@@ -83,6 +92,20 @@ describe('jobs', () => {
       );
     });
 
+    it('passes a job attempt limit on to the queue only when the job sets one', async () => {
+      job.retry = { ...job.retry, expireInSeconds: 1800 };
+      await queue.enqueue(job, { sourceKey: 'a' });
+      expect(client.createQueue).toHaveBeenCalledWith('probe.fetch', {
+        policy: 'exclusive',
+        ...retryOptions,
+        expireInSeconds: 1800,
+      });
+      expect(client.updateQueue).toHaveBeenCalledWith('probe.fetch', {
+        ...retryOptions,
+        expireInSeconds: 1800,
+      });
+    });
+
     it('returns null when the same work is already waiting or running', async () => {
       client.send.mockResolvedValue(null);
       await expect(queue.enqueue(job, { sourceKey: 'rbi_press' })).resolves.toBeNull();
@@ -140,6 +163,25 @@ describe('jobs', () => {
       );
       expect(logs.log).toHaveBeenCalledWith(
         expect.objectContaining({ message: 'job completed', durationMs: expect.any(Number) }),
+      );
+    });
+
+    it('gives each attempt its own signal, left alone when the job finishes in time', async () => {
+      await client.deliver(delivered());
+      await client.deliver(delivered());
+      expect(job.signals).toHaveLength(2);
+      expect(job.signals[0]).not.toBe(job.signals[1]);
+      expect(job.signals.every((signal) => !signal.aborted)).toBe(true);
+    });
+
+    it('aborts the signal when the attempt outlives its limit, so the handler can stop', async () => {
+      job.retry = { ...job.retry, expireInSeconds: 0.05 };
+      job.hold = true;
+      await expect(client.deliver(delivered())).rejects.toThrow('exceeded 0.05 seconds');
+      expect(job.signals[0]!.aborted).toBe(true);
+      expect(logs.error).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'job failed', willRetry: true }),
+        expect.any(String),
       );
     });
 

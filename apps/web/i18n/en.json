@@ -109,6 +109,7 @@
     "deadline": {
       "today": "Last day today",
       "left": "{n} days left",
+      "leftOne": "1 day left",
       "closed": "Closed"
     },
     "card": {
