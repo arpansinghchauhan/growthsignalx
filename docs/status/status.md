@@ -29,6 +29,7 @@ Last updated: 2026-12-15
 | 2026-12-17 | Feature004 (GSX-26) | Dedupe (same link, or same body + title ≥0.6 + overlapping dates → supporting source, corrigendum updates evidence), attention score, urgency lane and availability from `config/shared/scoring.yaml`, record scope from the source's city; `processing.dedupe`, `processing.score`, `records.availability` jobs | Shipped (no RecordCity migration, no nightly trigger) |
 | Feature005 §§3–4: intake routes and morning checklist (GSX-29) | 2026-12-22 | In review |  |
 | Feature005 §5: review queue and two-pane review screen (GSX-30) | 2026-12-22 | In review |  |
+| Feature003: GSX-21 parser hardening (GSX-84): no-feed error, day-first feed dates, narrower PIB and MSME matching, per-link notice text | 2026-12-22 | In review | live-markup check after `pnpm reach` (GSX-22) still open |
 
 ## Quality
 | Check | Status |

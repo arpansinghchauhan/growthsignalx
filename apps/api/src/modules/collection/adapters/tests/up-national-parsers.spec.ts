@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FetchError } from '../../http/fetch-error';
 import type { AdapterContext } from '../adapter';
-import { ADAPTERS, AdapterRegistry } from '../adapter-registry';
+import { AdapterRegistry } from '../adapter-registry';
 import { loadSourceConfigs } from '../../services/source-config';
 import { parseDatedDocumentLinks } from '../dated-links.parser';
 import { parseMsmeSchemes } from '../msme-schemes.parser';
@@ -24,6 +24,12 @@ describe('up_info_cabinet / up_info_cm_press (dated document links)', () => {
       ['https://information.up.gov.in/Upload/cabinet/18nov2026.pdf', '2026-11-18'],
       ['https://information.up.gov.in/Upload/cabinet/05nov2026.pdf', '2026-11-05'],
     ]);
+  });
+
+  it('takes the row text as the title when the link only says "Download"', () => {
+    expect(items[0]!.title).toContain('मंत्रिपरिषद की बैठक में लिए गए निर्णय');
+    expect(items[0]!.title).not.toBe('डाउनलोड');
+    expect(items[1]!.title).toContain('कैबिनेट निर्णय');
   });
 });
 
@@ -53,6 +59,20 @@ describe('parseNoticeBoard (UPSSSC, UPPSC)', () => {
     expect(items[2]!.listedDate).toBe('2026-11-02');
   });
 
+  it('gives each notice only its own text, and no shared "Visible upto", when one element holds several', () => {
+    const html = `<html><body><p>
+      01/12/2026 <a href="/Upload/a.pdf">Notice A</a> Visible upto: 15/12/2026
+      02/12/2026 <a href="/Upload/b.pdf">Click here</a>
+    </p></body></html>`;
+    const items = parseNoticeBoard(html, 'https://uppsc.up.nic.in/');
+    expect(items[0]).toMatchObject({ title: 'Notice A', listedDate: '2026-12-01' });
+    expect(items[1]).toMatchObject({ listedDate: '2026-12-02' });
+    expect(items[1]!.title).not.toContain('Notice A');
+    // Whose "Visible upto" it is cannot be told, so neither notice gets one.
+    expect(items[0]!.extra).toBeUndefined();
+    expect(items[1]!.extra).toBeUndefined();
+  });
+
   it('gives no items for a page without documents', () => {
     expect(parseNoticeBoard('<html><body></body></html>', 'https://uppsc.up.nic.in/')).toEqual([]);
   });
@@ -74,6 +94,20 @@ describe('parseMsmeSchemes', () => {
         url: 'https://msme.up.gov.in/docs/vssy-guidelines.pdf',
         listedDate: '2026-12-01',
       },
+    ]);
+  });
+
+  it('does not take "All Schemes" or a bare "योजना" menu link for a scheme', () => {
+    const titles = items.map((item) => item.title);
+    expect(titles).not.toContain('All Schemes');
+    expect(titles).not.toContain('योजना');
+    expect(items.map((item) => item.url)).not.toContain('https://msme.up.gov.in/schemes');
+  });
+
+  it('still accepts a scheme whose name merely contains the word', () => {
+    const html = '<ul><li><a href="/s/loan">Margin Money Scheme</a></li></ul>';
+    expect(parseMsmeSchemes(html, 'https://msme.up.gov.in/')).toEqual([
+      { title: 'Margin Money Scheme', url: 'https://msme.up.gov.in/s/loan', refetch: true },
     ]);
   });
 });
@@ -106,6 +140,25 @@ describe('parseRssFeed', () => {
     ]);
   });
 
+  it.each([
+    ['01/02/2027', '2027-02-01'], // day-first, as on Indian sites (Date would say 2 January)
+    ['15-12-2026 10:30', '2026-12-15'],
+    ['Tue, 15 Dec 2026 20:00:00 GMT', '2026-12-16'], // 01:30 on the 16th in India
+    ['2026-12-14T23:30:00Z', '2026-12-15'],
+    ['2026-12-15', '2026-12-15'],
+  ])('reads the feed date %j as %s', (text, expected) => {
+    const xml = `<rss><channel><item><title>T</title><link>/a</link><pubDate>${text}</pubDate></item></channel></rss>`;
+    expect(parseRssFeed(xml, 'https://x.gov.in/f')[0]!.listedDate).toBe(expected);
+  });
+
+  it('leaves the date out when the text holds none', () => {
+    const xml = `<rss><channel><item><title>T</title><link>/a</link><pubDate>recently</pubDate></item></channel></rss>`;
+    expect(parseRssFeed(xml, 'https://x.gov.in/f')[0]).toEqual({
+      title: 'T',
+      url: 'https://x.gov.in/a',
+    });
+  });
+
   it('gives no items for a feed with no entries', () => {
     expect(parseRssFeed('<rss><channel></channel></rss>', 'https://x.gov.in/f')).toEqual([]);
   });
@@ -118,6 +171,15 @@ describe('parsePibFeedLinks', () => {
     ).toEqual([
       'https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3',
       'https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=11',
+    ]);
+  });
+
+  it('takes a bare "Press Release" feed but not another region with those words', () => {
+    const html = `<a href="RssMain.aspx?Regid=1">Press Release</a>
+      <a href="RssMain.aspx?Regid=5">Press Release - Chennai</a>
+      <a href="RssMain.aspx?Regid=7"></a>`;
+    expect(parsePibFeedLinks(html, 'https://pib.gov.in/ViewRss.aspx')).toEqual([
+      'https://pib.gov.in/RssMain.aspx?Regid=1',
     ]);
   });
 });
@@ -217,6 +279,13 @@ describe('pib_rss adapter', () => {
     expect(requested).toContain(lucknow);
   });
 
+  it('fails with a parse error when the index page names no feed at all', async () => {
+    const { context } = contextWith(index, [], { [index]: '<html><body>Moved</body></html>' });
+    await expect(pibAdapter('pib_rss').listItems(context)).rejects.toMatchObject({
+      kind: 'parse',
+    });
+  });
+
   it('reads the url directly when it already is a feed', async () => {
     const { context } = contextWith(national, [], { [national]: fixture('pib_rss/feed.xml') });
     expect(await pibAdapter('pib_rss').listItems(context)).toHaveLength(1);
@@ -232,6 +301,5 @@ describe('upNationalAdapters', () => {
       .map((s) => s.key);
     expect(keys).toHaveLength(8);
     for (const key of keys) expect(registry.get(key)?.key).toBe(key);
-    expect(ADAPTERS).toBeDefined();
   });
 });

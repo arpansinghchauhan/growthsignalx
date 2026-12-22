@@ -6,7 +6,7 @@ One report per implementation slice, grouped by feature. Open a feature summary 
 |---|---:|---|
 | [Feature001 — Project foundation](Feature001/SUMMARY.md) | 11 | GSX-75 |
 | [Feature002 — Identity, access and audit](Feature002/SUMMARY.md) | 6 | GSX-80 |
-| [Feature003 — Source registry and collection](Feature003/SUMMARY.md) | 9 | GSX-83 |
+| [Feature003 — Source registry and collection](Feature003/SUMMARY.md) | 10 | GSX-84 |
 | [Feature004 — Document processing and AI extraction](Feature004/SUMMARY.md) | 6 | GSX-85 |
 | [Feature005 — ](Feature005/SUMMARY.md) | 2 | GSX-30 |
 | [Feature006 — ](Feature006/SUMMARY.md) | 1 | GSX-34 |

@@ -1,5 +1,6 @@
 import * as cheerio from 'cheerio';
 import type { ListedItem } from './adapter';
+import { contextOf } from './dated-links.parser';
 import { absoluteUrl, cleanText, findDate, isDocumentLink } from './html-utils';
 
 const GENERIC_LINK_TEXT =
@@ -7,7 +8,7 @@ const GENERIC_LINK_TEXT =
 
 // "Visible upto: 31/12/2026", "Visible Up to 31-12-2026" and the Hindi "दृश्य तिथि: ..." wording.
 const VISIBLE_UPTO =
-  /(?:visible\s*up\s*to|visible\s*till|दृश्य\s*(?:तिथि|तक))\s*[:\-–]?\s*[0-9A-Za-z/.\- ]{6,24}/i;
+  /(?:visible\s*up\s*to|visible\s*till|दृश्य\s*(?:तिथि|तक))\s*[:\-–]?\s*(?:\d{1,2}\s*[/.-]\s*\d{1,2}\s*[/.-]\s*\d{4}|\d{1,2}[\s/.-]+[A-Za-z]{3,9}[\s/.,-]+\d{4}|\d{4}-\d{2}-\d{2})/i;
 
 /**
  * Notices on the homepage of UPSSSC and UPPSC (Feature003 §6): a row or list item with a title, a
@@ -26,9 +27,15 @@ export function parseNoticeBoard(html: string, pageUrl: string): ListedItem[] {
 
     const linkText = cleanText($(anchor).text()) || cleanText($(anchor).attr('title'));
     const container = $(anchor).closest('tr, li, p');
-    const rowText = cleanText(container.length ? container.text() : '');
+    // A row that holds several notices gives each link only its own text, not its neighbours'.
+    const rowText = container.length
+      ? contextOf($, container, container.find('a[href]').index(anchor))
+      : '';
     const visibleMatch = VISIBLE_UPTO.exec(rowText);
-    const visibleUpto = visibleMatch ? findDate(visibleMatch[0]) : null;
+    // With several notices in one element the "Visible upto" text may belong to the neighbour (it
+    // follows its own link), so it is dropped from the text and not read at all.
+    const shared = container.find('a[href]').length > 1;
+    const visibleUpto = visibleMatch && !shared ? findDate(visibleMatch[0]) : null;
     const rest = visibleMatch ? rowText.replace(visibleMatch[0], ' ') : rowText;
 
     const title = !linkText || GENERIC_LINK_TEXT.test(linkText) ? cleanText(rest) : linkText;
