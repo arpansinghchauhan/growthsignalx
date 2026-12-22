@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 const root = path.join(__dirname, '..');
 const SKIP = new Set(['node_modules', '.next', 'coverage', 'test-results', 'public', 'tests']);
 // Hex codes and colour functions; `rgb(var(--x))` style references are not raw values.
-const RAW_COLOUR = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch)\(\s*[\d.]/;
+const RAW_COLOUR =
+  /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch)\(\s*[\d.]|\b(?:color-mix|color)\(/;
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -32,6 +33,10 @@ describe('design tokens', () => {
       'rgb(1 2 3)',
       'rgba(0,0,0,.5)',
       'hsl(10 20% 30%)',
+      'lab(50% 40 59)',
+      'lch(50% 40 59)',
+      'color-mix(in srgb, red 50%, blue)',
+      'color(display-p3 1 0 0)',
     ])
       expect(RAW_COLOUR.test(sample)).toBe(true);
     expect(RAW_COLOUR.test('var(--ink)')).toBe(false);

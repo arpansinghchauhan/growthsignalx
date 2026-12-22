@@ -102,6 +102,15 @@ describe('proxy', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('answers 404 without calling the API for a Host that cannot be a domain', async () => {
+    stubApi();
+    const proxy = await load({});
+    for (const host of ['a b.com', 'evil.com/x', 'a..com']) {
+      expect((await call(proxy, 'jaankarbano.com', '/', { host })).status).toBe(404);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('answers 503 when the edition cannot be resolved', async () => {
     stubApi(true);
     const proxy = await load({});

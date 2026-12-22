@@ -1,4 +1,4 @@
-import { normaliseHost, type ResolvedEdition } from './edition-routing';
+import { isValidHostname, normaliseHost, type ResolvedEdition } from './edition-routing';
 
 const TTL_MS = 60_000;
 /** Hosts are client-controlled, so the cache must not grow without bound. */
@@ -17,6 +17,8 @@ type Fetch = (url: string, init?: { signal?: AbortSignal }) => Promise<Response>
  */
 export class EditionResolver {
   private readonly cache = new Map<string, CacheEntry>();
+  /** One call per host at a time: a burst of requests for a cold host shares its lookup. */
+  private readonly inflight = new Map<string, Promise<ResolvedEdition>>();
 
   constructor(
     private readonly apiBaseUrl: string,
@@ -26,9 +28,17 @@ export class EditionResolver {
 
   async resolve(host: string): Promise<ResolvedEdition> {
     const key = normaliseHost(host);
+    if (!isValidHostname(key)) throw new Error('Not a valid host name');
     const hit = this.cache.get(key);
     if (hit && hit.expires > this.now()) return hit.edition;
+    const pending = this.inflight.get(key);
+    if (pending) return pending;
+    const lookup = this.lookup(key).finally(() => this.inflight.delete(key));
+    this.inflight.set(key, lookup);
+    return lookup;
+  }
 
+  private async lookup(key: string): Promise<ResolvedEdition> {
     const url = `${this.apiBaseUrl}/api/v1/public/editions/resolve?host=${encodeURIComponent(key)}`;
     const response = await this.fetcher(url, { signal: AbortSignal.timeout(3000) });
     if (!response.ok) throw new Error(`Edition lookup failed with status ${response.status}`);

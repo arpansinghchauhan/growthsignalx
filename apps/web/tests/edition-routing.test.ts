@@ -4,6 +4,8 @@ import {
   allowedByLock,
   canonicalPath,
   classifyRequest,
+  isAdminHost,
+  isValidHostname,
   normaliseHost,
 } from '../lib/edition-routing';
 import { readWebConfig } from '../lib/config';
@@ -98,6 +100,32 @@ describe('allowedByLock (EDITION_LOCK)', () => {
   });
 });
 
+describe('isValidHostname and isAdminHost', () => {
+  it.each(['jaankarbano.com', 'ops.xfoundry.co.in', 'localhost', '127.0.0.1', 'a-b.c1.in'])(
+    'accepts %s',
+    (host) => expect(isValidHostname(host)).toBe(true),
+  );
+
+  it.each([
+    '',
+    'a b.com',
+    'evil.com/../x',
+    'a.com?x=1',
+    'a..com',
+    '-a.com',
+    'a-.com',
+    'under_score.com',
+    'ünï.com',
+    `${'a'.repeat(64)}.com`,
+    `${'a.'.repeat(130)}com`,
+  ])('refuses %j', (host) => expect(isValidHostname(host)).toBe(false));
+
+  it('compares the admin host without case, port or trailing dot', () => {
+    expect(isAdminHost('OPS.xfoundry.co.in.:3000', ADMIN)).toBe(true);
+    expect(isAdminHost('jaankarbano.com', ADMIN)).toBe(false);
+  });
+});
+
 describe('EditionResolver', () => {
   const body = { data: { slug: 'jaankar-bano', domains: ['jaankarbano.com'] } };
   const ok = () => Promise.resolve(Response.json(body));
@@ -112,6 +140,32 @@ describe('EditionResolver', () => {
     expect(fetcher.mock.calls[0][0]).toBe(
       'http://api/api/v1/public/editions/resolve?host=jaankarbano.com',
     );
+  });
+
+  it('shares one lookup between concurrent requests for the same host', async () => {
+    let release: (response: Response) => void = () => {};
+    const fetcher = vi.fn<(url: string) => Promise<Response>>(
+      () => new Promise((resolve) => (release = resolve)),
+    );
+    const resolver = new EditionResolver('http://api', fetcher, () => 0);
+    const calls = [resolver.resolve('jaankarbano.com'), resolver.resolve('JaankarBano.com:80')];
+    release(Response.json(body));
+    const [first, second] = await Promise.all(calls);
+    expect(first).toBe(second);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    // A different host is its own lookup, and a failure is not remembered by the shared one.
+    fetcher.mockResolvedValueOnce(new Response('x', { status: 500 }));
+    await expect(resolver.resolve('growthsignalx.com')).rejects.toThrow('status 500');
+    fetcher.mockImplementation(ok);
+    await expect(resolver.resolve('growthsignalx.com')).resolves.toBeTruthy();
+  });
+
+  it('refuses a host that is not a DNS name without asking the API', async () => {
+    const fetcher = vi.fn<(url: string) => Promise<Response>>(ok);
+    const resolver = new EditionResolver('http://api', fetcher, () => 0);
+    await expect(resolver.resolve('evil.com/x?y=1')).rejects.toThrow('valid host');
+    await expect(resolver.resolve('')).rejects.toThrow('valid host');
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it('asks again after the cache expires', async () => {
